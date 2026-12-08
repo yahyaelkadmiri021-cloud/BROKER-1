@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { transitionTask } from '../../../packages/core/src/index.js';
 
-const collections = ['agents', 'listings', 'orders', 'tasks', 'users', 'audit'];
+const collections = ['agents', 'listings', 'orders', 'tasks', 'users', 'audit', 'suppliers', 'offers'];
 
 class PersistentMap extends Map {
   constructor(database, collection) {
@@ -38,7 +38,8 @@ export function createStore({ dbPath = null } = {}) {
   if (!dbPath) {
     const memory = {
       agents: new Map(), listings: new Map(), orders: new Map(),
-      tasks: new Map(), users: new Map(), audit: new Map(), close() {}
+      tasks: new Map(), users: new Map(), audit: new Map(),
+      suppliers: new Map(), offers: new Map(), close() {}
     };
     memory.rateLimits = new Map();
     memory.workers = new Map();
@@ -140,7 +141,7 @@ export function createStore({ dbPath = null } = {}) {
     PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS records (
-      collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users','audit')),
+      collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users','audit','suppliers','offers')),
       id TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL,
       PRIMARY KEY(collection, id)
     );
@@ -157,13 +158,13 @@ export function createStore({ dbPath = null } = {}) {
     CREATE INDEX IF NOT EXISTS worker_heartbeats_seen ON worker_heartbeats(status, last_seen_at);
   `);
   const schema = database.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='records'").get()?.sql ?? '';
-  if (!schema.includes("'audit'")) {
+  if (!schema.includes("'offers'")) {
     database.exec('BEGIN IMMEDIATE');
     try {
       database.exec(`
         ALTER TABLE records RENAME TO records_legacy;
         CREATE TABLE records (
-          collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users','audit')),
+          collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users','audit','suppliers','offers')),
           id TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL,
           PRIMARY KEY(collection, id)
         );
@@ -182,6 +183,7 @@ export function createStore({ dbPath = null } = {}) {
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (2, ?)').run(new Date().toISOString());
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (3, ?)').run(new Date().toISOString());
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (4, ?)').run(new Date().toISOString());
+  database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (5, ?)').run(new Date().toISOString());
   const store = Object.fromEntries(collections.map((name) => [name, new PersistentMap(database, name)]));
   store.refresh = (...names) => { for (const name of names.length ? names : collections) store[name]?.refresh(); };
   store.startWorker = (workerId, at = new Date().toISOString()) => {
