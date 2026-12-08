@@ -10,7 +10,16 @@ test('health endpoint returns service status', async (t) => {
   const address = server.address();
   const response = await fetch(`http://127.0.0.1:${address.port}/health`);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { status: 'ok', service: 'broker-api' });
+  assert.deepEqual(await response.json(), {
+    status: 'ok',
+    service: 'broker-api',
+    workers: {
+      activeCount: 0,
+      staleCount: 0,
+      lastHeartbeatAt: null,
+      staleAfterMs: 30000
+    }
+  });
 });
 
 test('metadata endpoint describes the current API foundation', async (t) => {
