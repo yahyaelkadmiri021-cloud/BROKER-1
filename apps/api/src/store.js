@@ -95,7 +95,7 @@ export function createStore({ dbPath = null } = {}) {
         }
         database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'tasks' AND id = ?").run(JSON.stringify(task), new Date(now).toISOString(), task.id);
         database.prepare('INSERT INTO task_leases(task_id, worker_id, expires_at) VALUES (?, ?, ?) ON CONFLICT(task_id) DO UPDATE SET worker_id=excluded.worker_id, expires_at=excluded.expires_at').run(task.id, workerId, now + leaseMs);
-        database.exec('COMMIT'); this.tasks.set(task.id, task); return task;
+        database.exec('COMMIT'); store.tasks.set(task.id, task); return task;
       }
       database.exec('COMMIT'); return null;
     } catch (error) { try { database.exec('ROLLBACK'); } catch {} throw error; }
