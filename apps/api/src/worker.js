@@ -225,7 +225,17 @@ if (isDirectRun) {
   }
   const store = createStore({ dbPath: process.env.BROKER_DB_PATH ?? './data/broker.sqlite' });
   const intervalMs = Math.max(2000, Number(process.env.BROKER_WORKER_INTERVAL_MS ?? 5000));
+  const heartbeatIntervalMs = Math.max(1000, Number(process.env.BROKER_WORKER_HEARTBEAT_INTERVAL_MS ?? 10000));
   const workerId = process.env.BROKER_WORKER_ID ?? randomUUID();
+  store.startWorker?.(workerId);
+  const heartbeatTimer = setInterval(() => {
+    try {
+      store.heartbeatWorker?.(workerId);
+    } catch (error) {
+      process.stderr.write('BROKER worker heartbeat failed: ' + (error?.message ?? 'unknown error') + '\\n');
+    }
+  }, heartbeatIntervalMs);
+  heartbeatTimer.unref?.();
   let stopping = false;
   const stop = () => { stopping = true; };
   process.once('SIGINT', stop);
@@ -239,6 +249,8 @@ if (isDirectRun) {
       if (!outcomes.length) await new Promise((resolve) => setTimeout(resolve, intervalMs));
     }
   } finally {
+    clearInterval(heartbeatTimer);
+    store.stopWorker?.(workerId);
     store.close();
   }
 }
