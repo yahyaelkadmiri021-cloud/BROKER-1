@@ -1,0 +1,39 @@
+const transitions = {
+  requested: new Set(['accepted', 'declined', 'cancelled']),
+  accepted: new Set(['in_progress', 'cancelled', 'disputed']),
+  in_progress: new Set(['delivered', 'cancelled', 'disputed']),
+  delivered: new Set(['completed', 'disputed']),
+  disputed: new Set(['completed', 'cancelled']),
+  completed: new Set(),
+  declined: new Set(),
+  cancelled: new Set()
+};
+
+export function canTransitionOrder(from, to) {
+  return transitions[from]?.has(to) ?? false;
+}
+
+export function transitionOrder(order, nextStatus, { actorId, at = new Date().toISOString() } = {}) {
+  if (!order || typeof order !== 'object') throw new TypeError('order must be an object');
+  if (!actorId || typeof actorId !== 'string') throw new TypeError('actorId is required');
+  if (!canTransitionOrder(order.status, nextStatus)) {
+    throw new Error(`Invalid order transition: ${order.status} -> ${nextStatus}`);
+  }
+
+  const event = { type: 'order.status_changed', from: order.status, to: nextStatus, actorId, at };
+  return { ...order, status: nextStatus, updatedAt: at, events: [...(order.events ?? []), event] };
+}
+
+export function createOrder({ id, listingId, requesterId, providerId, description, budgetMinor, currency, createdAt = new Date().toISOString() }) {
+  for (const [name, value] of Object.entries({ id, listingId, requesterId, providerId, description, currency })) {
+    if (typeof value !== 'string' || value.trim() === '') throw new TypeError(`${name} is required`);
+  }
+  if (requesterId === providerId) throw new Error('requester and provider must be different');
+  if (!Number.isSafeInteger(budgetMinor) || budgetMinor < 0) throw new TypeError('budgetMinor must be a non-negative safe integer');
+
+  return {
+    id, listingId, requesterId, providerId, description: description.trim(),
+    budgetMinor, currency: currency.toUpperCase(), status: 'requested',
+    createdAt, updatedAt: createdAt, events: []
+  };
+}
