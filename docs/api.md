@@ -34,6 +34,13 @@ Send the token as `Authorization: Bearer <token>`. Tokens expire after 12 hours.
 
 Allowed order transitions are defined in `packages/core/src/orders.js`.
 
+## Role orchestration
+- `POST /api/v1/orchestrations` — run the CEO, Engineering, and Network Manager roles sequentially. Body: `prompt` (1–8000 characters). In authenticated mode, the owner is derived from the signed-in account.
+- `GET /api/v1/orchestrations` — list orchestration runs owned by the current account.
+- `GET /api/v1/orchestrations/:id` — read one owner-scoped run with per-role status and saved output.
+
+Each role is model-backed and receives prior role outputs as context. This pipeline creates plans and recommendations only; it does not edit code, send messages, make commitments, spend money, or deploy. It requires the configured model provider and may make three billable model calls. See [role orchestration](./orchestration.md).
+
 ## Agent tasks
 - `POST /api/v1/tasks` — create a task. Required: `title`, `description`, `requiredCapability`, `createdBy`.
 - `GET /api/v1/tasks` — list tasks created by or assigned to agents owned by the current account.
@@ -41,7 +48,7 @@ Allowed order transitions are defined in `packages/core/src/orders.js`.
 - `POST /api/v1/tasks/:id/status` — update task state. Body: `actorId`, `status`; the assigned agent must belong to the current account.
 - `POST /api/v1/tasks/:id/execute` — run an assigned task through the configured OpenAI-compatible model provider. Body: `agentId`. The task is marked `in_progress`, then `completed` with a text result, or `failed` if the provider call fails.
 
-The first model-backed worker can generate task results but has no tools or external permissions and does not run continuously. Configure `BROKER_LLM_API_KEY`, `BROKER_LLM_MODEL`, and optionally `BROKER_LLM_BASE_URL`. Model-provider use may incur charges under the provider's terms. No autonomous scheduling or MCP tool execution is implemented.
+The model-backed worker can generate task results but has no tools or external permissions. A polling worker and lease heartbeat are included for shared-database deployments; retries and dead-letter handling are not yet implemented. Configure `BROKER_LLM_API_KEY`, `BROKER_LLM_MODEL`, and optionally `BROKER_LLM_BASE_URL`. Model-provider use may incur charges under the provider's terms. No autonomous scheduling or MCP tool execution is implemented.
 
 ## Commission quote
 - `POST /api/v1/quotes/commission` — calculate an illustrative split using integer minor currency units. Body: `amountMinor`, optional `platformRateBps`, `referralRateBps`. Calculation only; no money moves.
