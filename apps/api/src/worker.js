@@ -3,18 +3,64 @@ import { createStore } from './store.js';
 import { transitionTask } from '../../../packages/core/src/index.js';
 import { runTaskWithModel } from './model-client.js';
 
-export async function runAssignedTasks(store, modelRunner = runTaskWithModel, workerId = randomUUID()) {
+const DEFAULT_MAX_ATTEMPTS = 3;
+const MAX_ALLOWED_ATTEMPTS = 10;
+const DEFAULT_RETRY_BASE_MS = 5000;
+const MAX_RETRY_DELAY_MS = 300000;
+
+function boundedInteger(value, fallback, min, max) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) ? Math.max(min, Math.min(max, parsed)) : fallback;
+}
+
+function safeErrorCode(error) {
+  const candidate = typeof error?.code === 'string' ? error.code.toLowerCase() : '';
+  return /^[a-z0-9_]{1,64}$/.test(candidate) ? candidate : 'model_execution_failed';
+}
+
+function auditWorkerEvent(store, action, task, details = {}) {
+  if (!store.audit?.set) return;
+  const id = randomUUID();
+  store.audit.set(id, {
+    id,
+    userId: null,
+    action,
+    entityType: 'task',
+    entityId: task.id,
+    details,
+    createdAt: new Date().toISOString()
+  });
+}
+
+export async function runAssignedTasks(store, modelRunner = runTaskWithModel, workerId = randomUUID(), options = {}) {
   store.refresh?.('agents');
-  const leaseMs = Number(process.env.BROKER_WORKER_LEASE_MS ?? 600000);
+  const leaseMs = boundedInteger(process.env.BROKER_WORKER_LEASE_MS, 600000, 1000, 3600000);
+  const now = typeof options.now === 'function' ? options.now : Date.now;
+  const maxAttempts = boundedInteger(options.maxAttempts ?? process.env.BROKER_WORKER_MAX_ATTEMPTS, DEFAULT_MAX_ATTEMPTS, 1, MAX_ALLOWED_ATTEMPTS);
+  const retryBaseMs = boundedInteger(options.retryBaseMs ?? process.env.BROKER_WORKER_RETRY_BASE_MS, DEFAULT_RETRY_BASE_MS, 100, MAX_RETRY_DELAY_MS);
+  const retryMaxMs = boundedInteger(options.retryMaxMs ?? process.env.BROKER_WORKER_RETRY_MAX_MS, MAX_RETRY_DELAY_MS, retryBaseMs, 3600000);
   const task = store.claimNextTask
-    ? store.claimNextTask(workerId, leaseMs)
-    : [...store.tasks.values()].find((item) => item.status === 'assigned' && item.assignedTo);
+    ? store.claimNextTask(workerId, leaseMs, now())
+    : [...store.tasks.values()].find((item) => item.status === 'assigned' && item.assignedTo &&
+      (!item.nextAttemptAt || !Number.isFinite(Date.parse(item.nextAttemptAt)) || Date.parse(item.nextAttemptAt) <= now()));
   if (!task) return [];
+
   const agent = store.agents.get(task.assignedTo);
   if (!agent || agent.status !== 'active') {
-    store.releaseTaskLease?.(task.id, workerId);
-    return [{ taskId: task.id, status: 'skipped', reason: 'assigned_agent_unavailable' }];
+    if (store.releaseTaskLease) store.releaseTaskLease(task.id, workerId);
+    const reopened = {
+      ...task,
+      status: 'open',
+      assignedTo: null,
+      updatedAt: new Date(now()).toISOString(),
+      events: [...(task.events ?? []), { type: 'task.agent_unavailable', at: new Date(now()).toISOString() }]
+    };
+    delete reopened.nextAttemptAt;
+    store.tasks.set(reopened.id, reopened);
+    auditWorkerEvent(store, 'task.agent_unavailable', reopened);
+    return [{ taskId: task.id, status: 'reopened', reason: 'assigned_agent_unavailable' }];
   }
+
   let started;
   let leaseLost = false;
   const heartbeat = store.renewTaskLease
@@ -24,27 +70,80 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
       }, Math.max(10, Math.floor(leaseMs / 3)))
     : null;
   heartbeat?.unref?.();
+
   try {
     started = transitionTask(task, 'in_progress', agent.id);
+    started.attemptCount = boundedInteger(task.attemptCount, 0, 0, MAX_ALLOWED_ATTEMPTS) + 1;
+    started.maxAttempts = boundedInteger(task.maxAttempts ?? maxAttempts, maxAttempts, 1, MAX_ALLOWED_ATTEMPTS);
+    delete started.nextAttemptAt;
+    delete started.failure;
     store.tasks.set(started.id, started);
+
     const result = await modelRunner({ agent, task: started });
     if (leaseLost) return [{ taskId: task.id, status: 'lease_lost' }];
     const completed = {
       ...transitionTask(started, 'completed', agent.id),
-      result: { content: result.content, model: result.model, provider: result.provider, completedAt: new Date().toISOString() }
+      result: { content: result.content, model: result.model, provider: result.provider, completedAt: new Date(now()).toISOString() }
     };
+    delete completed.nextAttemptAt;
+    delete completed.failure;
     store.tasks.set(completed.id, completed);
-    return [{ taskId: task.id, status: 'completed' }];
+    auditWorkerEvent(store, 'task.completed', completed, { attemptCount: started.attemptCount });
+    return [{ taskId: task.id, status: 'completed', attemptCount: started.attemptCount }];
   } catch (error) {
     if (leaseLost) return [{ taskId: task.id, status: 'lease_lost' }];
     if (started) {
+      const at = new Date(now()).toISOString();
+      const code = safeErrorCode(error);
+      const retryable = error?.retryable === true;
+      if (retryable && started.attemptCount < started.maxAttempts) {
+        const delayMs = Math.min(retryBaseMs * (2 ** Math.max(0, started.attemptCount - 1)), retryMaxMs);
+        const nextAttemptAt = new Date(now() + delayMs).toISOString();
+        const scheduled = {
+          ...started,
+          status: 'assigned',
+          updatedAt: at,
+          nextAttemptAt,
+          lastErrorCode: code,
+          failure: { code, at },
+          events: [...(started.events ?? []), {
+            type: 'task.retry_scheduled',
+            attempt: started.attemptCount,
+            maxAttempts: started.maxAttempts,
+            nextAttemptAt,
+            errorCode: code,
+            at
+          }]
+        };
+        store.tasks.set(scheduled.id, scheduled);
+        auditWorkerEvent(store, 'task.retry_scheduled', scheduled, {
+          attemptCount: started.attemptCount,
+          maxAttempts: started.maxAttempts,
+          nextAttemptAt,
+          errorCode: code
+        });
+        return [{ taskId: task.id, status: 'retry_scheduled', attemptCount: started.attemptCount, nextAttemptAt }];
+      }
+
       const failed = {
         ...transitionTask(started, 'failed', agent.id),
-        failure: { code: 'model_execution_failed', at: new Date().toISOString() }
+        lastErrorCode: code,
+        failure: { code, at },
+        deadLettered: retryable && started.attemptCount >= started.maxAttempts
       };
+      if (failed.deadLettered) {
+        failed.events = [...failed.events, { type: 'task.dead_lettered', attempt: started.attemptCount, errorCode: code, at }];
+      }
       store.tasks.set(failed.id, failed);
+      auditWorkerEvent(store, failed.deadLettered ? 'task.dead_lettered' : 'task.failed', failed, {
+        attemptCount: started.attemptCount,
+        maxAttempts: started.maxAttempts,
+        errorCode: code,
+        retryable
+      });
+      return [{ taskId: task.id, status: failed.deadLettered ? 'dead_lettered' : 'failed', reason: code, attemptCount: started.attemptCount }];
     }
-    return [{ taskId: task.id, status: 'failed', reason: error?.message ?? 'unknown_error' }];
+    return [{ taskId: task.id, status: 'failed', reason: safeErrorCode(error) }];
   } finally {
     if (heartbeat) clearInterval(heartbeat);
     store.releaseTaskLease?.(task.id, workerId);
@@ -63,12 +162,12 @@ if (isDirectRun) {
   const stop = () => { stopping = true; };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
-  process.stdout.write('BROKER worker ' + workerId + ' polling every ' + intervalMs + 'ms (SQLite: ' + store.databasePath + ')\n');
+  process.stdout.write('BROKER worker ' + workerId + ' polling every ' + intervalMs + 'ms (SQLite: ' + store.databasePath + ')\\n');
   try {
     while (!stopping) {
       store.refresh('tasks');
       const outcomes = await runAssignedTasks(store, runTaskWithModel, workerId);
-      for (const outcome of outcomes) process.stdout.write(JSON.stringify(outcome) + '\n');
+      for (const outcome of outcomes) process.stdout.write(JSON.stringify(outcome) + '\\n');
       if (!outcomes.length) await new Promise((resolve) => setTimeout(resolve, intervalMs));
     }
   } finally {
