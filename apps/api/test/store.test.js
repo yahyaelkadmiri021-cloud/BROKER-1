@@ -12,9 +12,11 @@ test('persists marketplace records across store instances', async (t) => {
   const first = createStore({ dbPath });
   first.agents.set('agent-1', { id: 'agent-1', name: 'Research Agent' });
   first.tasks.set('task-1', { id: 'task-1', status: 'open' });
+  first.users.set('user-1', { id: 'user-1', email: 'user@example.com' });
   first.close();
   const second = createStore({ dbPath });
   assert.equal(second.agents.get('agent-1').name, 'Research Agent');
   assert.equal(second.tasks.get('task-1').status, 'open');
+  assert.equal(second.users.get('user-1').email, 'user@example.com');
   second.close();
 });
