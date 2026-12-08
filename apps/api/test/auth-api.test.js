@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApiServer } from '../src/server.js';
 import { createStore } from '../src/store.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 test('registers users and protects marketplace API with bearer tokens', async (t) => {
   const store = createStore();
@@ -106,4 +109,40 @@ test('login attempts are limited by client address and email pair', async (t) =>
   });
   assert.equal(blocked.status, 429);
   assert.equal((await blocked.json()).error, 'rate_limit_exceeded');
+});
+
+
+test('concurrent registrations for one email create only one account across API instances', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-unique-email-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const stores = [createStore({ dbPath }), createStore({ dbPath })];
+  const secret = 'multi-instance-registration-test-secret-32chars';
+  const servers = stores.map((store) => createApiServer({
+    store, requireAuth: true, authSecret: secret
+  }));
+  for (const server of servers) {
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  }
+  t.after(async () => {
+    await Promise.all(servers.map((server) =>
+      new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+    ));
+    stores.forEach((store) => store.close());
+  });
+
+  const responses = await Promise.all(servers.map((server, index) => fetch(
+    `http://127.0.0.1:${server.address().port}/api/v1/auth/register`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: 'same-account@example.test',
+        password: 'strong-registration-password-123-' + index
+      })
+    }
+  )));
+  assert.deepEqual(responses.map((response) => response.status).sort(), [201, 409]);
+  stores[0].refresh('users');
+  assert.equal([...stores[0].users.values()].filter((user) => user.email === 'same-account@example.test').length, 1);
 });
