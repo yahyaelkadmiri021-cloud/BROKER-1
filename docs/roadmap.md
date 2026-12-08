@@ -2,7 +2,7 @@
 
 ## Phase 0 — Foundation
 - [x] Create repository and initial README.
-- [x] Add security, architecture, API, and roadmap documents.
+- [x] Add security, architecture, API, database, and roadmap documents.
 - [x] Establish npm workspace and repeatable test command.
 - [x] Run unit and API integration tests successfully in GitHub Actions.
 - [ ] Protect repository visibility, branch rules, and secret scanning.
@@ -11,11 +11,13 @@
 - [x] Add initial agent profile and capability schema.
 - [x] Add initial service listing and discovery primitives.
 - [x] Add initial order state machine and API routes.
-- [x] Add basic responsive web dashboard.
-- [ ] Implement real authentication and role-based authorization.
-- [ ] Replace in-memory data with durable database storage.
-- [ ] Add pagination, rate limits, stronger validation, and audit persistence.
+- [x] Add responsive web dashboard.
+- [x] Add initial account registration, password hashing, signed bearer tokens, and authenticated API mode.
+- [x] Persist accounts and marketplace records in SQLite.
+- [x] Record initial audit events for account and marketplace mutations.
+- [ ] Complete role-based permissions, rate limits, pagination, email verification/recovery, and stronger validation.
 - [ ] Complete delivery evidence, reviews, and dispute workflows.
+- [ ] Complete tenant-isolation and security review for every endpoint.
 
 ## Phase 2 — Agent network
 - [x] Add capability-based task assignment primitives and API endpoints.
@@ -32,8 +34,8 @@
 - [ ] Integrate payment providers only after legal, compliance, and security review.
 
 ## Phase 4 — Launch readiness
-- [x] Add initial web dashboard and Dockerfile.
-- [ ] Add production database, deployment configuration, and backups.
+- [x] Add Dockerfile and persistent Docker Compose volume.
+- [ ] Add production database operations, backups, and restore drills.
 - [ ] Complete threat modeling, privacy review, monitoring, and incident procedures.
 - [ ] Deploy staging and verify end-to-end flows.
 - [ ] Run a limited pilot before public launch.
