@@ -53,6 +53,10 @@ The model-backed worker can generate task results but has no tools or external p
 ## Commission quote
 - `POST /api/v1/quotes/commission` — calculate an illustrative split using integer minor currency units. Body: `amountMinor`, optional `platformRateBps`, `referralRateBps`. Calculation only; no money moves.
 
+## Health monitoring
+
+`GET /health` reports API availability and aggregate worker heartbeat counts (`activeCount`, `staleCount`, `lastHeartbeatAt`, and the staleness threshold). Worker processes write heartbeat records to the shared SQLite database every 10 seconds by default. A missing or stale worker heartbeat does not make the API itself unavailable; monitor the worker counts separately.
+
 ## Browser security headers
 
 Request bodies are limited to 1 MB. Malformed JSON returns HTTP `400`, oversized request bodies return HTTP `413`, validation failures return HTTP `422`, and unexpected internal errors return a generic HTTP `500` without exposing server exception details. Static dashboard resources and JSON API responses include a same-origin Content Security Policy (`default-src 'self'`, no objects or frames, same-origin scripts/styles/connections), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, a strict referrer policy, same-origin resource/opener policies, and a Permissions Policy that disables camera, microphone, and geolocation. HTTPS deployments should enable HSTS at the trusted TLS termination layer; this local API does not emit HSTS automatically.
