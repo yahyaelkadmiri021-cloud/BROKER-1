@@ -78,15 +78,19 @@ export function createStore({ dbPath = null } = {}) {
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (2, ?)').run(new Date().toISOString());
   const store = Object.fromEntries(collections.map((name) => [name, new PersistentMap(database, name)]));
   store.refresh = (...names) => { for (const name of names.length ? names : collections) store[name]?.refresh(); };
-  store.claimNextTask = (workerId, leaseMs = 600000) => {
+  store.claimNextTask = (workerId, leaseMs = 600000, now = Date.now()) => {
     if (typeof workerId !== 'string' || !workerId) throw new TypeError('workerId is required');
-    const now = Date.now();
+    if (!Number.isFinite(now)) throw new TypeError('claim time must be a finite timestamp');
     database.exec('BEGIN IMMEDIATE');
     try {
       const rows = database.prepare("SELECT id, value FROM records WHERE collection = 'tasks' ORDER BY updated_at ASC").all();
       for (const row of rows) {
         const task = JSON.parse(row.value);
         if (!['assigned', 'in_progress'].includes(task.status) || !task.assignedTo) continue;
+        if (task.status === 'assigned' && task.nextAttemptAt) {
+          const dueAt = Date.parse(task.nextAttemptAt);
+          if (Number.isFinite(dueAt) && dueAt > now) continue;
+        }
         const lease = database.prepare('SELECT expires_at FROM task_leases WHERE task_id = ?').get(task.id);
         if (lease && lease.expires_at > now) continue;
         if (task.status === 'in_progress') {
