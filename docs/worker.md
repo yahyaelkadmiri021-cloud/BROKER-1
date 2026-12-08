@@ -1,14 +1,24 @@
-# Continuous Worker (single replica)
+# Worker operation
 
-The API can still execute a task on demand through `POST /api/v1/tasks/:id/execute`.
-For automatic processing, run one worker process against the same persistent SQLite file and volume as the API:
+The API can execute tasks on demand through `POST /api/v1/tasks/:id/execute`. For automatic processing, run the worker against the same persistent SQLite database as the API:
 
 ```bash
 npm --workspace @broker/api run worker
 ```
 
-The worker polls every 5 seconds by default and executes tasks already in `assigned` state using the configured `BROKER_LLM_*` provider. Configure `BROKER_DB_PATH` identically for API and worker. Set `BROKER_WORKER_INTERVAL_MS` to adjust polling (minimum 2 seconds).
+Docker Compose starts the API and one worker service together:
 
-**Important operational limits:** this first worker is intentionally single-replica and sequential. Do not run multiple worker replicas against the same SQLite database; there is not yet a cross-process atomic lease/claim protocol. A worker restart leaves tasks in `in_progress` untouched; automated lease expiry/recovery and retry/backoff are still pending. Provider calls may incur charges. The worker performs model text generation only; it does not send messages, spend money, sign contracts, or invoke external tools.
+```bash
+docker compose up --build
+```
 
-In Docker Compose, run the worker as a second service sharing the same `broker_data` volume. Do not deploy multiple worker replicas until database-level leases are implemented.
+Both services share the `broker_data` volume and use the same `BROKER_DB_PATH`. The worker polls every 5 seconds by default. Set `BROKER_WORKER_INTERVAL_MS` to change the idle polling interval (minimum 2 seconds), and `BROKER_WORKER_LEASE_MS` to change the task lease duration (default 10 minutes).
+
+## Reliability and limits
+
+- Task claiming uses a SQLite `BEGIN IMMEDIATE` transaction and a durable lease table, preventing two workers from claiming the same task while its lease is active.
+- When a worker crashes, another worker can recover an `in_progress` task after its lease expires.
+- The API refreshes persisted records on each request so it can observe worker updates from the shared database.
+- **Do not scale to multiple worker replicas yet.** Lease renewal/heartbeats are not implemented; a model call that runs longer than the lease could be executed twice after lease expiry. Keep one worker replica and set the lease longer than the provider timeout.
+- Automatic retries/backoff and dead-letter handling are not implemented. A provider failure marks the task `failed`; it is not silently retried.
+- Provider calls may incur charges. The worker only generates text; it does not send messages, spend money, sign contracts, or invoke external tools.
