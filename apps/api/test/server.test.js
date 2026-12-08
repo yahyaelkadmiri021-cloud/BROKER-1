@@ -248,6 +248,7 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   assert.equal(order.budgetMinor, 10000);
   assert.equal(order.supplierId, 'supplier-1');
 
+  store.quotes.set(quote.id, { ...quote, expiresAt: '2000-01-01T00:00:00.000Z' });
   const replayResponse = await fetch(base + '/api/v1/orders', {
     method: 'POST', headers: { ...headers, 'idempotency-key': 'quote-order-0001' },
     body: JSON.stringify({ quoteId: quote.id, approvalId: approval.id })
