@@ -10,6 +10,9 @@ services:
       NODE_ENV: production
       BROKER_DB_PATH: /app/data/broker.sqlite
       BROKER_AUTH_SECRET: ${BROKER_AUTH_SECRET:?Set BROKER_AUTH_SECRET in your environment}
+      BROKER_LLM_BASE_URL: ${BROKER_LLM_BASE_URL:-https://api.openai.com/v1}
+      BROKER_LLM_MODEL: ${BROKER_LLM_MODEL:-}
+      BROKER_LLM_API_KEY: ${BROKER_LLM_API_KEY:-}
     volumes:
       - broker_data:/app/data
     restart: unless-stopped
