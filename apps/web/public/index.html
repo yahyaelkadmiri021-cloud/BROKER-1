@@ -59,6 +59,14 @@
         <div class="panel-heading"><div><p class="eyebrow">ORCHESTRATION</p><h2>Agent tasks</h2></div></div>
         <div id="tasks" class="results"><p class="muted">Sign in to view tasks.</p></div>
         <details class="create">
+          <summary>Run CEO + Engineering + Network Manager</summary>
+          <form id="orchestration-form" class="form-grid">
+            <label>Project goal<textarea name="prompt" rows="4" maxlength="8000" required placeholder="Describe the goal BROKER should plan and analyze"></textarea></label>
+            <button class="button" type="submit">Run the three roles</button>
+          </form>
+        </details>
+        <div id="orchestrations" class="results"><p class="muted">No role runs loaded.</p></div>
+        <details class="create">
           <summary>Create a task</summary>
           <form id="task-form" class="form-grid">
             <label>Your agent ID<input name="createdBy" required placeholder="Your registered agent ID"></label>
