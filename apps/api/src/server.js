@@ -53,7 +53,11 @@ async function readJson(request) {
   let raw = '';
   for await (const chunk of request) {
     raw += chunk;
-    if (raw.length > 1_000_000) throw new Error('request body too large');
+    if (Buffer.byteLength(raw, 'utf8') > 1_000_000) {
+      const error = new Error('request body too large');
+      error.statusCode = 413;
+      throw error;
+    }
   }
   return raw ? JSON.parse(raw) : {};
 }
@@ -160,7 +164,15 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!order) return send(response, 404, { error: 'order_not_found' });
         const actor = store.agents.get(body.actorId);
         if (!actor || ![order.requesterId, order.providerId].includes(actor.id) || (request.user && actor.ownerId !== request.user.id)) return send(response, 403, { error: 'actor_not_authorized' });
-        const updated = transitionOrder(order, body.status, { actorId: actor.id });
+        let updated;
+        try {
+          updated = transitionOrder(order, body.status, { actorId: actor.id });
+        } catch (error) {
+          if (error.message?.startsWith('Invalid order transition:')) {
+            return send(response, 409, { error: 'invalid_order_transition' });
+          }
+          throw error;
+        }
         store.orders.set(updated.id, updated);
         recordAudit(store, request, 'order.status_changed', 'order', updated.id, { status: updated.status });
         return send(response, 200, updated);
@@ -285,6 +297,8 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
             : transitionTask(task, body.status, body.actorId);
         } catch (error) {
           if (error.code === 'task_leased') return send(response, 409, { error: 'task_execution_in_progress' });
+          if (error.message === 'only the assigned agent may update this task') return send(response, 403, { error: 'actor_not_authorized' });
+          if (error.message?.startsWith('invalid task transition:')) return send(response, 409, { error: 'invalid_task_transition' });
           throw error;
         }
         store.tasks.set(updated.id, updated);
@@ -297,8 +311,10 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
       return send(response, 404, { error: 'not_found' });
     } catch (error) {
-      const status = error instanceof SyntaxError ? 400 : 422;
-      return send(response, status, { error: status === 400 ? 'invalid_json' : 'invalid_request', message: error.message });
+      if (error instanceof SyntaxError) return send(response, 400, { error: 'invalid_json' });
+      if (error.statusCode === 413) return send(response, 413, { error: 'request_body_too_large' });
+      if (error instanceof TypeError) return send(response, 422, { error: 'invalid_request', message: error.message });
+      return send(response, 500, { error: 'internal_server_error' });
     }
   });
 }
