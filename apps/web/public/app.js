@@ -85,11 +85,32 @@ function renderOrchestrations(runs) {
       const section = element('section', 'role-step');
       section.append(element('strong', '', step.name + ' · ' + step.status));
       if (step.result?.content) section.append(element('p', '', step.result.content));
-      if (step.error) section.append(element('p', 'muted', 'This role could not complete. Check model provider configuration.'));
+      if (step.error || step.lastFailure) section.append(element('p', 'muted', 'Last attempt: ' + (step.lastFailure?.code || 'role_failed') + '. The worker may retry this role.'));
       card.append(section);
     }
     root.append(card);
   }
+}
+
+function monitorOrchestration(id, remaining = 120) {
+  setTimeout(async () => {
+    try {
+      const run = await api('/api/v1/orchestrations/' + encodeURIComponent(id));
+      const runs = await api('/api/v1/orchestrations');
+      renderOrchestrations(runs);
+      if (run.status === 'completed') {
+        status('CEO, Engineering, and Network Manager completed their review.');
+      } else if (run.status === 'failed') {
+        status('Orchestration failed. Review the completed role outputs and provider configuration.', true);
+      } else if (remaining > 0) {
+        monitorOrchestration(id, remaining - 1);
+      } else {
+        status('Orchestration is still queued or running. Use Refresh to check progress.');
+      }
+    } catch (error) {
+      status(error.message, true);
+    }
+  }, 2000);
 }
 async function refresh() {
   try {
@@ -124,8 +145,9 @@ $('#orchestration-form').addEventListener('submit', async (event) => {
     const form = new FormData(event.currentTarget);
     const run = await api('/api/v1/orchestrations', { method: 'POST', body: JSON.stringify({ prompt: form.get('prompt') }) });
     event.currentTarget.reset();
-    status('All three roles completed their review.');
-    renderOrchestrations([run, ...(await api('/api/v1/orchestrations')).filter(item => item.id !== run.id)]);
+    status('Orchestration queued. The background worker will run the three roles in sequence.');
+    await refresh();
+    monitorOrchestration(run.id);
   } catch (error) { status(error.message, true); await refresh(); }
   finally { button.disabled = false; }
 });
