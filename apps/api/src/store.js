@@ -255,7 +255,7 @@ export function createStore({ dbPath = null } = {}) {
     }
   };
   store.releaseTaskLease = (taskId, workerId) => database.prepare('DELETE FROM task_leases WHERE task_id = ? AND worker_id = ?').run(taskId, workerId).changes > 0;
-  store.renewTaskLease = (taskId, workerId, leaseMs = 600000) => database.prepare('UPDATE task_leases SET expires_at = ? WHERE task_id = ? AND worker_id = ? AND expires_at > ?').run(Date.now() + leaseMs, taskId, workerId, Date.now()).changes > 0;
+  store.renewTaskLease = (taskId, workerId, leaseMs = 600000, now = Date.now()) => database.prepare('UPDATE task_leases SET expires_at = ? WHERE task_id = ? AND worker_id = ? AND expires_at > ?').run(now + leaseMs, taskId, workerId, now).changes > 0;
   store.close = () => database.close();
   store.databasePath = path;
   return store;
