@@ -44,3 +44,34 @@ test('migrates an earlier database schema without losing records', async (t) => 
   assert.equal(migrated.audit.get('event-1').action, 'migration.test');
   migrated.close();
 });
+
+
+test('an API execution lease blocks worker queue claims for the same task', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-specific-lease-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const apiStore = createStore({ dbPath });
+  const workerStore = createStore({ dbPath });
+  t.after(() => { apiStore.close(); workerStore.close(); });
+  apiStore.tasks.set('task-1', {
+    id: 'task-1', status: 'assigned', assignedTo: 'agent-1',
+    events: [], nextAttemptAt: null
+  });
+  const claimed = apiStore.claimTaskById('task-1', 'api-execution-1', 60000);
+  assert.equal(claimed.id, 'task-1');
+  assert.equal(workerStore.claimNextTask('worker-1', 60000), null);
+  assert.equal(apiStore.releaseTaskLease('task-1', 'api-execution-1'), true);
+  assert.equal(workerStore.claimNextTask('worker-1', 60000).id, 'task-1');
+});
+
+test('direct task claims respect the retry schedule', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-specific-retry-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const store = createStore({ dbPath: join(directory, 'broker.sqlite') });
+  t.after(() => store.close());
+  store.tasks.set('task-1', {
+    id: 'task-1', status: 'assigned', assignedTo: 'agent-1',
+    events: [], nextAttemptAt: new Date(Date.now() + 60000).toISOString()
+  });
+  assert.equal(store.claimTaskById('task-1', 'api-execution-1', 60000), null);
+});
