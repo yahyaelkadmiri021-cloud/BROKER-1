@@ -17,5 +17,24 @@ services:
       - broker_data:/app/data
     restart: unless-stopped
 
+  broker-worker:
+    build: .
+    image: broker-1:local
+    command: ["node", "apps/api/src/worker.js"]
+    environment:
+      NODE_ENV: production
+      BROKER_DB_PATH: /app/data/broker.sqlite
+      BROKER_AUTH_SECRET: ${BROKER_AUTH_SECRET:?Set BROKER_AUTH_SECRET in your environment}
+      BROKER_LLM_BASE_URL: ${BROKER_LLM_BASE_URL:-https://api.openai.com/v1}
+      BROKER_LLM_MODEL: ${BROKER_LLM_MODEL:-}
+      BROKER_LLM_API_KEY: ${BROKER_LLM_API_KEY:-}
+      BROKER_WORKER_INTERVAL_MS: ${BROKER_WORKER_INTERVAL_MS:-5000}
+      BROKER_WORKER_LEASE_MS: ${BROKER_WORKER_LEASE_MS:-600000}
+    volumes:
+      - broker_data:/app/data
+    depends_on:
+      - broker
+    restart: unless-stopped
+
 volumes:
   broker_data:
