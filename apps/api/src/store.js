@@ -41,6 +41,33 @@ export function createStore({ dbPath = null } = {}) {
       tasks: new Map(), users: new Map(), audit: new Map(), close() {}
     };
     memory.rateLimits = new Map();
+    memory.workers = new Map();
+    memory.startWorker = (workerId, at = new Date().toISOString()) => {
+      memory.workers.set(workerId, { workerId, status: 'running', startedAt: at, lastSeenAt: at });
+    };
+    memory.heartbeatWorker = (workerId, at = new Date().toISOString()) => {
+      const current = memory.workers.get(workerId);
+      memory.workers.set(workerId, {
+        workerId,
+        status: 'running',
+        startedAt: current?.startedAt ?? at,
+        lastSeenAt: at
+      });
+    };
+    memory.stopWorker = (workerId, at = new Date().toISOString()) => {
+      const current = memory.workers.get(workerId);
+      if (current) memory.workers.set(workerId, { ...current, status: 'stopped', lastSeenAt: at });
+    };
+    memory.getWorkerHealth = ({ now = Date.now(), staleAfterMs = 30000 } = {}) => {
+      const rows = [...memory.workers.values()];
+      const active = rows.filter((item) => item.status === 'running' && now - Date.parse(item.lastSeenAt) <= staleAfterMs);
+      return {
+        activeCount: active.length,
+        staleCount: rows.filter((item) => item.status === 'running' && now - Date.parse(item.lastSeenAt) > staleAfterMs).length,
+        lastHeartbeatAt: rows.map((item) => item.lastSeenAt).sort().at(-1) ?? null,
+        staleAfterMs
+      };
+    };
     memory.insertUnique = (collection, id, value) => {
       if (!collections.includes(collection)) throw new TypeError('unknown record collection');
       if (typeof id !== 'string' || !id) throw new TypeError('record id must be a non-empty string');
@@ -124,6 +151,10 @@ export function createStore({ dbPath = null } = {}) {
       rate_key TEXT PRIMARY KEY, window_started_at INTEGER NOT NULL, request_count INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS rate_limits_window ON rate_limits(window_started_at);
+    CREATE TABLE IF NOT EXISTS worker_heartbeats (
+      worker_id TEXT PRIMARY KEY, status TEXT NOT NULL, started_at TEXT NOT NULL, last_seen_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS worker_heartbeats_seen ON worker_heartbeats(status, last_seen_at);
   `);
   const schema = database.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='records'").get()?.sql ?? '';
   if (!schema.includes("'audit'")) {
@@ -150,8 +181,31 @@ export function createStore({ dbPath = null } = {}) {
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (1, ?)').run(new Date().toISOString());
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (2, ?)').run(new Date().toISOString());
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (3, ?)').run(new Date().toISOString());
+  database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (4, ?)').run(new Date().toISOString());
   const store = Object.fromEntries(collections.map((name) => [name, new PersistentMap(database, name)]));
   store.refresh = (...names) => { for (const name of names.length ? names : collections) store[name]?.refresh(); };
+  store.startWorker = (workerId, at = new Date().toISOString()) => {
+    database.prepare("INSERT INTO worker_heartbeats(worker_id, status, started_at, last_seen_at) VALUES (?, 'running', ?, ?) ON CONFLICT(worker_id) DO UPDATE SET status='running', started_at=excluded.started_at, last_seen_at=excluded.last_seen_at")
+      .run(workerId, at, at);
+  };
+  store.heartbeatWorker = (workerId, at = new Date().toISOString()) => {
+    database.prepare("INSERT INTO worker_heartbeats(worker_id, status, started_at, last_seen_at) VALUES (?, 'running', ?, ?) ON CONFLICT(worker_id) DO UPDATE SET status='running', last_seen_at=excluded.last_seen_at")
+      .run(workerId, at, at);
+  };
+  store.stopWorker = (workerId, at = new Date().toISOString()) => {
+    database.prepare("UPDATE worker_heartbeats SET status='stopped', last_seen_at=? WHERE worker_id=?")
+      .run(at, workerId);
+  };
+  store.getWorkerHealth = ({ now = Date.now(), staleAfterMs = 30000 } = {}) => {
+    const rows = database.prepare('SELECT status, last_seen_at FROM worker_heartbeats').all();
+    const active = rows.filter((item) => item.status === 'running' && now - Date.parse(item.last_seen_at) <= staleAfterMs);
+    return {
+      activeCount: active.length,
+      staleCount: rows.filter((item) => item.status === 'running' && now - Date.parse(item.last_seen_at) > staleAfterMs).length,
+      lastHeartbeatAt: rows.map((item) => item.last_seen_at).sort().at(-1) ?? null,
+      staleAfterMs
+    };
+  };
   store.insertUnique = (collection, id, value) => {
     if (!collections.includes(collection)) throw new TypeError('unknown record collection');
     if (typeof id !== 'string' || !id) throw new TypeError('record id must be a non-empty string');
