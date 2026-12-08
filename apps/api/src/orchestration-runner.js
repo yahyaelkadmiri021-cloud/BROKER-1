@@ -53,7 +53,19 @@ function safeErrorCode(error) {
 }
 
 export async function runOrchestrationTask(store, modelRunner, task, { ensureLease } = {}) {
-  const latest = () => store.tasks.get(task.id) ?? task;
+  const latest = () => {
+    store.refresh?.('tasks');
+    return store.tasks.get(task.id) ?? task;
+  };
+  const assertNotCancelled = () => {
+    const current = latest();
+    if (current.cancelRequestedAt || current.status === 'cancelled') {
+      const error = new Error('orchestration cancellation requested');
+      error.code = 'orchestration_cancelled';
+      error.cancelled = true;
+      throw error;
+    }
+  };
   const assertLease = () => {
     if (typeof ensureLease === 'function' && !ensureLease()) {
       const error = new Error('orchestration worker lost its task lease');
@@ -78,6 +90,7 @@ export async function runOrchestrationTask(store, modelRunner, task, { ensureLea
     }
 
     assertLease();
+    assertNotCancelled();
     const startedAt = new Date().toISOString();
     run = {
       ...run,
@@ -103,6 +116,7 @@ export async function runOrchestrationTask(store, modelRunner, task, { ensureLea
         }
       });
       assertLease();
+      assertNotCancelled();
       const completedAt = new Date().toISOString();
       run = latest();
       run = {
@@ -122,8 +136,9 @@ export async function runOrchestrationTask(store, modelRunner, task, { ensureLea
       finalModel = result.model ?? finalModel;
       finalProvider = result.provider ?? finalProvider;
     } catch (error) {
-      if (error?.leaseLost) throw error;
+      if (error?.leaseLost || error?.cancelled) throw error;
       assertLease();
+      assertNotCancelled();
       const failedAt = new Date().toISOString();
       run = latest();
       const failure = { code: safeErrorCode(error), at: failedAt };
@@ -145,6 +160,7 @@ export async function runOrchestrationTask(store, modelRunner, task, { ensureLea
     }
   }
 
+  assertNotCancelled();
   return {
     content: ORCHESTRATION_ROLES.map((role) => {
       const step = latest().steps.find((item) => item.role === role.id);
