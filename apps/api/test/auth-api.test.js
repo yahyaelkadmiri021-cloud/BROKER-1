@@ -75,12 +75,12 @@ test('admin bootstrap requires a high-entropy secret as well as the configured e
     email: 'admin-one@example.test',
     password: 'a-strong-password-123'
   });
-  assert.equal(withoutSecret.status, 201);
-  assert.equal((await withoutSecret.json()).user.role, 'member');
+  assert.equal(withoutSecret.status, 403);
+  assert.equal((await withoutSecret.json()).error, 'admin_bootstrap_token_required');
+  assert.equal([...((await import('../src/store.js')).createStore()).users.values()].length, 0);
 
-  process.env.BROKER_ADMIN_EMAIL = 'admin-two@example.test';
   const withSecret = await post('/api/v1/auth/register', {
-    email: 'admin-two@example.test',
+    email: 'admin-one@example.test',
     password: 'a-strong-password-123',
     adminBootstrapToken: process.env.BROKER_ADMIN_BOOTSTRAP_TOKEN
   });
