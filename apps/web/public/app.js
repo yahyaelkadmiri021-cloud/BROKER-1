@@ -154,6 +154,7 @@ $('#logout').addEventListener('click', () => {
   $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.'));
   $('#listings').replaceChildren(element('p','muted','Sign in to browse services.'));
   $('#tasks').replaceChildren(element('p','muted','Sign in to view tasks.'));
+  $('#orchestrations')?.replaceChildren(element('p','muted','Sign in to view role runs.'));
   $('#agent-count').textContent = '—'; $('#listing-count').textContent = '—'; $('#order-count').textContent = '—';
 });
 async function initialize() {
