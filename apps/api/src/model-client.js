@@ -4,15 +4,6 @@ const TRANSIENT_NETWORK_CODES = new Set([
   'EHOSTUNREACH', 'ECONNREFUSED', 'EPIPE'
 ]);
 
-function findCauseCode(error) {
-  let current = error;
-  for (let depth = 0; current && depth < 5; depth += 1) {
-    if (typeof current.code === 'string') return current.code;
-    current = current.cause;
-  }
-  return '';
-}
-
 function isTransientNetworkFailure(error) {
   let current = error;
   for (let depth = 0; current && depth < 5; depth += 1) {
