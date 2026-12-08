@@ -185,6 +185,7 @@ test('concurrent registrations for one email create only one account across API 
 });
 
 test('audit log requires authentication and scopes member access while administrators can review all events', async (t) => {
+  const { issueToken } = await import('../src/auth.js');
   const store = createStore();
   const secret = 'audit-access-test-secret-with-at-least-32-characters';
   const member = { id: 'audit-member', email: 'member@example.test', role: 'member' };
