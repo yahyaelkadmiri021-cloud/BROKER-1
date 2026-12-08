@@ -170,7 +170,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const runs = [...store.tasks.values()].filter((item) => item.kind === 'orchestration' && (!request.user ? true : item.ownerId === request.user.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         return send(response, 200, runs);
       }
-      const orchestrationMatch = url.pathname.match(/^\\/api\\/v1\\/orchestrations\\/([^/]+)$/);
+      const orchestrationMatch = url.pathname.match(/^\/api\/v1\/orchestrations\/([^/]+)$/);
       if (request.method === 'GET' && orchestrationMatch) {
         const run = store.tasks.get(orchestrationMatch[1]);
         if (!run || run.kind !== 'orchestration') return send(response, 404, { error: 'orchestration_not_found' });
