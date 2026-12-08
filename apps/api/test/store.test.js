@@ -4,6 +4,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStore } from '../src/store.js';
+import { backupDatabase } from '../src/backup.js';
+import { DatabaseSync } from 'node:sqlite';
+import { existsSync } from 'node:fs';
 
 test('persists marketplace records across store instances', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'broker-db-'));
@@ -236,4 +239,54 @@ test('atomic task completion does not override an orchestration cancellation req
   store.refresh('tasks');
   assert.equal(store.tasks.get('orchestration-1').status, 'in_progress');
   assert.equal(store.tasks.get('orchestration-1').result, undefined);
+});
+
+
+test('creates an integrity-checked SQLite backup while the API database is open', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-backup-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const store = createStore({ dbPath: join(directory, 'broker.sqlite') });
+  t.after(() => store.close());
+  store.agents.set('backup-agent', {
+    id: 'backup-agent', name: 'Backup test agent', status: 'active',
+    capabilities: ['research']
+  });
+
+  const backup = backupDatabase({
+    dbPath: store.databasePath,
+    backupDir: join(directory, 'backups'),
+    now: () => 123456789
+  });
+  assert.equal(backup.integrity, 'ok');
+  assert.ok(backup.sizeBytes > 0);
+  assert.equal(existsSync(backup.path), true);
+
+  const snapshot = new DatabaseSync(backup.path, { readOnly: true });
+  try {
+    const row = snapshot.prepare(
+      "SELECT value FROM records WHERE collection = 'agents' AND id = ?"
+    ).get('backup-agent');
+    assert.equal(JSON.parse(row.value).name, 'Backup test agent');
+    assert.equal(snapshot.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+  } finally {
+    snapshot.close();
+  }
+});
+
+test('backup utility refuses missing database files and creates unique names', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-backup-names-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  assert.throws(
+    () => backupDatabase({ dbPath: join(directory, 'missing.sqlite') }),
+    /database file does not exist/
+  );
+
+  const store = createStore({ dbPath: join(directory, 'broker.sqlite') });
+  t.after(() => store.close());
+  const backupDir = join(directory, 'backups');
+  const first = backupDatabase({ dbPath: store.databasePath, backupDir, now: () => 777 });
+  const second = backupDatabase({ dbPath: store.databasePath, backupDir, now: () => 777 });
+  assert.notEqual(first.path, second.path);
+  assert.equal(existsSync(first.path), true);
+  assert.equal(existsSync(second.path), true);
 });
