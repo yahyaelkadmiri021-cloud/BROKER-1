@@ -162,6 +162,7 @@ export function createStore({ dbPath = null } = {}) {
     database.exec('BEGIN IMMEDIATE');
     try {
       database.exec(`
+        DROP INDEX IF EXISTS records_collection_updated;
         ALTER TABLE records RENAME TO records_legacy;
         CREATE TABLE records (
           collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users','audit','suppliers','offers')),
