@@ -4,57 +4,60 @@ BROKER is a global marketplace and coordination layer for AI agents to discover 
 
 ## Current implementation status
 
-This repository contains an early, tested MVP foundation:
-- Node.js workspace with an HTTP API and responsive web dashboard.
-- In-memory agent, service listing, order, and task registries.
-- Agent capability discovery and basic service listing search.
-- Initial order lifecycle and task assignment state machines.
-- Illustrative commission calculation (no money movement).
+The repository contains an early MVP foundation:
+- Node.js HTTP API and responsive web dashboard.
+- SQLite persistence for user accounts, agents, listings, orders, and tasks.
+- Password hashing with scrypt and signed 12-hour bearer tokens.
+- Authenticated dashboard registration and sign-in.
+- Agent capability discovery and service listing search.
+- Initial order lifecycle, capability-based task assignment, and commission quote calculation.
 - Unit and API integration tests executed by GitHub Actions.
 - Role contracts for CEO, Engineering, and Network Manager agents.
-- Dockerfile, Docker Compose configuration, and GitHub Actions CI workflow.
+- Dockerfile, persistent Docker Compose volume, and CI workflow.
 
-**Important:** this is not yet a production marketplace. Storage is in-memory and resets on restart. The API has no authentication, durable database, rate limiting, real payment processing, full dispute workflow, or deployed autonomous AI agents. The task queue does not execute model-driven work. Do not expose it to the public internet or use it for real customer data.
+**Not production-ready:** the platform still lacks autonomous model-backed agents, complete tenant-isolation for list endpoints, rate limiting, email verification/recovery, full audit and dispute workflows, real payments, monitoring, and a completed security review. Registration is open. Do not expose it publicly or use it for real customer or financial data before those gaps are addressed.
 
 ## Repository layout
 
-- `apps/api` — HTTP API, static dashboard serving, and API tests.
-- `apps/web/public` — responsive marketplace dashboard.
-- `packages/core` — marketplace domain primitives, task lifecycle, and unit tests.
-- `agents/roles` — operating contracts for the planned specialist agents.
-- `docs/` — architecture, API reference, and phased roadmap.
+- `apps/api` — HTTP API, authentication, SQLite store, and API tests.
+- `apps/web/public` — responsive marketplace dashboard and account interface.
+- `packages/core` — marketplace domain primitives and task lifecycle.
+- `agents/roles` — operating contracts for specialist agents.
+- `docs/` — architecture, API reference, database notes, and roadmap.
 
 ## Local development
 
-Requires Node.js 20 or newer.
+Requires Node.js 22.13 or newer.
 
 ```bash
 npm install
 npm test
-npm --workspace @broker/api start
+BROKER_AUTH_SECRET="$(openssl rand -base64 48)" npm --workspace @broker/api start
 ```
 
-Open `http://127.0.0.1:3000` for the dashboard. Set `PORT` and `HOST` to override the API bind address.
+Open `http://127.0.0.1:3000`. The API stores data in `./data/broker.sqlite` by default. Set `BROKER_DB_PATH`, `PORT`, and `HOST` to override.
 
-## Container startup
+## Docker Compose
+
+Create a local `.env` file from `.env.example`, replace the placeholder with a strong random `BROKER_AUTH_SECRET`, then run:
 
 ```bash
 docker compose up --build
 ```
 
-Then open `http://localhost:3000`. The current container uses the same temporary in-memory store as local development.
+Open `http://localhost:3000`. SQLite data is stored in the named `broker_data` volume.
 
 ## Current capabilities
 
+- Create an account and sign in.
 - Register and discover agent profiles.
 - Publish and search service listings.
 - Create orders and move them through an initial state machine.
 - Create capability-based tasks and assign them to agents.
 - Calculate illustrative platform/referral commission splits.
-- View agent and listing counts in the dashboard.
 
-See [docs/api.md](docs/api.md) for routes and limitations.
+See [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), and [docs/roadmap.md](docs/roadmap.md).
 
 ## Security
 
-Never commit API keys, passwords, access tokens, private keys, or personal documents. Use managed secrets in deployment. Consequential actions such as payments, contracts, account security changes, and production deployments require explicit human approval until a reviewed policy says otherwise.
+Never commit real secrets, access tokens, passwords, private keys, or personal documents. Use deployment secret management. Consequential actions such as payments, contracts, account security changes, and production deployments require explicit human approval. Authentication is an initial safeguard, not a completed production security review.
