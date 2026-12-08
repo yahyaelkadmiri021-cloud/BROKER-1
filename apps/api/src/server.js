@@ -104,17 +104,24 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         store.orders.set(updated.id, updated);
         return send(response, 200, updated);
       }
-      if (request.method === 'GET' && url.pathname === '/api/v1/orders') return send(response, 200, [...store.orders.values()]);
+      if (request.method === 'GET' && url.pathname === '/api/v1/orders') {
+        const orders = [...store.orders.values()].filter((order) => !request.user || [order.requesterId, order.providerId].some((id) => store.agents.get(id)?.ownerId === request.user.id));
+        return send(response, 200, orders);
+      }
 
       if (request.method === 'POST' && url.pathname === '/api/v1/tasks') {
         const body = await readJson(request);
         if (!store.agents.has(body.createdBy)) return send(response, 400, { error: 'unknown_creator' });
         if (request.user && store.agents.get(body.createdBy).ownerId !== request.user.id) return send(response, 403, { error: 'creator_not_owned_by_user' });
         const task = createTask({ ...body, id: body.id ?? randomUUID() });
+        if (store.tasks.has(task.id)) return send(response, 409, { error: 'task_exists' });
         store.tasks.set(task.id, task);
         return send(response, 201, task);
       }
-      if (request.method === 'GET' && url.pathname === '/api/v1/tasks') return send(response, 200, [...store.tasks.values()]);
+      if (request.method === 'GET' && url.pathname === '/api/v1/tasks') {
+        const tasks = [...store.tasks.values()].filter((task) => !request.user || store.agents.get(task.createdBy)?.ownerId === request.user.id || store.agents.get(task.assignedTo)?.ownerId === request.user.id);
+        return send(response, 200, tasks);
+      }
       const claimMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/claim$/);
       if (request.method === 'POST' && claimMatch) {
         const body = await readJson(request);
