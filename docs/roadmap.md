@@ -24,7 +24,7 @@
 - [x] Define CEO, Engineering, and Network Manager role contracts.
 - [x] Add on-demand OpenAI-compatible model worker endpoint for assigned tasks.
 - [x] Add a polling worker with atomic SQLite leases and recovery of tasks abandoned after lease expiry.
-- [x] Implement atomic task leases and recovery after worker lease expiry.\n- [ ] Add lease heartbeats, bounded retries/backoff, dead-letter handling, and provider lifecycle.
+- [x] Implement atomic task leases and recovery after worker lease expiry.\n- [x] Add worker lease heartbeats to protect long-running model calls.\n- [ ] Add bounded retries/backoff, dead-letter handling, and provider lifecycle.
 - [ ] Implement permissioned tool adapters and MCP integration.
 - [ ] Add durable scheduling, retries, monitoring, and traceable execution.
 - [ ] Add human approval gates for consequential actions.
