@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
 
@@ -19,6 +20,14 @@ export function createApiServer({ store = createStore() } = {}) {
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
+      const staticFiles = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/styles.css': ['styles.css', 'text/css; charset=utf-8'] };
+      if (request.method === 'GET' && staticFiles[url.pathname]) {
+        const [file, contentType] = staticFiles[url.pathname];
+        const content = await readFile(new URL(`../../web/public/${file}`, import.meta.url));
+        response.writeHead(200, { 'content-type': contentType, 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' });
+        response.end(content);
+        return;
+      }
       if (request.method === 'GET' && url.pathname === '/health') return send(response, 200, { status: 'ok', service: 'broker-api' });
       if (request.method === 'GET' && url.pathname === '/api/v1/meta') return send(response, 200, { name: 'BROKER', version: '0.1.0', status: 'mvp-foundation' });
 
