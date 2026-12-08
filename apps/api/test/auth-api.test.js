@@ -34,6 +34,9 @@ test('registers users and protects marketplace API with bearer tokens', async (t
   assert.equal(created.status, 201);
   const agent = await created.json();
   assert.equal(agent.ownerId, user.id);
+  const audit = await fetch(base + '/api/v1/audit', { headers: { authorization: 'Bearer ' + token } });
+  assert.equal(audit.status, 200);
+  assert.ok((await audit.json()).some((event) => event.action === 'agent.created' && event.entityId === agent.id));
 
   const me = await fetch(base + '/api/v1/auth/me', { headers: { authorization: 'Bearer ' + token } });
   assert.equal(me.status, 200);
