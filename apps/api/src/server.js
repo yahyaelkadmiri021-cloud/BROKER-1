@@ -227,6 +227,27 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const runs = [...store.tasks.values()].filter((item) => item.kind === 'orchestration' && (!request.user ? true : item.ownerId === request.user.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         return send(response, 200, runs);
       }
+      const orchestrationCancelMatch = url.pathname.match(/^\/api\/v1\/orchestrations\/([^/]+)\/cancel$/);
+      if (request.method === 'POST' && orchestrationCancelMatch) {
+        const run = store.tasks.get(orchestrationCancelMatch[1]);
+        if (!run || run.kind !== 'orchestration') return send(response, 404, { error: 'orchestration_not_found' });
+        if (request.user && run.ownerId !== request.user.id) return send(response, 404, { error: 'orchestration_not_found' });
+        let outcome;
+        try {
+          outcome = store.requestOrchestrationCancellation
+            ? store.requestOrchestrationCancellation(run.id, request.user?.id ?? run.ownerId)
+            : { accepted: false, status: run.status };
+        } catch (error) {
+          if (error.code === 'orchestration_not_found') return send(response, 404, { error: 'orchestration_not_found' });
+          throw error;
+        }
+        if (!outcome.accepted) return send(response, 409, { error: 'orchestration_already_terminal', status: outcome.status });
+        recordAudit(store, request, 'orchestration.cancel_requested', 'orchestration', run.id, {
+          cancellationRequested: Boolean(outcome.cancellationRequested)
+        });
+        store.refresh?.('tasks');
+        return send(response, 200, store.tasks.get(run.id));
+      }
       const orchestrationMatch = url.pathname.match(/^\/api\/v1\/orchestrations\/([^/]+)$/);
       if (request.method === 'GET' && orchestrationMatch) {
         const run = store.tasks.get(orchestrationMatch[1]);
