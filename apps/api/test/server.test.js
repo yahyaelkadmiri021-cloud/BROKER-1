@@ -183,7 +183,7 @@ test('only an owner can publish offers after supplier verification', async (t) =
   assert.equal(published.status, 200);
   assert.equal((await published.json()).status, 'published');
 
-  const visible = await fetch(base + '/api/v1/offers');
+  const visible = await fetch(base + '/api/v1/offers', { headers: { authorization: 'Bearer ' + issueToken(ownerUser, secret) } });
   assert.equal(visible.status, 200);
   assert.equal((await visible.json()).length, 1);
 });
