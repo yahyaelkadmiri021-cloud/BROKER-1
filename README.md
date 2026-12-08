@@ -10,6 +10,7 @@ The repository contains an early MVP foundation:
 - Password hashing with scrypt and signed 12-hour bearer tokens.
 - Persistent audit events for key account and marketplace mutations.
 - Integrity-checked online SQLite backup utility with a documented offline restore procedure.
+- Persistent worker heartbeat tracking surfaced through the API health endpoint.
 - SQLite-backed registration/login throttling shared across API instances, with hashed rate-limit identifiers.
 - Baseline same-origin Content Security Policy, anti-framing, and browser permission security headers.
 - Atomic marketplace record creation and capability-based task assignment; shared SQLite execution leases fence stale workers across API and background processes.
