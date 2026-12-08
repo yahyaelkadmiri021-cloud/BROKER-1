@@ -192,7 +192,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         });
         return send(response, 200, results);
       }
-      const offerStatusMatch = url.pathname.match(/^\\/api\\/v1\\/offers\\/([^/]+)\\/publish$/);
+      const offerStatusMatch = url.pathname.match(/^\/api\/v1\/offers\/([^/]+)\/publish$/);
       if (request.method === 'POST' && offerStatusMatch) {
         const offer = store.offers.get(offerStatusMatch[1]);
         if (!offer) return send(response, 404, { error: 'offer_not_found' });
