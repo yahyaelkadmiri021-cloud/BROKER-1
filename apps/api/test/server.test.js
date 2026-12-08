@@ -193,8 +193,10 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   const { issueToken } = await import('../src/auth.js');
   const store = createStore();
   const owner = { id: 'buyer-1', email: 'buyer@example.com', role: 'member' };
+  const supplierOwner = { id: 'supplier-owner', email: 'supplier@example.com', role: 'member' };
   const secret = 'quote-test-secret-that-is-at-least-thirty-two';
   store.users.set(owner.id, owner);
+  store.users.set(supplierOwner.id, supplierOwner);
   store.agents.set('buyer-agent', { id: 'buyer-agent', ownerId: owner.id, name: 'Buyer Agent', status: 'active', capabilities: ['procurement'] });
   store.suppliers.set('supplier-1', {
     id: 'supplier-1', ownerId: 'supplier-owner', name: 'Verified Shop',
@@ -235,6 +237,42 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   assert.equal(approval.status, 'authorized');
   assert.equal(approval.quoteId, quote.id);
   assert.equal(approval.agentId, 'buyer-agent');
+
+  const orderResponse = await fetch(base + '/api/v1/orders', {
+    method: 'POST', headers: { ...headers, 'idempotency-key': 'quote-order-0001' },
+    body: JSON.stringify({ quoteId: quote.id, approvalId: approval.id })
+  });
+  assert.equal(orderResponse.status, 201);
+  const order = await orderResponse.json();
+  assert.equal(order.status, 'requested');
+  assert.equal(order.budgetMinor, 10000);
+  assert.equal(order.supplierId, 'supplier-1');
+
+  const replayResponse = await fetch(base + '/api/v1/orders', {
+    method: 'POST', headers: { ...headers, 'idempotency-key': 'quote-order-0001' },
+    body: JSON.stringify({ quoteId: quote.id, approvalId: approval.id })
+  });
+  assert.equal(replayResponse.status, 200);
+  const replay = await replayResponse.json();
+  assert.equal(replay.id, order.id);
+  assert.equal(replay.idempotentReplay, true);
+
+  const reusedApproval = await fetch(base + '/api/v1/orders', {
+    method: 'POST', headers: { ...headers, 'idempotency-key': 'quote-order-0002' },
+    body: JSON.stringify({ quoteId: quote.id, approvalId: approval.id })
+  });
+  assert.equal(reusedApproval.status, 409);
+
+  const supplierHeaders = {
+    'content-type': 'application/json',
+    authorization: 'Bearer ' + issueToken(supplierOwner, secret)
+  };
+  const supplierAccept = await fetch(base + '/api/v1/orders/' + order.id + '/transition', {
+    method: 'POST', headers: supplierHeaders,
+    body: JSON.stringify({ actorId: 'supplier-1', status: 'accepted' })
+  });
+  assert.equal(supplierAccept.status, 200);
+  assert.equal((await supplierAccept.json()).status, 'accepted');
 
   const cachedQuoteResponse = await fetch(base + '/api/v1/quotes', {
     method: 'POST', headers,
