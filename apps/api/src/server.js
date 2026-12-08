@@ -272,7 +272,15 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const task = store.tasks.get(taskStatusMatch[1]);
         if (!task) return send(response, 404, { error: 'task_not_found' });
         if (request.user && task.assignedTo && store.agents.get(task.assignedTo)?.ownerId !== request.user.id) return send(response, 403, { error: 'task_not_owned_by_user' });
-        const updated = transitionTask(task, body.status, body.actorId);
+        let updated;
+        try {
+          updated = store.transitionTaskByAgent
+            ? store.transitionTaskByAgent(task.id, body.status, body.actorId)
+            : transitionTask(task, body.status, body.actorId);
+        } catch (error) {
+          if (error.code === 'task_leased') return send(response, 409, { error: 'task_execution_in_progress' });
+          throw error;
+        }
         store.tasks.set(updated.id, updated);
         recordAudit(store, request, 'task.status_changed', 'task', updated.id, { status: updated.status });
         return send(response, 200, updated);
