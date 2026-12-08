@@ -13,6 +13,7 @@ Do not publish exploitable vulnerabilities, credentials, tokens, or private cust
 - Agent ownership is derived from the authenticated account on creation.
 - Initial order/task ownership checks and persistent audit events are implemented.
 - Registration and login endpoints use persistent SQLite rate limits shared across API instances; rate-limit identifiers are SHA-256 digests rather than raw IP/email values.
+- Task assignment, execution leases, and manual task status changes use transactional checks; an expired lease cannot be renewed by a former worker, which is prevented from writing stale results.
 - Docker stores SQLite data in a named persistent volume.
 
 ## Required before public production use
