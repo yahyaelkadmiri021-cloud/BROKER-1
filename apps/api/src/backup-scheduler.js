@@ -61,7 +61,6 @@ function wait(ms) {
       resolvePromise();
     };
     timer = setTimeout(finish, ms);
-    timer.unref?.();
     wakeWait = finish;
   });
 }
