@@ -55,6 +55,7 @@ export function searchOffers(offers, {
     throw new TypeError('maxPriceMinor must be a non-negative safe integer');
   }
   return offers.filter((offer) => offer.status === 'published')
+    .filter((offer) => offer.availabilityStatus !== 'unavailable')
     .filter((offer) => !offer.priceValidUntil || Date.parse(offer.priceValidUntil) > currentTime)
     .filter((offer) => !category || offer.category.toLowerCase() === category.toLowerCase())
     .filter((offer) => !offerType || offer.offerType === offerType)
