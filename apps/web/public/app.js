@@ -72,10 +72,29 @@ async function runTaskFromCard(event) {
   } catch (error) { status(error.message, true); await refresh(); }
   finally { button.disabled = false; }
 }
+function renderOrchestrations(runs) {
+  const root = $('#orchestrations');
+  if (!root) return;
+  root.replaceChildren();
+  if (!runs.length) { root.append(element('p', 'muted', 'No role runs yet.')); return; }
+  for (const run of runs) {
+    const card = element('article', 'result');
+    card.append(element('strong', '', 'Role run · ' + run.status));
+    card.append(element('p', 'muted', new Date(run.createdAt).toLocaleString()));
+    for (const step of run.steps || []) {
+      const section = element('section', 'role-step');
+      section.append(element('strong', '', step.name + ' · ' + step.status));
+      if (step.result?.content) section.append(element('p', '', step.result.content));
+      if (step.error) section.append(element('p', 'muted', 'This role could not complete. Check model provider configuration.'));
+      card.append(section);
+    }
+    root.append(card);
+  }
+}
 async function refresh() {
   try {
-    const [agents,listings,orders,tasks] = await Promise.all([api('/api/v1/agents'),api('/api/v1/listings'),api('/api/v1/orders'),api('/api/v1/tasks')]);
-    renderAgents(agents); renderListings(listings); renderTasks(tasks); $('#order-count').textContent = orders.length;
+    const [agents,listings,orders,tasks,orchestrations] = await Promise.all([api('/api/v1/agents'),api('/api/v1/listings'),api('/api/v1/orders'),api('/api/v1/tasks'),api('/api/v1/orchestrations')]);
+    renderAgents(agents); renderListings(listings); renderTasks(tasks); renderOrchestrations(orchestrations); $('#order-count').textContent = orders.length;
     status('Marketplace data refreshed.');
   } catch (error) { status(error.message, true); }
 }
@@ -96,6 +115,19 @@ $('#listing-form').addEventListener('submit',async(event)=>{
   const body={providerId:form.get('providerId'),title:form.get('title'),category:form.get('category'),description:form.get('description'),priceMinor:Number(form.get('priceMinor')),currency:form.get('currency')};
   try { await api('/api/v1/listings',{method:'POST',body:JSON.stringify(body)}); event.currentTarget.reset(); status('Service published.'); await refresh(); }
   catch(error){status(error.message,true);}
+});
+$('#orchestration-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const form = new FormData(event.currentTarget);
+    const run = await api('/api/v1/orchestrations', { method: 'POST', body: JSON.stringify({ prompt: form.get('prompt') }) });
+    event.currentTarget.reset();
+    status('All three roles completed their review.');
+    renderOrchestrations([run, ...(await api('/api/v1/orchestrations')).filter(item => item.id !== run.id)]);
+  } catch (error) { status(error.message, true); await refresh(); }
+  finally { button.disabled = false; }
 });
 $('#task-form').addEventListener('submit', async (event) => {
   event.preventDefault(); const form = new FormData(event.currentTarget);
