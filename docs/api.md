@@ -53,5 +53,9 @@ The model-backed worker can generate task results but has no tools or external p
 ## Commission quote
 - `POST /api/v1/quotes/commission` — calculate an illustrative split using integer minor currency units. Body: `amountMinor`, optional `platformRateBps`, `referralRateBps`. Calculation only; no money moves.
 
+## Browser security headers
+
+Static dashboard resources and JSON API responses include a same-origin Content Security Policy (`default-src 'self'`, no objects or frames, same-origin scripts/styles/connections), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, a strict referrer policy, same-origin resource/opener policies, and a Permissions Policy that disables camera, microphone, and geolocation. HTTPS deployments should enable HSTS at the trusted TLS termination layer; this local API does not emit HSTS automatically.
+
 ## Limitations
-SQLite persistence, initial bearer authentication, ownership checks, and basic audit events are implemented. Public launch still requires broader abuse protection, email verification/recovery, complete role-based permissions, stronger validation, browser XSS/CSP review, monitoring, backup/restore drills, and a security review. Payment processing is not enabled. Task and orchestration processing run through a polling worker when the worker service is kept online; no hosted 24/7 service or autonomous tool-using agents are deployed.
+SQLite persistence, initial bearer authentication, ownership checks, and basic audit events are implemented. Public launch still requires broader abuse protection, email verification/recovery, complete role-based permissions, stronger validation, browser XSS/CSP integration review, monitoring, backup/restore drills, and a security review. Payment processing is not enabled. Task and orchestration processing run through a polling worker when the worker service is kept online; no hosted 24/7 service or autonomous tool-using agents are deployed.
