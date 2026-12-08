@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
@@ -7,9 +7,32 @@ import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken }
 import { runTaskWithModel } from './model-client.js';
 import { runAssignedTasks } from './worker.js';
 
-function send(response, status, body) {
-  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
+function send(response, status, body, extraHeaders = {}) {
+  response.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'x-content-type-options': 'nosniff',
+    'cache-control': 'no-store',
+    ...extraHeaders
+  });
   response.end(JSON.stringify(body));
+}
+function rateLimitKey(request, scope, identity = '') {
+  const directIp = request.socket.remoteAddress ?? 'unknown';
+  const forwarded = process.env.BROKER_TRUST_PROXY === 'true'
+    ? request.headers['x-forwarded-for']
+    : null;
+  const clientIp = typeof forwarded === 'string' && forwarded.trim()
+    ? forwarded.split(',')[0].trim()
+    : directIp;
+  return createHash('sha256').update(scope + '|' + clientIp + '|' + identity).digest('hex');
+}
+function enforceRateLimit(store, request, response, scope, limit, windowMs, identity = '') {
+  if (typeof store.consumeRateLimit !== 'function') return false;
+  const result = store.consumeRateLimit(rateLimitKey(request, scope, identity), limit, windowMs);
+  if (result.allowed) return false;
+  const retryAfterSeconds = Math.max(1, Math.ceil((result.resetAt - Date.now()) / 1000));
+  send(response, 429, { error: 'rate_limit_exceeded', retryAfterSeconds }, { 'retry-after': String(retryAfterSeconds) });
+  return true;
 }
 function recordAudit(store, request, action, entityType, entityId, details = {}) {
   const id = randomUUID();
@@ -42,6 +65,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       if (request.method === 'POST' && url.pathname === '/api/v1/auth/register') {
         const body = await readJson(request);
         const email = normalizeEmail(body.email);
+        if (enforceRateLimit(store, request, response, 'auth-register', 5, 60 * 60 * 1000)) return;
         if ([...store.users.values()].some((user) => user.email === email)) return send(response, 409, { error: 'email_already_registered' });
         const user = { id: randomUUID(), email, passwordHash: hashPassword(body.password), role: 'member', createdAt: new Date().toISOString() };
         store.users.set(user.id, user);
@@ -51,6 +75,8 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       if (request.method === 'POST' && url.pathname === '/api/v1/auth/login') {
         const body = await readJson(request);
         const email = normalizeEmail(body.email);
+        if (enforceRateLimit(store, request, response, 'auth-login-ip', 20, 15 * 60 * 1000)) return;
+        if (enforceRateLimit(store, request, response, 'auth-login-pair', 8, 15 * 60 * 1000, email)) return;
         const user = [...store.users.values()].find((item) => item.email === email);
         if (!user || !verifyPassword(body.password, user.passwordHash)) return send(response, 401, { error: 'invalid_credentials' });
         return send(response, 200, { user: { id: user.id, email: user.email, role: user.role }, token: issueToken(user, authSecret) });
