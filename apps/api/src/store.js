@@ -45,7 +45,30 @@ export function createStore({ dbPath = null } = {}) {
     );
     CREATE INDEX IF NOT EXISTS records_collection_updated ON records(collection, updated_at);
   `);
+  const schema = database.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='records'").get()?.sql ?? '';
+  if (!schema.includes("'audit'")) {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      database.exec(`
+        ALTER TABLE records RENAME TO records_legacy;
+        CREATE TABLE records (
+          collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users','audit')),
+          id TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL,
+          PRIMARY KEY(collection, id)
+        );
+        INSERT INTO records(collection, id, value, updated_at) SELECT collection, id, value, updated_at FROM records_legacy;
+        DROP TABLE records_legacy;
+        CREATE INDEX records_collection_updated ON records(collection, updated_at);
+      `);
+      database.exec('COMMIT');
+    } catch (error) {
+      database.exec('ROLLBACK');
+      database.close();
+      throw error;
+    }
+  }
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (1, ?)').run(new Date().toISOString());
+  database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (2, ?)').run(new Date().toISOString());
   const store = Object.fromEntries(collections.map((name) => [name, new PersistentMap(database, name)]));
   store.close = () => database.close();
   store.databasePath = path;
