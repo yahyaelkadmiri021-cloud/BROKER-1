@@ -9,3 +9,9 @@ coverage/
 Thumbs.db
 .vscode/
 .idea/
+# Local broker databases and backups must never be committed.
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+**/backups/
