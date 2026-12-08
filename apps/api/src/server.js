@@ -297,6 +297,50 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
 
       if (request.method === 'POST' && url.pathname === '/api/v1/orders') {
         const body = await readJson(request);
+        if (body.quoteId) {
+          const quote = store.quotes.get(body.quoteId);
+          if (!quote) return send(response, 404, { error: 'quote_not_found' });
+          const principalId = request.user?.id ?? (typeof body.principalId === 'string' ? body.principalId : '');
+          if (!principalId || quote.principalId !== principalId) return send(response, 403, { error: 'quote_not_owned_by_user' });
+          if (quote.status !== 'ready_for_approval' || Date.parse(quote.expiresAt) <= Date.now()) return send(response, 409, { error: 'quote_not_orderable' });
+          const offer = store.offers.get(quote.offerId);
+          const supplier = store.suppliers.get(quote.supplierId);
+          const agent = store.agents.get(quote.agentId);
+          if (!offer || offer.status !== 'published' || !supplier || supplier.status !== 'active' || supplier.verificationStatus !== 'verified') {
+            return send(response, 409, { error: 'offer_or_supplier_unavailable' });
+          }
+          if (!agent || agent.ownerId !== principalId || (request.user && agent.ownerId !== request.user.id)) {
+            return send(response, 403, { error: 'agent_not_owned_by_principal' });
+          }
+          const approvalId = typeof body.approvalId === 'string' ? body.approvalId : '';
+          const idempotencyKey = request.headers['idempotency-key'];
+          if (!approvalId) return send(response, 400, { error: 'approval_required' });
+          if (typeof idempotencyKey !== 'string') return send(response, 400, { error: 'idempotency_key_required' });
+          const order = {
+            ...createOrder({
+              id: randomUUID(), listingId: offer.id, requesterId: agent.id, providerId: supplier.id,
+              description: quote.quantity + ' × ' + offer.title,
+              budgetMinor: quote.totalMinor, currency: quote.currency
+            }),
+            quoteId: quote.id, offerId: offer.id, supplierId: supplier.id,
+            quantity: quote.quantity, approvalId
+          };
+          try {
+            const result = store.createOrderFromApproval({ order, approvalId, principalId, idempotencyKey });
+            if (!result.order) return send(response, 500, { error: 'idempotency_record_incomplete' });
+            if (!result.duplicate) recordAudit(store, request, 'procurement.order_created', 'order', result.order.id, {
+              quoteId: quote.id, offerId: offer.id, supplierId: supplier.id, totalMinor: quote.totalMinor
+            });
+            return send(response, result.duplicate ? 200 : 201, { ...result.order, idempotentReplay: result.duplicate });
+          } catch (error) {
+            if (['approval_not_usable', 'approval_mismatch', 'approval_expired', 'approval_limit_exceeded'].includes(error.code)) {
+              return send(response, 409, { error: error.code });
+            }
+            if (error.code === 'invalid_idempotency_key') return send(response, 422, { error: error.code });
+            if (error.code === 'order_exists') return send(response, 409, { error: error.code });
+            throw error;
+          }
+        }
         const listing = store.listings.get(body.listingId);
         if (!listing) return send(response, 404, { error: 'listing_not_found' });
         if (!store.agents.has(body.requesterId)) return send(response, 400, { error: 'unknown_requester' });
@@ -314,7 +358,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const body = await readJson(request);
         const order = store.orders.get(orderMatch[1]);
         if (!order) return send(response, 404, { error: 'order_not_found' });
-        const actor = store.agents.get(body.actorId);
+        const actor = store.agents.get(body.actorId) ?? store.suppliers.get(body.actorId);
         if (!actor || ![order.requesterId, order.providerId].includes(actor.id) || (request.user && actor.ownerId !== request.user.id)) return send(response, 403, { error: 'actor_not_authorized' });
         let updated;
         try {
@@ -330,7 +374,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 200, updated);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/orders') {
-        const orders = [...store.orders.values()].filter((order) => !request.user || [order.requesterId, order.providerId].some((id) => store.agents.get(id)?.ownerId === request.user.id));
+        const orders = [...store.orders.values()].filter((order) => !request.user || [order.requesterId, order.providerId].some((id) => (store.agents.get(id) ?? store.suppliers.get(id))?.ownerId === request.user.id));
         return send(response, 200, orders);
       }
 
