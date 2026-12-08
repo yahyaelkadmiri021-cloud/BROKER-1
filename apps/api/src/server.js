@@ -260,7 +260,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         });
         return send(response, 201, quote);
       }
-      const quoteMatch = url.pathname.match(/^\\/api\\/v1\\/quotes\\/([^/]+)$/);
+      const quoteMatch = url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)$/);
       if (request.method === 'GET' && quoteMatch) {
         const quote = store.quotes.get(quoteMatch[1]);
         if (!quote) return send(response, 404, { error: 'quote_not_found' });
@@ -287,7 +287,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         });
         return send(response, 201, approval);
       }
-      const approvalMatch = url.pathname.match(/^\\/api\\/v1\\/approvals\\/([^/]+)$/);
+      const approvalMatch = url.pathname.match(/^\/api\/v1\/approvals\/([^/]+)$/);
       if (request.method === 'GET' && approvalMatch) {
         const approval = store.approvals.get(approvalMatch[1]);
         if (!approval) return send(response, 404, { error: 'approval_not_found' });
