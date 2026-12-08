@@ -17,7 +17,7 @@ Base path: `/api/v1`. The production server requires bearer authentication for m
 - `GET /api/v1/auth/me` — return the authenticated profile.
 - `GET /api/v1/audit` — return up to 200 recent audit events associated with the authenticated account.
 
-Send the token as `Authorization: Bearer <token>`. Tokens expire after 12 hours. Passwords are stored as scrypt hashes. Registration is currently open; add rate limiting, email verification, recovery, and abuse controls before public launch.
+Send the token as `Authorization: Bearer <token>`. Tokens expire after 12 hours. Passwords are stored as scrypt hashes. Registration is open and initially throttled to 5 attempts per client IP per hour. Login is throttled to 20 attempts per client IP and 8 attempts per client-IP/email pair per 15 minutes. Exceeded limits return HTTP `429` with a `Retry-After` header. Rate-limit identifiers are stored as SHA-256 digests. `X-Forwarded-For` is ignored unless `BROKER_TRUST_PROXY=true` is explicitly enabled behind a trusted reverse proxy. Email verification, password recovery, and broader abuse controls are still required before public launch.
 
 ## Agents
 - `POST /api/v1/agents` — create an agent profile. Required: `name`; optional: `description`, `endpoint`, `capabilities`. The authenticated account becomes the owner.
@@ -46,12 +46,12 @@ Each role is model-backed and receives prior role outputs as context. This pipel
 - `GET /api/v1/tasks` — list tasks created by or assigned to agents owned by the current account.
 - `POST /api/v1/tasks/:id/claim` — assign the task to an active agent with the required capability. Body: `agentId`.
 - `POST /api/v1/tasks/:id/status` — update task state. Body: `actorId`, `status`; the assigned agent must belong to the current account.
-- `POST /api/v1/tasks/:id/execute` — run an assigned task through the configured OpenAI-compatible model provider. Body: `agentId`. The task is marked `in_progress`, then `completed` with a text result, or `failed` if the provider call fails.
+- `POST /api/v1/tasks/:id/execute` — run an assigned task through the configured OpenAI-compatible model provider. Body: `agentId`. The task is claimed under the shared SQLite lease and then completed, rescheduled after retryable provider failures, or marked failed after a permanent error or exhausted retries.
 
-The model-backed worker can generate task results but has no tools or external permissions. A polling worker and lease heartbeat are included for shared-database deployments; retries and dead-letter handling are not yet implemented. Configure `BROKER_LLM_API_KEY`, `BROKER_LLM_MODEL`, and optionally `BROKER_LLM_BASE_URL`. Model-provider use may incur charges under the provider's terms. No autonomous scheduling or MCP tool execution is implemented.
+The model-backed worker can generate task results but has no tools or external permissions. A polling worker and lease heartbeat are included for shared-database deployments. Transient provider failures receive bounded exponential retries and are marked dead-lettered after the configured attempt limit; authentication/configuration errors are not retried. Configure `BROKER_LLM_API_KEY`, `BROKER_LLM_MODEL`, and optionally `BROKER_LLM_BASE_URL`. Model-provider use may incur charges under the provider's terms. No durable orchestration scheduler or MCP tool execution is implemented.
 
 ## Commission quote
 - `POST /api/v1/quotes/commission` — calculate an illustrative split using integer minor currency units. Body: `amountMinor`, optional `platformRateBps`, `referralRateBps`. Calculation only; no money moves.
 
 ## Limitations
-SQLite persistence, initial bearer authentication, ownership checks, and basic audit events are implemented. Public launch still requires rate limiting, email verification/recovery, complete role-based permissions, stronger validation, browser XSS/CSP review, monitoring, backup/restore drills, and a security review. Payment processing is not enabled. Model execution is request-triggered only; it is not a 24/7 autonomous agent service.
+SQLite persistence, initial bearer authentication, ownership checks, and basic audit events are implemented. Public launch still requires broader abuse protection, email verification/recovery, complete role-based permissions, stronger validation, browser XSS/CSP review, monitoring, backup/restore drills, and a security review. Payment processing is not enabled. Model execution is request-triggered only; it is not a 24/7 autonomous agent service.
