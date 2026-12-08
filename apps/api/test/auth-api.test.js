@@ -43,3 +43,57 @@ test('registers users and protects marketplace API with bearer tokens', async (t
   assert.equal((await me.json()).id, user.id);
   store.close();
 });
+
+
+async function startAuthTestServer(t) {
+  const store = createStore();
+  const server = createApiServer({
+    store,
+    requireAuth: true,
+    authSecret: 'rate-limit-test-secret-with-at-least-32-characters'
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return (path, body) => fetch(base + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+}
+
+test('registration is rate limited by client address', async (t) => {
+  const post = await startAuthTestServer(t);
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const response = await post('/api/v1/auth/register', {
+      email: `registration-${attempt}@example.test`,
+      password: 'a-strong-password-123'
+    });
+    assert.equal(response.status, 201);
+  }
+  const blocked = await post('/api/v1/auth/register', {
+    email: 'registration-six@example.test',
+    password: 'a-strong-password-123'
+  });
+  assert.equal(blocked.status, 429);
+  assert.equal((await blocked.json()).error, 'rate_limit_exceeded');
+  assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+});
+
+test('login attempts are limited by client address and email pair', async (t) => {
+  const post = await startAuthTestServer(t);
+  for (let attempt = 1; attempt <= 8; attempt += 1) {
+    const response = await post('/api/v1/auth/login', {
+      email: 'nonexistent@example.test',
+      password: 'wrong-password'
+    });
+    assert.equal(response.status, 401);
+  }
+  const blocked = await post('/api/v1/auth/login', {
+    email: 'nonexistent@example.test',
+    password: 'wrong-password'
+  });
+  assert.equal(blocked.status, 429);
+  assert.equal((await blocked.json()).error, 'rate_limit_exceeded');
+});
