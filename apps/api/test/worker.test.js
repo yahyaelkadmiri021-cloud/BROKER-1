@@ -158,14 +158,21 @@ test('worker heartbeat renews a lease while a long model call is running', async
     else process.env.BROKER_WORKER_LEASE_MS = previousLease;
   });
   let finish;
+  let heartbeat;
+  let heartbeatCleared = false;
   const running = runAssignedTasks(first, async () => {
     await new Promise((resolve) => { finish = resolve; });
     return { content: 'Done', model: 'test-model', provider: 'test' };
-  }, 'worker-1');
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  }, 'worker-1', {
+    setInterval: (callback) => { heartbeat = callback; return 'fake-heartbeat'; },
+    clearInterval: (handle) => { heartbeatCleared = handle === 'fake-heartbeat'; }
+  });
+  assert.equal(typeof heartbeat, 'function');
+  heartbeat();
   assert.equal(second.claimNextTask('worker-2', 90), null);
   finish();
   assert.equal((await running)[0].status, 'completed');
+  assert.equal(heartbeatCleared, true);
   assert.equal(first.tasks.get('task-1').status, 'completed');
 });
 
