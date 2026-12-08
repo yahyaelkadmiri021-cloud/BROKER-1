@@ -200,7 +200,18 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!task) return send(response, 404, { error: 'task_not_found' });
         if (!agent) return send(response, 404, { error: 'agent_not_found' });
         if (request.user && agent.ownerId !== request.user.id) return send(response, 403, { error: 'agent_not_owned_by_user' });
-        const updated = assignTask(task, agent);
+        let updated;
+        try {
+          updated = store.assignTaskToAgent
+            ? store.assignTaskToAgent(task.id, agent.id, request.user?.id ?? null)
+            : assignTask(task, agent);
+        } catch (error) {
+          if (error.code === 'task_not_open') return send(response, 409, { error: 'task_not_open' });
+          if (error.code === 'agent_not_active') return send(response, 409, { error: 'agent_not_active' });
+          if (error.code === 'agent_lacks_required_capability') return send(response, 400, { error: 'agent_lacks_required_capability' });
+          if (error.code === 'agent_not_owned_by_user') return send(response, 403, { error: 'agent_not_owned_by_user' });
+          throw error;
+        }
         store.tasks.set(updated.id, updated);
         recordAudit(store, request, 'task.claimed', 'task', updated.id, { assignedTo: updated.assignedTo });
         return send(response, 200, updated);
