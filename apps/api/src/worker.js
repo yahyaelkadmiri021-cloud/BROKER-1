@@ -141,7 +141,7 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
           }]
         };
         store.tasks.set(scheduled.id, scheduled);
-        auditWorkerEvent(store, 'task.retry_scheduled', scheduled, {
+        auditWorkerEvent(store, task.kind === 'orchestration' ? 'orchestration.retry_scheduled' : 'task.retry_scheduled', scheduled, {
           attemptCount: activeTask.attemptCount,
           maxAttempts: activeTask.maxAttempts,
           nextAttemptAt,
