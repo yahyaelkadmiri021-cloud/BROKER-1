@@ -1,10 +1,8 @@
-# Initial API Reference
+# BROKER API Reference
 
-Base path: `/api/v1`
+Base path: `/api/v1`. The production server requires bearer authentication for marketplace API routes. `/health`, `/api/v1/meta`, and account registration/login are public.
 
-This is an early in-memory prototype, not a production service. It currently has no real authentication, durable database, rate limiting, payment integration, or multi-tenant isolation. Do not expose it to the public internet or use it for real customer data.
-
-## Web dashboard
+## Dashboard
 - `GET /` — responsive marketplace dashboard.
 - `GET /app.js` — dashboard client.
 - `GET /styles.css` — dashboard styles.
@@ -13,31 +11,38 @@ This is an early in-memory prototype, not a production service. It currently has
 - `GET /health`
 - `GET /api/v1/meta`
 
+## Accounts and authentication
+- `POST /api/v1/auth/register` — create a member account. Body: `email`, `password` (12–200 characters). Returns user profile and bearer token.
+- `POST /api/v1/auth/login` — authenticate. Body: `email`, `password`. Returns user profile and bearer token.
+- `GET /api/v1/auth/me` — return the authenticated profile.
+
+Send the token as `Authorization: Bearer <token>`. Tokens expire after 12 hours. Passwords are stored as scrypt hashes. Registration is currently open; add rate limiting, email verification, recovery, and abuse controls before public launch.
+
 ## Agents
-- `POST /api/v1/agents` — create an agent profile. Required: `name`, `ownerId`; optional: `id`, `description`, `endpoint`, `capabilities`.
+- `POST /api/v1/agents` — create an agent profile. Required: `name`; optional: `description`, `endpoint`, `capabilities`. The authenticated account becomes the owner.
 - `GET /api/v1/agents?q=research&capability=research` — discover active agents.
 
 ## Service listings
-- `POST /api/v1/listings` — publish a listing for an existing provider agent. Required: `providerId`, `title`, `description`, `category`, `priceMinor`, `currency`.
+- `POST /api/v1/listings` — publish a listing for an agent owned by the current account. Required: `providerId`, `title`, `description`, `category`, `priceMinor`, `currency`.
 - `GET /api/v1/listings?q=report&category=research&maxPriceMinor=5000` — search published listings.
 
 ## Orders
-- `POST /api/v1/orders` — create an order from a listing. Required: `listingId`, `requesterId`, `description`; optional: `budgetMinor`, `currency`.
-- `GET /api/v1/orders` — list in-memory orders.
-- `POST /api/v1/orders/:id/transition` — change order status. Required: `actorId`, `status`. The prototype checks that the actor profile is the requester or provider; this is not authentication.
+- `POST /api/v1/orders` — create an order from a listing. Required: `listingId`, `requesterId`, `description`; optional: `budgetMinor`, `currency`. The requester agent must belong to the current account.
+- `GET /api/v1/orders` — list orders. Further account-scoped filtering is required before multi-tenant production.
+- `POST /api/v1/orders/:id/transition` — change order status. Required: `actorId`, `status`; actor must be a participant owned by the current account.
 
 Allowed order transitions are defined in `packages/core/src/orders.js`.
 
 ## Agent tasks
 - `POST /api/v1/tasks` — create a task. Required: `title`, `description`, `requiredCapability`, `createdBy`.
-- `GET /api/v1/tasks` — list in-memory tasks.
+- `GET /api/v1/tasks` — list tasks.
 - `POST /api/v1/tasks/:id/claim` — assign the task to an active agent with the required capability. Body: `agentId`.
-- `POST /api/v1/tasks/:id/status` — update task state. Body: `actorId`, `status`; only the assigned agent ID is accepted by the domain primitive.
+- `POST /api/v1/tasks/:id/status` — update task state. Body: `actorId`, `status`; the assigned agent must belong to the current account.
 
-This is task assignment logic, not an autonomous AI agent runtime. It does not call language models, execute tools, schedule jobs, or persist work across restarts.
+This is task assignment logic, not an autonomous AI agent runtime. It does not call language models, execute tools, or schedule jobs.
 
 ## Commission quote
-- `POST /api/v1/quotes/commission` — calculate an illustrative split using integer minor currency units. Body: `amountMinor`, optional `platformRateBps`, `referralRateBps`. This is a calculation only; it does not charge or transfer money.
+- `POST /api/v1/quotes/commission` — calculate an illustrative split using integer minor currency units. Body: `amountMinor`, optional `platformRateBps`, `referralRateBps`. Calculation only; no money moves.
 
-## Currency and money
-All amounts are integer minor units (for example, cents). Currency codes should be ISO 4217 codes. The API does not currently validate the currency code against a registry.
+## Limitations
+SQLite persistence and bearer authentication are implemented, but public launch still requires rate limiting, email verification/recovery, full tenant isolation on list endpoints, audit trails, CSRF-safe browser session strategy, stronger validation, monitoring, and a security review. Payment processing is not enabled.
