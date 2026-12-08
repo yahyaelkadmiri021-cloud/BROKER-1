@@ -97,7 +97,9 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
     store.tasks.set(started.id, started);
 
     const result = started.kind === 'orchestration'
-      ? await runOrchestrationTask(store, modelRunner, started)
+      ? await runOrchestrationTask(store, modelRunner, started, {
+          ensureLease: () => !leaseLost && confirmLeaseOwnership(store, task.id, workerId, leaseMs, now())
+        })
       : await modelRunner({ agent, task: started });
     if (leaseLost || !confirmLeaseOwnership(store, task.id, workerId, leaseMs, now())) {
       leaseLost = true;
