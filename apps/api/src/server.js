@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask, createOffer, searchOffers, createQuote, createApproval } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
@@ -91,7 +91,16 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const email = normalizeEmail(body.email);
         if (enforceRateLimit(store, request, response, 'auth-register', 5, 60 * 60 * 1000)) return;
         if ([...store.users.values()].some((user) => user.email === email)) return send(response, 409, { error: 'email_already_registered' });
-        const user = { id: randomUUID(), email, passwordHash: hashPassword(body.password), role: process.env.BROKER_ADMIN_EMAIL && email === process.env.BROKER_ADMIN_EMAIL.trim().toLowerCase() ? 'admin' : 'member', createdAt: new Date().toISOString() };
+        const configuredAdminEmail = process.env.BROKER_ADMIN_EMAIL ? normalizeEmail(process.env.BROKER_ADMIN_EMAIL) : '';
+        const expectedBootstrapToken = Buffer.from(process.env.BROKER_ADMIN_BOOTSTRAP_TOKEN ?? '', 'utf8');
+        const suppliedBootstrapToken = Buffer.from(typeof body.adminBootstrapToken === 'string' ? body.adminBootstrapToken : '', 'utf8');
+        const hasValidBootstrapToken = expectedBootstrapToken.length >= 32
+          && suppliedBootstrapToken.length === expectedBootstrapToken.length
+          && timingSafeEqual(suppliedBootstrapToken, expectedBootstrapToken);
+        const isAdminBootstrap = Boolean(configuredAdminEmail)
+          && email === configuredAdminEmail
+          && hasValidBootstrapToken;
+        const user = { id: randomUUID(), email, passwordHash: hashPassword(body.password), role: isAdminBootstrap ? 'admin' : 'member', createdAt: new Date().toISOString() };
         const inserted = store.insertUserIfEmailAbsent
           ? store.insertUserIfEmailAbsent(user)
           : (! [...store.users.values()].some((item) => item.email === email) && (store.users.set(user.id, user), true));
