@@ -12,7 +12,7 @@ Docker Compose starts the API and one worker service together:
 docker compose up --build
 ```
 
-Both services share the `broker_data` volume and use the same `BROKER_DB_PATH`. The worker polls every 5 seconds by default. Set `BROKER_WORKER_INTERVAL_MS` to change the idle polling interval (minimum 2 seconds), and `BROKER_WORKER_LEASE_MS` to change the task lease duration (default 10 minutes).
+Both services share the `broker_data` volume and use the same `BROKER_DB_PATH`. The worker polls every 5 seconds by default. Set `BROKER_WORKER_INTERVAL_MS` to change the idle polling interval (minimum 2 seconds), `BROKER_WORKER_LEASE_MS` to change the task lease duration (default 10 minutes), and `BROKER_WORKER_HEARTBEAT_INTERVAL_MS` to change its heartbeat interval (default 10 seconds). The API `/health` endpoint reports active and stale worker counts without disclosing worker identifiers; a heartbeat is considered stale after 30 seconds.
 
 ## Retry policy
 
