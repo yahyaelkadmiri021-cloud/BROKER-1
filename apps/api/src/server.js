@@ -205,7 +205,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         recordAudit(store, request, 'task.claimed', 'task', updated.id, { assignedTo: updated.assignedTo });
         return send(response, 200, updated);
       }
-      const executeMatch = url.pathname.match(/^\\/api\\/v1\\/tasks\\/([^/]+)\\/execute$/);
+      const executeMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/execute$/);
       if (request.method === 'POST' && executeMatch) {
         const body = await readJson(request);
         const task = store.tasks.get(executeMatch[1]);
