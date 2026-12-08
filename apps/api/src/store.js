@@ -41,6 +41,14 @@ export function createStore({ dbPath = null } = {}) {
       tasks: new Map(), users: new Map(), audit: new Map(), close() {}
     };
     memory.rateLimits = new Map();
+    memory.insertUnique = (collection, id, value) => {
+      if (!collections.includes(collection)) throw new TypeError('unknown record collection');
+      if (typeof id !== 'string' || !id) throw new TypeError('record id must be a non-empty string');
+      const target = memory[collection];
+      if (target.has(id)) return false;
+      target.set(id, value);
+      return true;
+    };
     memory.consumeRateLimit = (key, limit, windowMs, now = Date.now()) => {
       if (typeof key !== 'string' || !key) throw new TypeError('rate limit key is required');
       if (!Number.isInteger(limit) || limit < 1) throw new TypeError('rate limit must be a positive integer');
@@ -107,6 +115,15 @@ export function createStore({ dbPath = null } = {}) {
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (3, ?)').run(new Date().toISOString());
   const store = Object.fromEntries(collections.map((name) => [name, new PersistentMap(database, name)]));
   store.refresh = (...names) => { for (const name of names.length ? names : collections) store[name]?.refresh(); };
+  store.insertUnique = (collection, id, value) => {
+    if (!collections.includes(collection)) throw new TypeError('unknown record collection');
+    if (typeof id !== 'string' || !id) throw new TypeError('record id must be a non-empty string');
+    const result = database.prepare('INSERT INTO records(collection, id, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(collection, id) DO NOTHING')
+      .run(collection, id, JSON.stringify(value), new Date().toISOString());
+    if (result.changes === 0) return false;
+    store[collection].set(id, value);
+    return true;
+  };
   store.consumeRateLimit = (key, limit, windowMs, now = Date.now()) => {
     if (typeof key !== 'string' || !key) throw new TypeError('rate limit key is required');
     if (!Number.isInteger(limit) || limit < 1) throw new TypeError('rate limit must be a positive integer');
