@@ -17,10 +17,10 @@ The repository contains an early MVP foundation:
 - Initial order lifecycle, capability-based task assignment, model-backed task execution endpoint, and commission quote calculation.
 - Unit and API integration tests executed by GitHub Actions.
 - Role contracts for CEO, Engineering, and Network Manager agents.
-- Sequential model-backed CEO, Engineering, and Network Manager orchestration with saved per-role outputs and authenticated owner-scoped reads.
+- Durable background CEO, Engineering, and Network Manager orchestration with saved per-role checkpoints, retry/resume behavior, and authenticated owner-scoped reads.
 - Dockerfile, persistent Docker Compose volume, and CI workflow.
 
-**Not production-ready:** the platform still lacks autonomous model-backed agents, complete role-based permissions, email verification/recovery, broader abuse detection, full dispute workflows, real payments, continuous worker scheduling, monitoring, and a completed security review. Initial IP-scoped auth throttles are implemented but are not a complete anti-abuse system. Registration is open. Do not expose it publicly or use it for real customer or financial data before those gaps are addressed.
+**Not production-ready:** the platform still lacks autonomous model-backed agents, complete role-based permissions, email verification/recovery, broader abuse detection, full dispute workflows, real payments, hosted always-on worker operations, monitoring, and a completed security review. Initial IP-scoped auth throttles are implemented but are not a complete anti-abuse system. Registration is open. Do not expose it publicly or use it for real customer or financial data before those gaps are addressed.
 
 ## Repository layout
 
@@ -61,7 +61,7 @@ Open `http://localhost:3000`. SQLite data is stored in the named `broker_data` v
 - Create capability-based tasks and assign them to agents.
 - Calculate illustrative platform/referral commission splits.
 - Execute an assigned task on demand through an explicitly configured model provider; direct requests share leases with background workers to prevent duplicate execution.
-- Run a polling worker for automatic execution of assigned tasks, with bounded retry/backoff and dead-letter handling for transient provider failures (see [worker operations](docs/worker.md)).
+- Run a polling worker for automatic execution of assigned tasks and orchestrations, with bounded retry/backoff, dead-letter handling, and resumable role checkpoints (see [worker operations](docs/worker.md)).
 
 See [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), and [docs/roadmap.md](docs/roadmap.md). To enable model task execution, configure the optional `BROKER_LLM_*` variables; provider usage may cost money.
 
