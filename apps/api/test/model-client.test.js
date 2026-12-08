@@ -23,3 +23,41 @@ test('fails clearly when model credentials are missing', async () => {
   const client = createModelClient({ apiKey: '', model: 'test-model' });
   await assert.rejects(() => client({ agent: {}, task: {} }), /BROKER_LLM_API_KEY/);
 });
+
+
+test('rate limits and server errors are marked retryable', async () => {
+  for (const status of [408, 429, 500, 503]) {
+    const run = createModelClient({
+      apiKey: 'test-key',
+      model: 'test-model',
+      fetchImpl: async () => ({ ok: false, status })
+    });
+    await assert.rejects(run(input), (error) => error.retryable === true);
+  }
+});
+
+test('client errors are permanent and are not retried', async () => {
+  for (const status of [400, 401, 403, 404]) {
+    const run = createModelClient({
+      apiKey: 'test-key',
+      model: 'test-model',
+      fetchImpl: async () => ({ ok: false, status })
+    });
+    await assert.rejects(run(input), (error) => error.retryable !== true);
+  }
+});
+
+test('known transient network failures are retryable', async () => {
+  const cause = Object.assign(new Error('socket reset'), { code: 'ECONNRESET' });
+  const run = createModelClient({
+    apiKey: 'test-key',
+    model: 'test-model',
+    fetchImpl: async () => { throw new TypeError('fetch failed', { cause }); }
+  });
+  await assert.rejects(run(input), (error) => error.retryable === true && error.code === 'provider_network_error');
+});
+
+test('missing model configuration is a permanent error', async () => {
+  const run = createModelClient({ apiKey: '', model: 'test-model' });
+  await assert.rejects(run(input), (error) => error.code === 'model_api_key_missing' && error.retryable !== true);
+});
