@@ -162,6 +162,20 @@ export function createStore({ dbPath = null } = {}) {
       memory.idempotencyKeys.set(key, { resourceId: order.id, requestHash, createdAt: at });
       return { duplicate: false, order };
     };
+    memory.findIdempotentOrder = ({ principalId, idempotencyKey, quoteId, approvalId }) => {
+      if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
+        const error = new Error('a valid idempotency key is required'); error.code = 'invalid_idempotency_key'; throw error;
+      }
+      const previous = memory.idempotencyKeys.get('order:' + principalId + '|' + idempotencyKey);
+      if (!previous) return null;
+      const order = memory.orders.get(previous.resourceId);
+      if (!order || order.quoteId !== quoteId || order.approvalId !== approvalId) {
+        const error = new Error('idempotency key was already used for a different order request');
+        error.code = 'idempotency_conflict';
+        throw error;
+      }
+      return order;
+    };
     memory.consumeRateLimit = (key, limit, windowMs, now = Date.now()) => {
       if (typeof key !== 'string' || !key) throw new TypeError('rate limit key is required');
       if (!Number.isInteger(limit) || limit < 1) throw new TypeError('rate limit must be a positive integer');
