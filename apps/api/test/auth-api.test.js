@@ -183,3 +183,40 @@ test('concurrent registrations for one email create only one account across API 
   stores[0].refresh('users');
   assert.equal([...stores[0].users.values()].filter((user) => user.email === 'same-account@example.test').length, 1);
 });
+
+test('audit log requires authentication and scopes member access while administrators can review all events', async (t) => {
+  const store = createStore();
+  const secret = 'audit-access-test-secret-with-at-least-32-characters';
+  const member = { id: 'audit-member', email: 'member@example.test', role: 'member' };
+  const admin = { id: 'audit-admin', email: 'admin@example.test', role: 'admin' };
+  store.users.set(member.id, member);
+  store.users.set(admin.id, admin);
+  store.audit.set('member-event', {
+    id: 'member-event', userId: member.id, action: 'member.action',
+    entityType: 'task', entityId: 'task-member', details: {}, createdAt: new Date().toISOString()
+  });
+  store.audit.set('admin-event', {
+    id: 'admin-event', userId: admin.id, action: 'admin.action',
+    entityType: 'supplier', entityId: 'supplier-admin', details: {}, createdAt: new Date().toISOString()
+  });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const anonymous = await fetch(base + '/api/v1/audit');
+  assert.equal(anonymous.status, 401);
+
+  const memberResponse = await fetch(base + '/api/v1/audit', {
+    headers: { authorization: 'Bearer ' + issueToken(member, secret) }
+  });
+  assert.equal(memberResponse.status, 200);
+  assert.deepEqual((await memberResponse.json()).map((event) => event.id), ['member-event']);
+
+  const adminResponse = await fetch(base + '/api/v1/audit', {
+    headers: { authorization: 'Bearer ' + issueToken(admin, secret) }
+  });
+  assert.equal(adminResponse.status, 200);
+  assert.deepEqual(new Set((await adminResponse.json()).map((event) => event.id)), new Set(['member-event', 'admin-event']));
+});
