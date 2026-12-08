@@ -5,8 +5,9 @@ import { runTaskWithModel } from './model-client.js';
 
 export async function runAssignedTasks(store, modelRunner = runTaskWithModel, workerId = randomUUID()) {
   store.refresh?.('agents');
+  const leaseMs = Number(process.env.BROKER_WORKER_LEASE_MS ?? 600000);
   const task = store.claimNextTask
-    ? store.claimNextTask(workerId, Number(process.env.BROKER_WORKER_LEASE_MS ?? 600000))
+    ? store.claimNextTask(workerId, leaseMs)
     : [...store.tasks.values()].find((item) => item.status === 'assigned' && item.assignedTo);
   if (!task) return [];
   const agent = store.agents.get(task.assignedTo);
@@ -15,10 +16,19 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
     return [{ taskId: task.id, status: 'skipped', reason: 'assigned_agent_unavailable' }];
   }
   let started;
+  let leaseLost = false;
+  const heartbeat = store.renewTaskLease
+    ? setInterval(() => {
+        try { if (!store.renewTaskLease(task.id, workerId, leaseMs)) leaseLost = true; }
+        catch { leaseLost = true; }
+      }, Math.max(10, Math.floor(leaseMs / 3)))
+    : null;
+  heartbeat?.unref?.();
   try {
     started = transitionTask(task, 'in_progress', agent.id);
     store.tasks.set(started.id, started);
     const result = await modelRunner({ agent, task: started });
+    if (leaseLost) return [{ taskId: task.id, status: 'lease_lost' }];
     const completed = {
       ...transitionTask(started, 'completed', agent.id),
       result: { content: result.content, model: result.model, provider: result.provider, completedAt: new Date().toISOString() }
@@ -26,6 +36,7 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
     store.tasks.set(completed.id, completed);
     return [{ taskId: task.id, status: 'completed' }];
   } catch (error) {
+    if (leaseLost) return [{ taskId: task.id, status: 'lease_lost' }];
     if (started) {
       const failed = {
         ...transitionTask(started, 'failed', agent.id),
@@ -35,6 +46,7 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
     }
     return [{ taskId: task.id, status: 'failed', reason: error?.message ?? 'unknown_error' }];
   } finally {
+    if (heartbeat) clearInterval(heartbeat);
     store.releaseTaskLease?.(task.id, workerId);
   }
 }
