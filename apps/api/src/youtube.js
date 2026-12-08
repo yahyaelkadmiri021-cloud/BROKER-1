@@ -131,3 +131,24 @@ export async function beginYouTubeVideoUpload({ accessToken, title, description 
   if (!uploaded.ok) throw new Error('YouTube video upload failed (HTTP ' + uploaded.status + ')');
   return { videoId: result.id ?? null, title: safeTitle, privacyStatus, sourceFile: basename(filePath), status: result.status?.uploadStatus ?? 'uploaded' };
 }
+
+
+export async function fetchConnectedYouTubeChannel({ accessToken, fetchImpl = fetch }) {
+  requiredString(accessToken, 'YouTube access token');
+  const url = new URL('https://www.googleapis.com/youtube/v3/channels');
+  url.search = new URLSearchParams({ part: 'id,snippet', mine: 'true' }).toString();
+  const response = await fetchImpl(url, { headers: { authorization: 'Bearer ' + accessToken } });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error('Unable to verify the connected YouTube channel (HTTP ' + response.status + ')');
+  const channel = payload.items?.[0];
+  if (!channel?.id) {
+    const error = new Error('No YouTube channel was found for this Google account');
+    error.code = 'youtube_channel_not_found';
+    throw error;
+  }
+  return {
+    channelId: channel.id,
+    title: channel.snippet?.title ?? '',
+    customUrl: channel.snippet?.customUrl ?? null
+  };
+}
