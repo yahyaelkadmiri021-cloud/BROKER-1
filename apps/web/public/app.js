@@ -1,6 +1,7 @@
 const $ = (selector) => document.querySelector(selector);
 let token = sessionStorage.getItem('broker_token');
 let currentUserId = null;
+let currentUserRole = null;
 let currentTasks = [];
 const status = (message, isError = false) => { $('#status').textContent = message; $('#status').style.color = isError ? '#fca5a5' : '#c7d2fe'; };
 async function api(path, options) {
@@ -55,6 +56,19 @@ function renderSuppliers(suppliers) {
       if (field) field.value = supplier.id;
     });
     card.append(use);
+    if (currentUserRole === 'admin' && supplier.status === 'pending_review') {
+      const verify = element('button', 'button', 'Verify supplier');
+      verify.type = 'button';
+      verify.addEventListener('click', async () => {
+        verify.disabled = true;
+        try {
+          await api('/api/v1/suppliers/' + encodeURIComponent(supplier.id) + '/verify', { method: 'POST' });
+          status('Supplier verified and activated.');
+          await refresh();
+        } catch (error) { verify.disabled = false; status(error.message, true); }
+      });
+      card.append(verify);
+    }
     root.append(card);
   }
 }
@@ -246,14 +260,14 @@ $('#auth-form').addEventListener('submit', async (event) => {
   const form = new FormData(event.currentTarget);
   try {
     const result = await api('/api/v1/auth/' + action, { method: 'POST', body: JSON.stringify({ email: form.get('email'), password: form.get('password') }) });
-    token = result.token; currentUserId = result.user.id; sessionStorage.setItem('broker_token', token);
+    token = result.token; currentUserId = result.user.id; currentUserRole = result.user.role; sessionStorage.setItem('broker_token', token);
     $('#auth-status').textContent = 'Signed in as ' + result.user.email;
     $('#logout').hidden = false; $('#auth-form').hidden = true;
     status(action === 'register' ? 'Account created.' : 'Signed in.'); await refresh();
   } catch (error) { $('#auth-status').textContent = error.message; }
 });
 $('#logout').addEventListener('click', () => {
-  token = null; currentUserId = null; sessionStorage.removeItem('broker_token');
+  token = null; currentUserId = null; currentUserRole = null; sessionStorage.removeItem('broker_token');
   $('#auth-form').hidden = false; $('#logout').hidden = true;
   $('#auth-status').textContent = 'You are signed out.';
   $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.'));
@@ -266,7 +280,7 @@ $('#logout').addEventListener('click', () => {
 });
 async function initialize() {
   if (!token) { $('#auth-status').textContent = 'Sign in or create an account to access the marketplace.'; $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.')); $('#listings').replaceChildren(element('p','muted','Sign in to browse services.')); $('#tasks').replaceChildren(element('p','muted','Sign in to view tasks.')); $('#suppliers')?.replaceChildren(element('p','muted','Sign in to manage suppliers.')); $('#offers')?.replaceChildren(element('p','muted','Sign in to manage offers.')); return; }
-  try { const user = await api('/api/v1/auth/me'); currentUserId = user.id; $('#auth-status').textContent = 'Signed in as ' + user.email; $('#auth-form').hidden = true; $('#logout').hidden = false; await refresh(); }
+  try { const user = await api('/api/v1/auth/me'); currentUserId = user.id; currentUserRole = user.role; $('#auth-status').textContent = 'Signed in as ' + user.email; $('#auth-form').hidden = true; $('#logout').hidden = false; await refresh(); }
   catch { token = null; sessionStorage.removeItem('broker_token'); $('#auth-status').textContent = 'Your session expired. Please sign in again.'; }
 }
 initialize();
