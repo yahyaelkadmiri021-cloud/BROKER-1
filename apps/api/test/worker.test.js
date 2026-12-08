@@ -11,7 +11,7 @@ async function makeStore(t, prefix = 'broker-worker-') {
   t.after(() => rm(directory, { recursive: true, force: true }));
   const store = createStore({ dbPath: join(directory, 'broker.sqlite') });
   t.after(() => store.close());
-  store.agents.set('agent-1', { id: 'agent-1', status: 'active', capabilities: ['research'] });
+  store.agents.set('agent-1', { id: 'agent-1', status: 'active', ownerId: 'task-owner', capabilities: ['research'] });
   return store;
 }
 
@@ -28,6 +28,9 @@ test('worker executes an assigned task and stores the result', async (t) => {
   assert.deepEqual(outcomes, [{ taskId: 'task-1', status: 'completed', attemptCount: 1 }]);
   assert.equal(store.tasks.get('task-1').result.content, 'Finished: Find providers');
   assert.equal(store.tasks.get('task-1').attemptCount, 1);
+  assert.ok([...store.audit.values()].some((event) =>
+    event.action === 'task.completed' && event.entityId === 'task-1' && event.userId === 'task-owner'
+  ));
   assert.equal(store.releaseTaskLease('task-1', 'worker-1'), false);
 });
 
