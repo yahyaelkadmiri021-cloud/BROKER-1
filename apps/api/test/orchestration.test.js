@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApiServer } from '../src/server.js';
+import { createStore } from '../src/store.js';
+import { runAssignedTasks } from '../src/worker.js';
+import { issueToken } from '../src/auth.js';
 
 async function withServer(t, options = {}) {
   const server = createApiServer(options);
@@ -8,31 +11,51 @@ async function withServer(t, options = {}) {
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
   const base = `http://127.0.0.1:${server.address().port}`;
   return {
-    get: (path) => fetch(base + path),
-    post: (path, body) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    get: (path, headers = {}) => fetch(base + path, { headers }),
+    post: (path, body, headers = {}) => fetch(base + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify(body)
+    })
   };
 }
 
-test('runs CEO, Engineering, and Network Manager sequentially and persists the orchestration', async (t) => {
+test('queues a durable orchestration and worker runs CEO, Engineering, and Network Manager sequentially', async (t) => {
+  const store = createStore();
+  t.after(() => store.close?.());
   const calls = [];
-  const api = await withServer(t, { modelRunner: async ({ agent, task }) => {
+  const modelRunner = async ({ agent, task }) => {
     calls.push({ role: agent.id, description: task.description });
     return { content: agent.name + ' output', model: 'test-model', provider: 'test-provider' };
-  }});
-  const created = await api.post('/api/v1/orchestrations', { ownerId: 'owner-1', prompt: 'Build the agent marketplace' });
-  assert.equal(created.status, 201);
-  const run = await created.json();
+  };
+  const api = await withServer(t, { store, modelRunner });
+  const created = await api.post('/api/v1/orchestrations', {
+    ownerId: 'owner-1', prompt: 'Build the agent marketplace'
+  });
+  assert.equal(created.status, 202);
+  const queued = await created.json();
+  assert.equal(queued.kind, 'orchestration');
+  assert.equal(queued.status, 'assigned');
+  assert.ok(queued.steps.every((step) => step.status === 'pending'));
+  assert.equal(calls.length, 0);
+
+  const outcomes = await runAssignedTasks(store, modelRunner, 'orchestration-worker');
+  assert.equal(outcomes[0].status, 'completed');
+  const run = store.tasks.get(queued.id);
   assert.equal(run.status, 'completed');
   assert.deepEqual(run.steps.map((step) => step.role), ['ceo', 'engineering', 'network-manager']);
   assert.ok(run.steps.every((step) => step.status === 'completed'));
   assert.equal(calls.length, 3);
+  assert.deepEqual(calls.map((call) => call.role), ['ceo', 'engineering', 'network-manager']);
   assert.match(calls[1].description, /CEO output/);
   assert.match(calls[2].description, /Engineering output/);
+
   const listed = await (await api.get('/api/v1/orchestrations')).json();
   assert.equal(listed.length, 1);
   assert.equal(listed[0].id, run.id);
   const fetched = await (await api.get('/api/v1/orchestrations/' + run.id)).json();
   assert.equal(fetched.ownerId, 'owner-1');
+  assert.equal(fetched.status, 'completed');
 });
 
 test('rejects empty orchestration prompts', async (t) => {
@@ -42,34 +65,92 @@ test('rejects empty orchestration prompts', async (t) => {
   assert.equal((await response.json()).error, 'invalid_prompt');
 });
 
-test('records a failed role and stops the orchestration pipeline', async (t) => {
+test('permanent role failure is recorded and stops later roles', async (t) => {
+  const store = createStore();
+  t.after(() => store.close?.());
   let calls = 0;
-  const api = await withServer(t, { modelRunner: async () => {
+  const modelRunner = async () => {
     calls += 1;
-    if (calls === 2) throw new Error('provider unavailable');
+    if (calls === 2) {
+      const error = new Error('provider credentials are invalid');
+      error.code = 'provider_http_401';
+      throw error;
+    }
     return { content: 'first output', model: 'test-model', provider: 'test-provider' };
-  }});
-  const response = await api.post('/api/v1/orchestrations', { ownerId: 'owner-1', prompt: 'Test failure handling' });
-  assert.equal(response.status, 502);
-  const body = await response.json();
-  assert.equal(body.orchestration.status, 'failed');
-  assert.equal(body.orchestration.steps[0].status, 'completed');
-  assert.equal(body.orchestration.steps[1].status, 'failed');
-  assert.equal(body.orchestration.steps[2].status, 'pending');
+  };
+  const api = await withServer(t, { store, modelRunner });
+  const created = await api.post('/api/v1/orchestrations', {
+    ownerId: 'owner-1', prompt: 'Test permanent failure'
+  });
+  assert.equal(created.status, 202);
+  const queued = await created.json();
+  const outcome = await runAssignedTasks(store, modelRunner, 'orchestration-worker');
+  assert.equal(outcome[0].status, 'failed');
+  const run = store.tasks.get(queued.id);
+  assert.equal(run.status, 'failed');
+  assert.equal(run.steps[0].status, 'completed');
+  assert.equal(run.steps[1].status, 'failed');
+  assert.equal(run.steps[2].status, 'pending');
   assert.equal(calls, 2);
 });
 
-import { createStore } from '../src/store.js';
-import { issueToken } from '../src/auth.js';
+test('transient role failure retries only that role and resumes saved orchestration progress', async (t) => {
+  const store = createStore();
+  t.after(() => store.close?.());
+  let clock = Date.UTC(2026, 0, 1);
+  const calls = [];
+  let engineeringFails = true;
+  const modelRunner = async ({ agent, task }) => {
+    calls.push({ role: agent.id, description: task.description });
+    if (agent.id === 'engineering' && engineeringFails) {
+      engineeringFails = false;
+      const error = new Error('temporary upstream failure');
+      error.code = 'provider_http_503';
+      error.retryable = true;
+      throw error;
+    }
+    return { content: agent.name + ' output', model: 'test-model', provider: 'test-provider' };
+  };
+  const api = await withServer(t, { store, modelRunner });
+  const created = await api.post('/api/v1/orchestrations', {
+    ownerId: 'owner-1', prompt: 'Resume after transient failure'
+  });
+  const queued = await created.json();
+  const options = { now: () => clock, retryBaseMs: 100, maxAttempts: 3 };
+  const first = await runAssignedTasks(store, modelRunner, 'orchestration-worker', options);
+  assert.equal(first[0].status, 'retry_scheduled');
+  let run = store.tasks.get(queued.id);
+  assert.equal(run.status, 'assigned');
+  assert.equal(run.steps[0].status, 'completed');
+  assert.equal(run.steps[1].status, 'pending');
+  assert.equal(run.steps[2].status, 'pending');
+  assert.equal(run.attemptCount, 1);
 
-test('authenticated orchestration is restricted to its owner', async (t) => {
+  assert.deepEqual(await runAssignedTasks(store, modelRunner, 'other-worker', options), []);
+  clock += 100;
+  const second = await runAssignedTasks(store, modelRunner, 'orchestration-worker-2', options);
+  assert.equal(second[0].status, 'completed');
+  run = store.tasks.get(queued.id);
+  assert.equal(run.status, 'completed');
+  assert.ok(run.steps.every((step) => step.status === 'completed'));
+  assert.deepEqual(calls.map((call) => call.role), ['ceo', 'engineering', 'engineering', 'network-manager']);
+  assert.match(calls[2].description, /CEO output/);
+  assert.equal(calls.some((call) => call.role === 'ceo' && calls.indexOf(call) > 0), false);
+});
+
+test('authenticated orchestration remains restricted to its owner while queued', async (t) => {
   const store = createStore();
   const secret = 'orchestration-owner-test-secret-at-least-32-characters';
   const owner = { id: 'owner-a', email: 'owner-a@example.test', role: 'member', passwordHash: 'unused' };
   const other = { id: 'owner-b', email: 'owner-b@example.test', role: 'member', passwordHash: 'unused' };
   store.users.set(owner.id, owner);
   store.users.set(other.id, other);
-  const server = createApiServer({ store, requireAuth: true, authSecret: secret, modelRunner: async () => ({ content: 'role output', model: 'test-model', provider: 'test-provider' }) });
+  const server = createApiServer({
+    store,
+    requireAuth: true,
+    authSecret: secret,
+    modelRunner: async () => ({ content: 'role output', model: 'test-model', provider: 'test-provider' })
+  });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
@@ -78,10 +159,13 @@ test('authenticated orchestration is restricted to its owner', async (t) => {
   const base = `http://127.0.0.1:${server.address().port}`;
   const ownerHeaders = { authorization: 'Bearer ' + issueToken(owner, secret), 'content-type': 'application/json' };
   const otherHeaders = { authorization: 'Bearer ' + issueToken(other, secret) };
-  const created = await fetch(base + '/api/v1/orchestrations', { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ prompt: 'Owner scoped test' }) });
-  assert.equal(created.status, 201);
+  const created = await fetch(base + '/api/v1/orchestrations', {
+    method: 'POST', headers: ownerHeaders, body: JSON.stringify({ prompt: 'Owner scoped test' })
+  });
+  assert.equal(created.status, 202);
   const run = await created.json();
   assert.equal(run.ownerId, owner.id);
+  assert.equal(run.status, 'assigned');
   const forbidden = await fetch(base + '/api/v1/orchestrations/' + run.id, { headers: otherHeaders });
   assert.equal(forbidden.status, 403);
   const hiddenFromList = await fetch(base + '/api/v1/orchestrations', { headers: otherHeaders });
