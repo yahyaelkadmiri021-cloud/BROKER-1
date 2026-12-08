@@ -211,3 +211,49 @@ test('queued orchestration is visible to a separate worker process through persi
     event.entityId === queued.id && event.userId === 'owner-durable' && event.action === 'orchestration.completed'
   ));
 });
+
+
+test('a stale orchestration worker cannot overwrite a checkpoint after lease recovery', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-orchestration-fencing-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const firstStore = createStore({ dbPath });
+  const secondStore = createStore({ dbPath });
+  t.after(() => { firstStore.close(); secondStore.close(); });
+  const api = await withServer(t, { store: firstStore });
+  const created = await api.post('/api/v1/orchestrations', {
+    ownerId: 'owner-fence', prompt: 'Test checkpoint fencing'
+  });
+  assert.equal(created.status, 202);
+  const queued = await created.json();
+
+  let releaseFirstRole;
+  let signalFirstRoleStarted;
+  const firstRoleStarted = new Promise((resolve) => { signalFirstRoleStarted = resolve; });
+  const staleRunner = async ({ agent }) => {
+    if (agent.id === 'ceo') {
+      await new Promise((resolve) => { releaseFirstRole = resolve; signalFirstRoleStarted(); });
+      return { content: 'STALE CEO OUTPUT', model: 'stale-model', provider: 'stale-provider' };
+    }
+    return { content: 'stale later output', model: 'stale-model', provider: 'stale-provider' };
+  };
+  const staleExecution = runAssignedTasks(firstStore, staleRunner, 'worker-old');
+  await firstRoleStarted;
+
+  assert.equal(firstStore.releaseTaskLease(queued.id, 'worker-old'), true);
+  const freshRunner = async ({ agent }) => ({
+    content: 'FRESH ' + agent.name + ' OUTPUT',
+    model: 'fresh-model',
+    provider: 'fresh-provider'
+  });
+  const recovered = await runAssignedTasks(secondStore, freshRunner, 'worker-new');
+  assert.equal(recovered[0].status, 'completed');
+
+  releaseFirstRole();
+  assert.deepEqual(await staleExecution, [{ taskId: queued.id, status: 'lease_lost' }]);
+  firstStore.refresh('tasks');
+  const finalRun = firstStore.tasks.get(queued.id);
+  assert.equal(finalRun.status, 'completed');
+  assert.equal(finalRun.steps[0].result.content, 'FRESH CEO OUTPUT');
+  assert.ok(finalRun.steps.every((step) => step.status === 'completed'));
+});
