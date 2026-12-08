@@ -274,6 +274,31 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   assert.equal(supplierAccept.status, 200);
   assert.equal((await supplierAccept.json()).status, 'accepted');
 
+  const supplierCannotCancel = await fetch(base + '/api/v1/orders/' + order.id + '/transition', {
+    method: 'POST', headers: supplierHeaders,
+    body: JSON.stringify({ actorId: 'supplier-1', status: 'cancelled' })
+  });
+  assert.equal(supplierCannotCancel.status, 403);
+
+  const supplierProgress = await fetch(base + '/api/v1/orders/' + order.id + '/transition', {
+    method: 'POST', headers: supplierHeaders,
+    body: JSON.stringify({ actorId: 'supplier-1', status: 'in_progress' })
+  });
+  assert.equal(supplierProgress.status, 200);
+
+  const supplierDelivered = await fetch(base + '/api/v1/orders/' + order.id + '/transition', {
+    method: 'POST', headers: supplierHeaders,
+    body: JSON.stringify({ actorId: 'supplier-1', status: 'delivered' })
+  });
+  assert.equal(supplierDelivered.status, 200);
+
+  const buyerCompleted = await fetch(base + '/api/v1/orders/' + order.id + '/transition', {
+    method: 'POST', headers,
+    body: JSON.stringify({ actorId: 'buyer-agent', status: 'completed' })
+  });
+  assert.equal(buyerCompleted.status, 200);
+  assert.equal((await buyerCompleted.json()).status, 'completed');
+
   const cachedQuoteResponse = await fetch(base + '/api/v1/quotes', {
     method: 'POST', headers,
     body: JSON.stringify({ offerId: 'offer-cached', agentId: 'buyer-agent' })
