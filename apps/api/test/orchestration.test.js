@@ -4,6 +4,9 @@ import { createApiServer } from '../src/server.js';
 import { createStore } from '../src/store.js';
 import { runAssignedTasks } from '../src/worker.js';
 import { issueToken } from '../src/auth.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 async function withServer(t, options = {}) {
   const server = createApiServer(options);
@@ -170,4 +173,41 @@ test('authenticated orchestration remains restricted to its owner while queued',
   assert.equal(forbidden.status, 403);
   const hiddenFromList = await fetch(base + '/api/v1/orchestrations', { headers: otherHeaders });
   assert.deepEqual(await hiddenFromList.json(), []);
+});
+
+
+test('queued orchestration is visible to a separate worker process through persistent SQLite', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-durable-orchestration-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const apiStore = createStore({ dbPath });
+  const workerStore = createStore({ dbPath });
+  t.after(() => { apiStore.close(); workerStore.close(); });
+  const modelRunner = async ({ agent }) => ({
+    content: agent.name + ' durable output',
+    model: 'test-model',
+    provider: 'test-provider'
+  });
+  const api = await withServer(t, { store: apiStore, modelRunner });
+  const created = await api.post('/api/v1/orchestrations', {
+    ownerId: 'owner-durable', prompt: 'Verify cross-process persistence'
+  });
+  assert.equal(created.status, 202);
+  const queued = await created.json();
+
+  workerStore.refresh('agents', 'tasks');
+  assert.equal(workerStore.tasks.get(queued.id).status, 'assigned');
+  const outcome = await runAssignedTasks(workerStore, modelRunner, 'separate-worker');
+  assert.equal(outcome[0].status, 'completed');
+
+  apiStore.refresh('tasks');
+  const completed = apiStore.tasks.get(queued.id);
+  assert.equal(completed.status, 'completed');
+  assert.ok(completed.steps.every((step) => step.status === 'completed'));
+  assert.ok([...apiStore.audit.values()].some((event) =>
+    event.entityId === queued.id && event.userId === 'owner-durable' && event.action === 'orchestration.queued'
+  ));
+  assert.ok([...workerStore.audit.values()].some((event) =>
+    event.entityId === queued.id && event.userId === 'owner-durable' && event.action === 'orchestration.completed'
+  ));
 });
