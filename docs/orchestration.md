@@ -11,6 +11,7 @@ BROKER runs a durable, sequential model-backed workflow for three internal roles
 - `POST /api/v1/orchestrations` with `{ "prompt": "..." }`. In local unauthenticated development mode an `ownerId` is also required. In authenticated mode, ownership always comes from the signed-in account; a supplied ownerId is ignored. The API queues the run and returns HTTP `202` with its ID and initial status.
 - `GET /api/v1/orchestrations` lists the signed-in user's runs.
 - `GET /api/v1/orchestrations/:id` reads one run, subject to owner authorization.
+- `POST /api/v1/orchestrations/:id/cancel` cancels a queued run immediately or requests cancellation of an active run, subject to owner authorization. Terminal runs return HTTP `409`.
 
 Prompts must be 1–8000 characters. Runs are stored in the SQLite `tasks` collection with `kind: "orchestration"` and an internal system agent assignment. The normal background worker processes the queue using the same durable SQLite lease as marketplace tasks. The API process does not wait for model calls to finish.
 
@@ -22,4 +23,4 @@ Each role's status, output, model, provider, and completion timestamp are stored
 
 This is a sequential workflow, not three independent autonomous agents. The model client has no tools or external permissions. The roles can draft plans and recommendations only: they cannot edit repository files, send messages, contact providers, publish listings, accept contracts, spend money, or deploy services. Those actions require separately implemented permissioned adapters and explicit human approval.
 
-The workflow requires the configured model provider and may make up to three billable model calls per attempt; a transient retry may repeat only the failed role. Cancellation, streaming/SSE, role-level quotas, monitoring/alerts, and independent tool permissions are not implemented. Background processing is available in Docker Compose, but BROKER has not yet been deployed to an always-on cloud host.
+The workflow requires the configured model provider and may make up to three billable model calls per attempt; a transient retry may repeat only the failed role. Owners may cancel queued or active runs. An active cancellation takes effect after the current provider request returns, and prevents later roles from starting. Cancellation, streaming/SSE, role-level quotas, monitoring/alerts, and independent tool permissions are not implemented. Background processing is available in Docker Compose, but BROKER has not yet been deployed to an always-on cloud host.
