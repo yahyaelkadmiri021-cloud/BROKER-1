@@ -12,7 +12,7 @@ This repository contains an early, tested MVP foundation:
 - Illustrative commission calculation (no money movement).
 - Unit and API integration tests executed by GitHub Actions.
 - Role contracts for CEO, Engineering, and Network Manager agents.
-- Dockerfile and GitHub Actions CI workflow.
+- Dockerfile, Docker Compose configuration, and GitHub Actions CI workflow.
 
 **Important:** this is not yet a production marketplace. Storage is in-memory and resets on restart. The API has no authentication, durable database, rate limiting, real payment processing, full dispute workflow, or deployed autonomous AI agents. The task queue does not execute model-driven work. Do not expose it to the public internet or use it for real customer data.
 
@@ -35,6 +35,14 @@ npm --workspace @broker/api start
 ```
 
 Open `http://127.0.0.1:3000` for the dashboard. Set `PORT` and `HOST` to override the API bind address.
+
+## Container startup
+
+```bash
+docker compose up --build
+```
+
+Then open `http://localhost:3000`. The current container uses the same temporary in-memory store as local development.
 
 ## Current capabilities
 
