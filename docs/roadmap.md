@@ -17,6 +17,7 @@
 - [x] Record initial audit events for account and marketplace mutations.
 - [x] Add initial SQLite-backed throttling for registration and login requests.
 - [x] Add baseline browser security headers and same-origin Content Security Policy.
+- [x] Limit API request bodies and avoid exposing unexpected internal exceptions.
 - [ ] Complete role-based permissions, pagination, email verification/recovery, broader abuse detection, and stronger validation.
 - [ ] Complete delivery evidence, reviews, and dispute workflows.
 - [ ] Complete tenant-isolation and security review for every endpoint.
