@@ -75,3 +75,31 @@ test('direct task claims respect the retry schedule', async (t) => {
   });
   assert.equal(store.claimTaskById('task-1', 'api-execution-1', 60000), null);
 });
+
+
+test('task assignment is atomic and a second agent cannot overwrite the winner', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-atomic-assignment-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+  first.agents.set('agent-1', {
+    id: 'agent-1', status: 'active', capabilities: ['research'], ownerId: 'owner-1'
+  });
+  first.agents.set('agent-2', {
+    id: 'agent-2', status: 'active', capabilities: ['research'], ownerId: 'owner-2'
+  });
+  first.tasks.set('task-1', {
+    id: 'task-1', status: 'open', requiredCapability: 'research',
+    createdBy: 'creator', assignedTo: null, events: []
+  });
+  const winner = first.assignTaskToAgent('task-1', 'agent-1', 'owner-1');
+  assert.equal(winner.assignedTo, 'agent-1');
+  assert.throws(
+    () => second.assignTaskToAgent('task-1', 'agent-2', 'owner-2'),
+    (error) => error.code === 'task_not_open'
+  );
+  second.refresh('tasks');
+  assert.equal(second.tasks.get('task-1').assignedTo, 'agent-1');
+});
