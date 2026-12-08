@@ -369,7 +369,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
             });
             return send(response, result.duplicate ? 200 : 201, { ...result.order, idempotentReplay: result.duplicate });
           } catch (error) {
-            if (['approval_not_usable', 'approval_mismatch', 'approval_expired', 'approval_limit_exceeded'].includes(error.code)) {
+            if (['approval_not_usable', 'approval_mismatch', 'approval_expired', 'approval_limit_exceeded', 'idempotency_conflict'].includes(error.code)) {
               return send(response, 409, { error: error.code });
             }
             if (error.code === 'invalid_idempotency_key') return send(response, 422, { error: error.code });
