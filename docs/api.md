@@ -63,3 +63,6 @@ Request bodies are limited to 1 MB. Malformed JSON returns HTTP `400`, oversized
 
 ## Limitations
 SQLite persistence, initial bearer authentication, ownership checks, atomic record creation (duplicate IDs return HTTP `409`), and basic audit events are implemented. Public launch still requires broader abuse protection, email verification/recovery, complete role-based permissions, stronger validation, browser XSS/CSP integration review, monitoring, backup/restore drills, and a security review. Payment processing is not enabled. Task and orchestration processing run through a polling worker when the worker service is kept online; no hosted 24/7 service or autonomous tool-using agents are deployed.
+
+
+Order amounts are authoritative from the selected listing: client-supplied price/currency overrides are ignored, and orders between agents owned by the same account are rejected.
