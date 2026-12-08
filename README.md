@@ -45,7 +45,7 @@ npm test
 BROKER_AUTH_SECRET="$(openssl rand -base64 48)" npm --workspace @broker/api start
 ```
 
-Open `http://127.0.0.1:3000`. The API stores data in `./data/broker.sqlite` by default. Set `BROKER_DB_PATH`, `PORT`, and `HOST` to override. To bootstrap an administrator account, set `BROKER_ADMIN_EMAIL` before registering that email; the matching account receives the admin role at registration.
+Open `http://127.0.0.1:3000`. The API stores data in `./data/broker.sqlite` by default. Set `BROKER_DB_PATH`, `PORT`, and `HOST` to override. To bootstrap the first administrator, set both `BROKER_ADMIN_EMAIL` and a separate random `BROKER_ADMIN_BOOTSTRAP_TOKEN` (at least 32 bytes) in the deployment environment. Include the token as `adminBootstrapToken` in the registration request for that exact email. An email match alone never grants admin access. After successful bootstrap, remove the bootstrap token from the environment and rotate/redeploy secrets as appropriate. Never put the token in source control, dashboard code, or client-side configuration.
 
 ## Docker Compose
 
