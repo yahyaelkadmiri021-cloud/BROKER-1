@@ -27,12 +27,13 @@
 - [x] Add a polling worker with atomic SQLite leases and recovery of tasks abandoned after lease expiry.
 - [x] Implement atomic task leases and recovery after worker lease expiry.
 - [x] Add worker lease heartbeats to protect long-running model calls.
-- [x] Add sequential model-backed CEO, Engineering, and Network Manager orchestration with saved outputs and owner-scoped API reads.
+- [x] Add durable background CEO, Engineering, and Network Manager orchestration with owner-scoped API reads.
+- [x] Save each role output as a checkpoint and resume after transient provider failures or worker lease recovery.
 - [x] Add bounded retries/backoff and dead-letter handling for transient task-provider failures.
 - [x] Make task assignment and API-triggered execution atomic with shared worker leases.
 - [ ] Complete provider lifecycle management and recovery policies.
 - [ ] Implement permissioned tool adapters and MCP integration.
-- [ ] Add durable orchestration scheduling, monitoring, and expanded execution traces.
+- [ ] Add orchestration monitoring, alerts, cancellation, and expanded execution traces.
 - [ ] Add human approval gates for consequential actions.
 
 ## Phase 3 — Trust and business model
