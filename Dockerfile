@@ -1,5 +1,6 @@
 FROM node:22-alpine
 ENV NODE_ENV=production
+ENV HOST=0.0.0.0
 WORKDIR /app
 COPY package.json ./package.json
 COPY apps/api/package.json ./apps/api/package.json
