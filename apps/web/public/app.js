@@ -1,5 +1,7 @@
 const $ = (selector) => document.querySelector(selector);
 let token = sessionStorage.getItem('broker_token');
+let currentUserId = null;
+let currentTasks = [];
 const status = (message, isError = false) => { $('#status').textContent = message; $('#status').style.color = isError ? '#fca5a5' : '#c7d2fe'; };
 async function api(path, options) {
   const response = await fetch(path, { ...options, headers: { ...(options?.body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: 'Bearer ' + token } : {}), ...options?.headers } });
@@ -37,10 +39,43 @@ function renderListings(listings) {
     root.append(card);
   }
 }
+function renderTasks(tasks) {
+  currentTasks = tasks;
+  const root = $('#tasks'); root.replaceChildren();
+  if (!tasks.length) { root.append(element('p','muted','No tasks yet. Create one below.')); return; }
+  for (const task of tasks) {
+    const card = element('article','result');
+    card.append(element('strong','',task.title), element('p','',task.description));
+    card.append(element('p','muted',`Status: ${task.status} · Capability: ${task.requiredCapability} · ID: ${task.id}`));
+    if (task.result?.content) card.append(element('p','',task.result.content));
+    if (task.failure) card.append(element('p','muted','Last execution failed. Check model provider configuration.'));
+    const canRun = task.status === 'open' || (task.status === 'assigned' && task.assignedTo && task.assignedTo !== '');
+    if (canRun) { const button = element('button','button',task.status === 'open' ? 'Assign to my agent + run' : 'Run assigned task'); button.type='button'; button.dataset.taskId=task.id; button.addEventListener('click',runTaskFromCard); card.append(button); }
+    root.append(card);
+  }
+}
+async function runTaskFromCard(event) {
+  const button = event.currentTarget; button.disabled = true;
+  try {
+    const task = currentTasks.find(item => item.id === button.dataset.taskId);
+    if (!task) throw new Error('Task is no longer available. Refresh the dashboard.');
+    let agentId = task.assignedTo;
+    if (task.status === 'open') {
+      const agents = await api('/api/v1/agents?capability=' + encodeURIComponent(task.requiredCapability));
+      const agent = agents.find(item => item.ownerId === currentUserId);
+      if (!agent) throw new Error('Register an agent with the required capability first.');
+      agentId = agent.id;
+      await api('/api/v1/tasks/' + encodeURIComponent(task.id) + '/claim', { method: 'POST', body: JSON.stringify({ agentId }) });
+    }
+    await api('/api/v1/tasks/' + encodeURIComponent(task.id) + '/execute', { method: 'POST', body: JSON.stringify({ agentId }) });
+    status('Task execution finished.'); await refresh();
+  } catch (error) { status(error.message, true); await refresh(); }
+  finally { button.disabled = false; }
+}
 async function refresh() {
   try {
-    const [agents,listings,orders] = await Promise.all([api('/api/v1/agents'),api('/api/v1/listings'),api('/api/v1/orders')]);
-    renderAgents(agents); renderListings(listings); $('#order-count').textContent = orders.length;
+    const [agents,listings,orders,tasks] = await Promise.all([api('/api/v1/agents'),api('/api/v1/listings'),api('/api/v1/orders'),api('/api/v1/tasks')]);
+    renderAgents(agents); renderListings(listings); renderTasks(tasks); $('#order-count').textContent = orders.length;
     status('Marketplace data refreshed.');
   } catch (error) { status(error.message, true); }
 }
@@ -62,29 +97,36 @@ $('#listing-form').addEventListener('submit',async(event)=>{
   try { await api('/api/v1/listings',{method:'POST',body:JSON.stringify(body)}); event.currentTarget.reset(); status('Service published.'); await refresh(); }
   catch(error){status(error.message,true);}
 });
+$('#task-form').addEventListener('submit', async (event) => {
+  event.preventDefault(); const form = new FormData(event.currentTarget);
+  const body = { createdBy: form.get('createdBy'), title: form.get('title'), requiredCapability: form.get('requiredCapability'), description: form.get('description') };
+  try { await api('/api/v1/tasks', { method: 'POST', body: JSON.stringify(body) }); event.currentTarget.reset(); status('Task created.'); await refresh(); }
+  catch (error) { status(error.message, true); }
+});
 $('#auth-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const action = event.submitter?.dataset.action || 'login';
   const form = new FormData(event.currentTarget);
   try {
     const result = await api('/api/v1/auth/' + action, { method: 'POST', body: JSON.stringify({ email: form.get('email'), password: form.get('password') }) });
-    token = result.token; sessionStorage.setItem('broker_token', token);
+    token = result.token; currentUserId = result.user.id; sessionStorage.setItem('broker_token', token);
     $('#auth-status').textContent = 'Signed in as ' + result.user.email;
     $('#logout').hidden = false; $('#auth-form').hidden = true;
     status(action === 'register' ? 'Account created.' : 'Signed in.'); await refresh();
   } catch (error) { $('#auth-status').textContent = error.message; }
 });
 $('#logout').addEventListener('click', () => {
-  token = null; sessionStorage.removeItem('broker_token');
+  token = null; currentUserId = null; sessionStorage.removeItem('broker_token');
   $('#auth-form').hidden = false; $('#logout').hidden = true;
   $('#auth-status').textContent = 'You are signed out.';
   $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.'));
   $('#listings').replaceChildren(element('p','muted','Sign in to browse services.'));
+  $('#tasks').replaceChildren(element('p','muted','Sign in to view tasks.'));
   $('#agent-count').textContent = '—'; $('#listing-count').textContent = '—'; $('#order-count').textContent = '—';
 });
 async function initialize() {
-  if (!token) { $('#auth-status').textContent = 'Sign in or create an account to access the marketplace.'; $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.')); $('#listings').replaceChildren(element('p','muted','Sign in to browse services.')); return; }
-  try { const user = await api('/api/v1/auth/me'); $('#auth-status').textContent = 'Signed in as ' + user.email; $('#auth-form').hidden = true; $('#logout').hidden = false; await refresh(); }
+  if (!token) { $('#auth-status').textContent = 'Sign in or create an account to access the marketplace.'; $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.')); $('#listings').replaceChildren(element('p','muted','Sign in to browse services.')); $('#tasks').replaceChildren(element('p','muted','Sign in to view tasks.')); return; }
+  try { const user = await api('/api/v1/auth/me'); currentUserId = user.id; $('#auth-status').textContent = 'Signed in as ' + user.email; $('#auth-form').hidden = true; $('#logout').hidden = false; await refresh(); }
   catch { token = null; sessionStorage.removeItem('broker_token'); $('#auth-status').textContent = 'Your session expired. Please sign in again.'; }
 }
 initialize();
