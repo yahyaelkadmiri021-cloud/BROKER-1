@@ -5,6 +5,7 @@ import { createAgent, findAgents, createListing, searchListings, createOrder, tr
 import { createStore } from './store.js';
 import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken } from './auth.js';
 import { runTaskWithModel } from './model-client.js';
+import { runAssignedTasks } from './worker.js';
 
 function send(response, status, body) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
@@ -204,7 +205,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         recordAudit(store, request, 'task.claimed', 'task', updated.id, { assignedTo: updated.assignedTo });
         return send(response, 200, updated);
       }
-      const executeMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/execute$/);
+      const executeMatch = url.pathname.match(/^\\/api\\/v1\\/tasks\\/([^/]+)\\/execute$/);
       if (request.method === 'POST' && executeMatch) {
         const body = await readJson(request);
         const task = store.tasks.get(executeMatch[1]);
@@ -213,20 +214,20 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!agent) return send(response, 404, { error: 'agent_not_found' });
         if (task.assignedTo !== agent.id || task.status !== 'assigned') return send(response, 409, { error: 'task_not_assigned_to_agent' });
         if (request.user && agent.ownerId !== request.user.id) return send(response, 403, { error: 'agent_not_owned_by_user' });
-        const started = transitionTask(task, 'in_progress', agent.id);
-        store.tasks.set(started.id, started);
-        try {
-          const result = await modelRunner({ agent, task: started });
-          const completed = { ...transitionTask(started, 'completed', agent.id), result: { content: result.content, model: result.model, provider: result.provider, completedAt: new Date().toISOString() } };
-          store.tasks.set(completed.id, completed);
-          recordAudit(store, request, 'task.model_execution_completed', 'task', completed.id, { agentId: agent.id, model: result.model });
-          return send(response, 200, completed);
-        } catch {
-          const failed = { ...transitionTask(started, 'failed', agent.id), failure: { code: 'model_execution_failed', at: new Date().toISOString() } };
-          store.tasks.set(failed.id, failed);
-          recordAudit(store, request, 'task.model_execution_failed', 'task', failed.id, { agentId: agent.id });
-          return send(response, 502, { error: 'model_execution_failed', message: 'The configured model provider could not complete this task.' });
+
+        const workerId = 'api-execution-' + randomUUID();
+        const outcomes = await runAssignedTasks(store, modelRunner, workerId, { taskId: task.id });
+        const outcome = outcomes[0];
+        store.refresh?.('tasks');
+        const updated = store.tasks.get(task.id);
+        if (!outcome) return send(response, 409, { error: 'task_already_claimed_or_not_due' });
+        recordAudit(store, request, 'task.execution_requested', 'task', task.id, { agentId: agent.id, outcome: outcome.status });
+        if (outcome.status === 'completed') return send(response, 200, updated);
+        if (outcome.status === 'retry_scheduled') return send(response, 202, updated);
+        if (outcome.status === 'failed' || outcome.status === 'dead_lettered') {
+          return send(response, 502, { error: 'model_execution_failed', task: updated, message: 'The configured model provider could not complete this task.' });
         }
+        return send(response, 409, { error: 'task_not_executable', task: updated ?? null });
       }
       const taskStatusMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/status$/);
       if (request.method === 'POST' && taskStatusMatch) {
