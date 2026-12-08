@@ -200,7 +200,7 @@ test('queued orchestration is visible to a separate worker process through persi
   const outcome = await runAssignedTasks(workerStore, modelRunner, 'separate-worker');
   assert.equal(outcome[0].status, 'completed');
 
-  apiStore.refresh('tasks');
+  apiStore.refresh('tasks', 'audit');
   const completed = apiStore.tasks.get(queued.id);
   assert.equal(completed.status, 'completed');
   assert.ok(completed.steps.every((step) => step.status === 'completed'));
