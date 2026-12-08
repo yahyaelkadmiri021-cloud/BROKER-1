@@ -25,9 +25,9 @@ Both services share the `broker_data` volume and use the same `BROKER_DB_PATH`. 
 
 ## Reliability and limits
 
-- Task assignment and task claiming use SQLite `BEGIN IMMEDIATE` transactions. Direct API execution and background workers share the same durable lease table, preventing double assignment and duplicate execution while a lease is active.
+- Task assignment, direct task claims, and manual task-state changes use SQLite `BEGIN IMMEDIATE` transactions. Direct API execution and background workers share the same durable lease table, preventing double assignment and duplicate execution while a lease is active. Manual state changes are rejected while a worker owns a live lease.
 - When a worker crashes, another worker can recover an `in_progress` task after its lease expires.
 - The API refreshes persisted records on each request so it can observe worker updates from the shared database.
-- Workers renew their task lease every one-third of the configured lease duration while a model call is running. If renewal fails, the worker avoids writing a stale completion or failure result. Atomic claims and heartbeats support multiple worker processes sharing the same SQLite database; test this under the intended deployment load before scaling replicas.
+- Workers renew their task lease every one-third of the configured lease duration while a model call is running and verify ownership again before recording a result. Expired leases cannot be resurrected by a former owner. If renewal or final ownership verification fails, the worker does not write a stale completion or failure result. Atomic claims and heartbeats support multiple worker processes sharing the same SQLite database; test this under the intended deployment load before scaling replicas.
 - The provider integration generates text only. It does not send messages, spend money, sign contracts, or invoke external tools.
 - Provider calls may incur charges. Retry limits cap repeated provider calls but do not guarantee a fixed monetary cost.
