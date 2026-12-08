@@ -9,7 +9,7 @@ Last verified code slice: supplier catalog, quote, approval, and approved-order 
 - Search over published offers by query, category, type, currency, price ceiling, fulfillment, availability, service area, and shipping country.
 - SQLite-backed supplier, offer, quote, and approval collections with a schema migration that preserves existing marketplace records.
 - Supplier application endpoint and dashboard form. New suppliers begin as unverified and pending review.
-- Admin-only supplier verification and activation. Set `BROKER_ADMIN_EMAIL` before registering the administrator account; the matching new account receives the admin role.
+- Admin-only supplier verification and activation. Set both `BROKER_ADMIN_EMAIL` and a separate high-entropy `BROKER_ADMIN_BOOTSTRAP_TOKEN` (at least 32 bytes); the exact matching email must present the token as `adminBootstrapToken` during registration. An email match alone never grants admin access. Remove the bootstrap token from the deployment environment immediately after successful bootstrap.
 - Supplier-owned draft offer creation and an owner-scoped dashboard view of drafts.
 - Offer publication is blocked until the supplier is verified and active.
 - Expiring quotes bind an offer, supplier, principal, agent, quantity, currency, and total.
