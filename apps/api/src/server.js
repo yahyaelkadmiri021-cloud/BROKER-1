@@ -309,6 +309,11 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           if (!offer || offer.status !== 'published' || !supplier || supplier.status !== 'active' || supplier.verificationStatus !== 'verified') {
             return send(response, 409, { error: 'offer_or_supplier_unavailable' });
           }
+          if (offer.priceMinor * quote.quantity !== quote.totalMinor || offer.currency !== quote.currency ||
+              !['live', 'supplier_confirmed'].includes(offer.availabilityStatus) ||
+              (offer.priceValidUntil && Date.parse(offer.priceValidUntil) <= Date.now())) {
+            return send(response, 409, { error: 'offer_terms_changed_since_quote' });
+          }
           if (!agent || agent.ownerId !== principalId || (request.user && agent.ownerId !== request.user.id)) {
             return send(response, 403, { error: 'agent_not_owned_by_principal' });
           }
@@ -360,6 +365,11 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!order) return send(response, 404, { error: 'order_not_found' });
         const actor = store.agents.get(body.actorId) ?? store.suppliers.get(body.actorId);
         if (!actor || ![order.requesterId, order.providerId].includes(actor.id) || (request.user && actor.ownerId !== request.user.id)) return send(response, 403, { error: 'actor_not_authorized' });
+        const providerActor = actor.id === order.providerId;
+        const allowedStatuses = providerActor
+          ? ['accepted', 'declined', 'in_progress', 'delivered', 'disputed']
+          : ['cancelled', 'completed', 'disputed'];
+        if (!allowedStatuses.includes(body.status)) return send(response, 403, { error: 'actor_cannot_set_order_status' });
         let updated;
         try {
           updated = transitionOrder(order, body.status, { actorId: actor.id });
