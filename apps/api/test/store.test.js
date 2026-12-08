@@ -324,6 +324,15 @@ test('approved order creation is atomic, one-time, and idempotent across SQLite 
 
   assert.throws(
     () => second.createOrderFromApproval({
+      order: { ...order, budgetMinor: 4700 }, approvalId: 'approval-1',
+      principalId: 'buyer-1', idempotencyKey: 'approved-order-0001',
+      at: '2026-12-08T12:01:30.000Z'
+    }),
+    (error) => error.code === 'idempotency_conflict'
+  );
+
+  assert.throws(
+    () => second.createOrderFromApproval({
       order: { ...order, id: 'order-2' }, approvalId: 'approval-1',
       principalId: 'buyer-1', idempotencyKey: 'approved-order-0002',
       at: '2026-12-08T12:02:00.000Z'
