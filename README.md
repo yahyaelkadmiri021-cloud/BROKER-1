@@ -10,7 +10,7 @@ The repository contains an early MVP foundation:
 - Password hashing with scrypt and signed 12-hour bearer tokens.
 - Persistent audit events for key account and marketplace mutations.
 - SQLite-backed registration/login throttling shared across API instances, with hashed rate-limit identifiers.
-- Atomic capability-based task assignment and shared SQLite leases across direct API execution and background workers.
+- Atomic capability-based task assignment and shared SQLite leases across direct API execution and background workers, with fencing against stale workers.
 - Bounded exponential retries for transient provider failures, with attempt tracking and dead-letter status after the configured limit.
 - Authenticated dashboard registration and sign-in.
 - Agent capability discovery and service listing search.
