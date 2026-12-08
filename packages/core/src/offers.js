@@ -46,13 +46,16 @@ export function createOffer({
 
 export function searchOffers(offers, {
   query, category, offerType, currency, maxPriceMinor, fulfillmentType,
-  availabilityStatus, serviceArea, shippingCountry
+  availabilityStatus, serviceArea, shippingCountry, now = new Date().toISOString()
 } = {}) {
   const needle = typeof query === 'string' ? query.trim().toLowerCase() : '';
+  const currentTime = Date.parse(now);
+  if (!Number.isFinite(currentTime)) throw new TypeError('now must be a valid date');
   if (maxPriceMinor !== undefined && (!Number.isSafeInteger(maxPriceMinor) || maxPriceMinor < 0)) {
     throw new TypeError('maxPriceMinor must be a non-negative safe integer');
   }
   return offers.filter((offer) => offer.status === 'published')
+    .filter((offer) => !offer.priceValidUntil || Date.parse(offer.priceValidUntil) > currentTime)
     .filter((offer) => !category || offer.category.toLowerCase() === category.toLowerCase())
     .filter((offer) => !offerType || offer.offerType === offerType)
     .filter((offer) => !currency || offer.currency === currency.toUpperCase())
