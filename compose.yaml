@@ -8,4 +8,10 @@ services:
       HOST: 0.0.0.0
       PORT: 3000
       NODE_ENV: production
+      BROKER_DB_PATH: /app/data/broker.sqlite
+    volumes:
+      - broker_data:/app/data
     restart: unless-stopped
+
+volumes:
+  broker_data:
