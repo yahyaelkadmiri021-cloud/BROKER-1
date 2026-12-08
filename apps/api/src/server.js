@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask, createOffer, searchOffers } from '../../../packages/core/src/index.js';
+import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask, createOffer, searchOffers, createQuote, createApproval } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
 import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken } from './auth.js';
 import { runTaskWithModel } from './model-client.js';
@@ -74,7 +74,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
-      store.refresh?.('agents', 'listings', 'orders', 'tasks', 'users', 'audit', 'suppliers', 'offers');
+      store.refresh?.('agents', 'listings', 'orders', 'tasks', 'users', 'audit', 'suppliers', 'offers', 'quotes', 'approvals');
       const staticFiles = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/styles.css': ['styles.css', 'text/css; charset=utf-8'] };
       if (request.method === 'GET' && staticFiles[url.pathname]) {
         const [file, contentType] = staticFiles[url.pathname];
@@ -236,6 +236,65 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const max = url.searchParams.get('maxPriceMinor');
         return send(response, 200, searchListings([...store.listings.values()], { query: url.searchParams.get('q') ?? undefined, category: url.searchParams.get('category') ?? undefined, maxPriceMinor: max === null ? undefined : Number(max) }));
       }
+      if (request.method === 'POST' && url.pathname === '/api/v1/quotes') {
+        const body = await readJson(request);
+        const offer = store.offers.get(body.offerId);
+        if (!offer || offer.status !== 'published') return send(response, 404, { error: 'published_offer_not_found' });
+        const supplier = store.suppliers.get(offer.supplierId);
+        if (!supplier || supplier.verificationStatus !== 'verified' || supplier.status !== 'active') {
+          return send(response, 409, { error: 'supplier_not_verified' });
+        }
+        const agent = store.agents.get(body.agentId);
+        if (!agent) return send(response, 404, { error: 'agent_not_found' });
+        const principalId = request.user?.id ?? (typeof body.principalId === 'string' ? body.principalId : '');
+        if (!principalId) return send(response, 400, { error: 'principal_required' });
+        if (request.user && agent.ownerId !== request.user.id) return send(response, 403, { error: 'agent_not_owned_by_user' });
+        if (agent.ownerId && agent.ownerId !== principalId) return send(response, 403, { error: 'agent_principal_mismatch' });
+        const quote = createQuote({
+          id: randomUUID(), offer, principalId, agentId: agent.id,
+          quantity: body.quantity ?? 1
+        });
+        store.quotes.set(quote.id, quote);
+        recordAudit(store, request, 'quote.created', 'quote', quote.id, {
+          offerId: quote.offerId, quantity: quote.quantity, totalMinor: quote.totalMinor, status: quote.status
+        });
+        return send(response, 201, quote);
+      }
+      const quoteMatch = url.pathname.match(/^\\/api\\/v1\\/quotes\\/([^/]+)$/);
+      if (request.method === 'GET' && quoteMatch) {
+        const quote = store.quotes.get(quoteMatch[1]);
+        if (!quote) return send(response, 404, { error: 'quote_not_found' });
+        if (request.user && quote.principalId !== request.user.id) return send(response, 403, { error: 'quote_not_owned_by_user' });
+        return send(response, 200, quote);
+      }
+      if (request.method === 'POST' && url.pathname === '/api/v1/approvals') {
+        const body = await readJson(request);
+        const quote = store.quotes.get(body.quoteId);
+        if (!quote) return send(response, 404, { error: 'quote_not_found' });
+        const principalId = request.user?.id ?? (typeof body.principalId === 'string' ? body.principalId : '');
+        if (!principalId) return send(response, 400, { error: 'principal_required' });
+        if (quote.principalId !== principalId) return send(response, 403, { error: 'quote_not_owned_by_user' });
+        const agent = store.agents.get(quote.agentId);
+        if (!agent || agent.ownerId !== principalId) return send(response, 403, { error: 'agent_not_owned_by_principal' });
+        const approval = createApproval({
+          id: randomUUID(), nonce: randomUUID(), quote,
+          principalId, agentId: quote.agentId,
+          maxTotalMinor: body.maxTotalMinor, currency: body.currency,
+        });
+        store.approvals.set(approval.id, approval);
+        recordAudit(store, request, 'quote.approved', 'approval', approval.id, {
+          quoteId: quote.id, maxTotalMinor: approval.maxTotalMinor, currency: approval.currency
+        });
+        return send(response, 201, approval);
+      }
+      const approvalMatch = url.pathname.match(/^\\/api\\/v1\\/approvals\\/([^/]+)$/);
+      if (request.method === 'GET' && approvalMatch) {
+        const approval = store.approvals.get(approvalMatch[1]);
+        if (!approval) return send(response, 404, { error: 'approval_not_found' });
+        if (request.user && approval.principalId !== request.user.id) return send(response, 403, { error: 'approval_not_owned_by_user' });
+        return send(response, 200, approval);
+      }
+
       if (request.method === 'POST' && url.pathname === '/api/v1/orders') {
         const body = await readJson(request);
         const listing = store.listings.get(body.listingId);
