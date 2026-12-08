@@ -290,3 +290,29 @@ test('backup utility refuses missing database files and creates unique names', a
   assert.equal(existsSync(first.path), true);
   assert.equal(existsSync(second.path), true);
 });
+
+
+test('worker heartbeat is shared across store instances and detects stale workers', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-worker-health-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+  const base = Date.UTC(2026, 0, 1);
+  const startAt = new Date(base).toISOString();
+  const lastSeenAt = new Date(base + 5000).toISOString();
+  first.startWorker('worker-health-1', startAt);
+  second.heartbeatWorker('worker-health-1', lastSeenAt);
+
+  const active = first.getWorkerHealth({ now: base + 10000, staleAfterMs: 30000 });
+  assert.equal(active.activeCount, 1);
+  assert.equal(active.staleCount, 0);
+  assert.equal(active.lastHeartbeatAt, lastSeenAt);
+
+  const stale = second.getWorkerHealth({ now: base + 40000, staleAfterMs: 30000 });
+  assert.equal(stale.activeCount, 0);
+  assert.equal(stale.staleCount, 1);
+  second.stopWorker('worker-health-1', new Date(base + 41000).toISOString());
+  assert.equal(first.getWorkerHealth({ now: base + 42000 }).activeCount, 0);
+});
