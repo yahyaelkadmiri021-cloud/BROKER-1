@@ -49,6 +49,11 @@ export function createStore({ dbPath = null } = {}) {
       target.set(id, value);
       return true;
     };
+    memory.insertUserIfEmailAbsent = (user) => {
+      if ([...memory.users.values()].some((item) => item.email === user.email)) return false;
+      memory.users.set(user.id, user);
+      return true;
+    };
     memory.consumeRateLimit = (key, limit, windowMs, now = Date.now()) => {
       if (typeof key !== 'string' || !key) throw new TypeError('rate limit key is required');
       if (!Number.isInteger(limit) || limit < 1) throw new TypeError('rate limit must be a positive integer');
@@ -123,6 +128,29 @@ export function createStore({ dbPath = null } = {}) {
     if (result.changes === 0) return false;
     store[collection].set(id, value);
     return true;
+  };
+  store.insertUserIfEmailAbsent = (user) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const rows = database.prepare("SELECT value FROM records WHERE collection = 'users'").all();
+      const duplicate = rows.some((row) => JSON.parse(row.value).email === user.email);
+      if (duplicate) {
+        database.exec('COMMIT');
+        return false;
+      }
+      const inserted = database.prepare("INSERT INTO records(collection, id, value, updated_at) VALUES ('users', ?, ?, ?) ON CONFLICT(collection, id) DO NOTHING")
+        .run(user.id, JSON.stringify(user), new Date().toISOString());
+      if (inserted.changes === 0) {
+        database.exec('COMMIT');
+        return false;
+      }
+      database.exec('COMMIT');
+      store.users.set(user.id, user);
+      return true;
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
   };
   store.consumeRateLimit = (key, limit, windowMs, now = Date.now()) => {
     if (typeof key !== 'string' || !key) throw new TypeError('rate limit key is required');
