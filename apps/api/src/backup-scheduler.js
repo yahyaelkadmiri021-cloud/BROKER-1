@@ -4,7 +4,7 @@ import {
   statSync,
   unlinkSync
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { backupDatabase } from './backup.js';
 
@@ -57,6 +57,7 @@ function wait(ms) {
     let timer;
     const finish = () => {
       clearTimeout(timer);
+      wakeWait = null;
       resolvePromise();
     };
     timer = setTimeout(finish, ms);
