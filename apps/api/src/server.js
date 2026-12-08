@@ -91,7 +91,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const email = normalizeEmail(body.email);
         if (enforceRateLimit(store, request, response, 'auth-register', 5, 60 * 60 * 1000)) return;
         if ([...store.users.values()].some((user) => user.email === email)) return send(response, 409, { error: 'email_already_registered' });
-        const user = { id: randomUUID(), email, passwordHash: hashPassword(body.password), role: 'member', createdAt: new Date().toISOString() };
+        const user = { id: randomUUID(), email, passwordHash: hashPassword(body.password), role: process.env.BROKER_ADMIN_EMAIL && email === process.env.BROKER_ADMIN_EMAIL.trim().toLowerCase() ? 'admin' : 'member', createdAt: new Date().toISOString() };
         const inserted = store.insertUserIfEmailAbsent
           ? store.insertUserIfEmailAbsent(user)
           : (! [...store.users.values()].some((item) => item.email === email) && (store.users.set(user.id, user), true));
@@ -151,7 +151,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         recordAudit(store, request, 'supplier.applied', 'supplier', supplier.id, { category: supplier.category });
         return send(response, 201, supplier);
       }
-      const supplierVerifyMatch = url.pathname.match(/^\\/api\\/v1\\/suppliers\\/([^/]+)\\/verify$/);
+      const supplierVerifyMatch = url.pathname.match(/^\/api\/v1\/suppliers\/([^/]+)\/verify$/);
       if (request.method === 'POST' && supplierVerifyMatch) {
         if (!request.user || request.user.role !== 'admin') return send(response, 403, { error: 'admin_required' });
         const supplier = store.suppliers.get(supplierVerifyMatch[1]);
