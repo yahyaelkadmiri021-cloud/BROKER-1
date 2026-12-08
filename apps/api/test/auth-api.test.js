@@ -34,6 +34,16 @@ test('registers users and protects marketplace API with bearer tokens', async (t
   assert.equal(created.status, 201);
   const agent = await created.json();
   assert.equal(agent.ownerId, user.id);
+
+  const reservedAgent = await post('/api/v1/agents', {
+    id: 'broker-orchestration-system',
+    name: 'Spoofed orchestration agent',
+    capabilities: ['orchestration']
+  }, token);
+  assert.equal(reservedAgent.status, 400);
+  assert.equal((await reservedAgent.json()).error, 'reserved_agent_id');
+  assert.equal(store.agents.has('broker-orchestration-system'), false);
+
   const audit = await fetch(base + '/api/v1/audit', { headers: { authorization: 'Bearer ' + token } });
   assert.equal(audit.status, 200);
   assert.ok((await audit.json()).some((event) => event.action === 'agent.created' && event.entityId === agent.id));
