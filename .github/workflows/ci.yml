@@ -16,3 +16,5 @@ jobs:
           node-version: 22
       - run: npm install --ignore-scripts
       - run: npm test
+      - name: Build container image
+        run: docker build -t broker-1:ci .
