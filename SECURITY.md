@@ -14,13 +14,14 @@ Do not publish exploitable vulnerabilities, credentials, tokens, or private cust
 - Initial order/task ownership checks and persistent audit events are implemented.
 - Registration and login endpoints use persistent SQLite rate limits shared across API instances; rate-limit identifiers are SHA-256 digests rather than raw IP/email values.
 - Task assignment, execution leases, and manual task status changes use transactional checks; an expired lease cannot be renewed by a former worker, which is prevented from writing stale results.
+- The API sends restrictive browser security headers, including a same-origin Content Security Policy, anti-framing protection, and disabled unnecessary browser permissions.
 - Docker stores SQLite data in a named persistent volume.
 
 ## Required before public production use
 
 - Add email verification, password reset, broader abuse detection, and monitoring of rate-limit events.
 - Complete tenant isolation and role-based authorization on every route.
-- Review token storage, browser XSS exposure, CSP, CORS, request origin controls, and trusted reverse-proxy configuration (`BROKER_TRUST_PROXY`).
+- Review token storage, browser XSS exposure, the current CSP against each enabled frontend integration, CORS, request origin controls, and trusted reverse-proxy configuration (`BROKER_TRUST_PROXY`).
 - Add audit retention, tamper-evidence, monitoring, backups, and restore drills.
 - Complete threat modeling, dependency scanning, secret scanning, and independent security review.
 - Require explicit human approval for payments, contracts, account changes, and other consequential external actions.
