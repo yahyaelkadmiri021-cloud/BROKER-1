@@ -26,6 +26,11 @@ class PersistentMap extends Map {
     this.database.prepare('DELETE FROM records WHERE collection = ?').run(this.collection);
     return super.clear();
   }
+  refresh() {
+    const rows = this.database.prepare('SELECT id, value FROM records WHERE collection = ?').all(this.collection);
+    super.clear();
+    for (const row of rows) super.set(row.id, JSON.parse(row.value));
+  }
 }
 
 export function createStore({ dbPath = null } = {}) {
@@ -44,6 +49,8 @@ export function createStore({ dbPath = null } = {}) {
       PRIMARY KEY(collection, id)
     );
     CREATE INDEX IF NOT EXISTS records_collection_updated ON records(collection, updated_at);
+    CREATE TABLE IF NOT EXISTS task_leases (task_id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, expires_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS task_leases_expiry ON task_leases(expires_at);
   `);
   const schema = database.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='records'").get()?.sql ?? '';
   if (!schema.includes("'audit'")) {
@@ -70,6 +77,30 @@ export function createStore({ dbPath = null } = {}) {
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (1, ?)').run(new Date().toISOString());
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (2, ?)').run(new Date().toISOString());
   const store = Object.fromEntries(collections.map((name) => [name, new PersistentMap(database, name)]));
+  store.refresh = (...names) => { for (const name of names.length ? names : collections) store[name]?.refresh(); };
+  store.claimNextTask = (workerId, leaseMs = 600000) => {
+    if (typeof workerId !== 'string' || !workerId) throw new TypeError('workerId is required');
+    const now = Date.now();
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const rows = database.prepare("SELECT id, value FROM records WHERE collection = 'tasks' ORDER BY updated_at ASC").all();
+      for (const row of rows) {
+        const task = JSON.parse(row.value);
+        if (!['assigned', 'in_progress'].includes(task.status) || !task.assignedTo) continue;
+        const lease = database.prepare('SELECT expires_at FROM task_leases WHERE task_id = ?').get(task.id);
+        if (lease && lease.expires_at > now) continue;
+        if (task.status === 'in_progress') {
+          task.status = 'assigned'; task.updatedAt = new Date(now).toISOString();
+          task.events = [...(task.events ?? []), { type: 'task.recovered_after_worker_lease_expiry', at: task.updatedAt }];
+        }
+        database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'tasks' AND id = ?").run(JSON.stringify(task), new Date(now).toISOString(), task.id);
+        database.prepare('INSERT INTO task_leases(task_id, worker_id, expires_at) VALUES (?, ?, ?) ON CONFLICT(task_id) DO UPDATE SET worker_id=excluded.worker_id, expires_at=excluded.expires_at').run(task.id, workerId, now + leaseMs);
+        database.exec('COMMIT'); this.tasks.set(task.id, task); return task;
+      }
+      database.exec('COMMIT'); return null;
+    } catch (error) { database.exec('ROLLBACK'); throw error; }
+  };
+  store.releaseTaskLease = (taskId, workerId) => database.prepare('DELETE FROM task_leases WHERE task_id = ? AND worker_id = ?').run(taskId, workerId).changes > 0;
   store.close = () => database.close();
   store.databasePath = path;
   return store;
