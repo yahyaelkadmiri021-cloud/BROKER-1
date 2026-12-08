@@ -107,3 +107,35 @@ test('duplicate order IDs are rejected without overwriting the original order', 
   assert.equal(orders[0].description, 'Original order');
   assert.equal(orders[0].requesterId, 'requester');
 });
+
+
+test('invalid order transitions return conflict without leaking an exception', async (t) => {
+  const base = await withServer(t);
+  for (const id of ['provider', 'requester']) {
+    await fetch(`${base}/api/v1/agents`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, name: id, ownerId: id })
+    });
+  }
+  const listing = await (await fetch(`${base}/api/v1/listings`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      providerId: 'provider', title: 'Research', description: 'Research',
+      category: 'research', priceMinor: 100, currency: 'USD'
+    })
+  })).json();
+  const order = await (await fetch(`${base}/api/v1/orders`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ listingId: listing.id, requesterId: 'requester', description: 'Research' })
+  })).json();
+  const response = await fetch(`${base}/api/v1/orders/${order.id}/transition`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ actorId: 'requester', status: 'completed' })
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: 'invalid_order_transition' });
+});
