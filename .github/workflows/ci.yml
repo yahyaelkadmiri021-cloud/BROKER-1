@@ -16,5 +16,9 @@ jobs:
           node-version: 24
       - run: npm install --ignore-scripts
       - run: npm test
+      - name: Validate Compose configuration
+        env:
+          BROKER_AUTH_SECRET: ci-only-secret-at-least-32-characters-long
+        run: docker compose config --quiet
       - name: Build container image
         run: docker build -t broker-1:ci .
