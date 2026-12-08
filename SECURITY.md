@@ -15,6 +15,7 @@ Do not publish exploitable vulnerabilities, credentials, tokens, or private cust
 - Registration and login endpoints use persistent SQLite rate limits shared across API instances; rate-limit identifiers are SHA-256 digests rather than raw IP/email values.
 - Task assignment, execution leases, and manual task status changes use transactional checks; an expired lease cannot be renewed by a former worker, which is prevented from writing stale results.
 - Marketplace record creation uses atomic insert-if-absent semantics so a duplicate client-supplied ID cannot overwrite an existing agent, listing, order, or task.
+- API request bodies are capped at 1 MB and unexpected internal exceptions are returned as generic server errors rather than exposed to clients.
 - Orchestration checkpoints verify worker lease ownership before saving each role result, preventing stale workers from overwriting recovered runs.
 - The API sends restrictive browser security headers, including a same-origin Content Security Policy, anti-framing protection, and disabled unnecessary browser permissions.
 - Docker stores SQLite data in a named persistent volume.
