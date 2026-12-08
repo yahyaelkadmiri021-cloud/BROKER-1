@@ -107,3 +107,23 @@ test('validation errors remain client errors with a safe message', async (t) => 
     message: 'a valid email is required'
   });
 });
+
+
+test('health endpoint reports worker availability without exposing worker identifiers', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const store = createStore();
+  store.startWorker('private-worker-id');
+  const server = createApiServer({ store });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/health`);
+  const health = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(health.status, 'ok');
+  assert.equal(health.workers.activeCount, 1);
+  assert.equal(health.workers.staleCount, 0);
+  assert.equal('workerId' in health.workers, false);
+  assert.equal(JSON.stringify(health).includes('private-worker-id'), false);
+});
