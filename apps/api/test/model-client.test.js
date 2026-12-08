@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createModelClient } from '../src/model-client.js';
 
+const input = {
+  agent: { name: 'Test agent', capabilities: ['research'] },
+  task: { title: 'Test', description: 'Test task', requiredCapability: 'research' }
+};
+
 test('calls an OpenAI-compatible chat completion endpoint', async () => {
   let request;
   const client = createModelClient({
