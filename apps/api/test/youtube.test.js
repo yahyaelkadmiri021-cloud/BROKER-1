@@ -30,3 +30,30 @@ test('rejects malformed encryption keys and missing OAuth fields', () => {
   assert.throws(() => encryptYouTubeTokens({}, 'bad'));
   assert.throws(() => buildGoogleAuthorizationUrl({}));
 });
+
+test('verifies the connected YouTube channel identity', async () => {
+  const { fetchConnectedYouTubeChannel } = await import('../src/youtube.js');
+  let requested;
+  const channel = await fetchConnectedYouTubeChannel({
+    accessToken: 'access-token',
+    fetchImpl: async (url, options) => {
+      requested = { url: String(url), authorization: options.headers.authorization };
+      return new Response(JSON.stringify({ items: [{ id: 'UC123', snippet: { title: 'WHAT IF UNIVERSE' } }] }), { status: 200 });
+    }
+  });
+  assert.equal(channel.channelId, 'UC123');
+  assert.equal(channel.title, 'WHAT IF UNIVERSE');
+  assert.equal(requested.authorization, 'Bearer access-token');
+  assert.match(requested.url, /mine=true/);
+});
+
+test('rejects Google accounts without a YouTube channel', async () => {
+  const { fetchConnectedYouTubeChannel } = await import('../src/youtube.js');
+  await assert.rejects(
+    fetchConnectedYouTubeChannel({
+      accessToken: 'access-token',
+      fetchImpl: async () => new Response(JSON.stringify({ items: [] }), { status: 200 })
+    }),
+    { code: 'youtube_channel_not_found' }
+  );
+});
