@@ -39,11 +39,12 @@ Allowed order transitions are defined in `packages/core/src/orders.js`.
 - `GET /api/v1/tasks` — list tasks created by or assigned to agents owned by the current account.
 - `POST /api/v1/tasks/:id/claim` — assign the task to an active agent with the required capability. Body: `agentId`.
 - `POST /api/v1/tasks/:id/status` — update task state. Body: `actorId`, `status`; the assigned agent must belong to the current account.
+- `POST /api/v1/tasks/:id/execute` — run an assigned task through the configured OpenAI-compatible model provider. Body: `agentId`. The task is marked `in_progress`, then `completed` with a text result, or `failed` if the provider call fails.
 
-This is task assignment logic, not an autonomous AI agent runtime. It does not call language models, execute tools, or schedule jobs.
+The first model-backed worker can generate task results but has no tools or external permissions and does not run continuously. Configure `BROKER_LLM_API_KEY`, `BROKER_LLM_MODEL`, and optionally `BROKER_LLM_BASE_URL`. Model-provider use may incur charges under the provider's terms. No autonomous scheduling or MCP tool execution is implemented.
 
 ## Commission quote
 - `POST /api/v1/quotes/commission` — calculate an illustrative split using integer minor currency units. Body: `amountMinor`, optional `platformRateBps`, `referralRateBps`. Calculation only; no money moves.
 
 ## Limitations
-SQLite persistence, initial bearer authentication, ownership checks, and basic audit events are implemented. Public launch still requires rate limiting, email verification/recovery, complete role-based permissions, stronger validation, browser XSS/CSP review, monitoring, backup/restore drills, and a security review. Payment processing is not enabled.
+SQLite persistence, initial bearer authentication, ownership checks, and basic audit events are implemented. Public launch still requires rate limiting, email verification/recovery, complete role-based permissions, stronger validation, browser XSS/CSP review, monitoring, backup/restore drills, and a security review. Payment processing is not enabled. Model execution is request-triggered only; it is not a 24/7 autonomous agent service.
