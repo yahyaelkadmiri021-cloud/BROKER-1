@@ -151,6 +151,20 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         recordAudit(store, request, 'supplier.applied', 'supplier', supplier.id, { category: supplier.category });
         return send(response, 201, supplier);
       }
+      const supplierVerifyMatch = url.pathname.match(/^\\/api\\/v1\\/suppliers\\/([^/]+)\\/verify$/);
+      if (request.method === 'POST' && supplierVerifyMatch) {
+        if (!request.user || request.user.role !== 'admin') return send(response, 403, { error: 'admin_required' });
+        const supplier = store.suppliers.get(supplierVerifyMatch[1]);
+        if (!supplier) return send(response, 404, { error: 'supplier_not_found' });
+        const verified = {
+          ...supplier, verificationStatus: 'verified', status: 'active',
+          verifiedAt: new Date().toISOString(), verifiedBy: request.user.id,
+          updatedAt: new Date().toISOString()
+        };
+        store.suppliers.set(verified.id, verified);
+        recordAudit(store, request, 'supplier.verified', 'supplier', verified.id);
+        return send(response, 200, verified);
+      }
       if (request.method === 'GET' && url.pathname === '/api/v1/suppliers') {
         const category = url.searchParams.get('category');
         const countryCode = url.searchParams.get('countryCode')?.toUpperCase();
