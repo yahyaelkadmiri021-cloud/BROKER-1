@@ -118,5 +118,6 @@ const isDirectRun = process.argv[1] && new URL(import.meta.url).pathname === pro
 if (isDirectRun) {
   const port = Number(process.env.PORT ?? 3000);
   const host = process.env.HOST ?? '127.0.0.1';
-  createApiServer().listen(port, host, () => process.stdout.write(`BROKER API listening on http://${host}:${port}\n`));
+  const store = createStore({ dbPath: process.env.BROKER_DB_PATH ?? './data/broker.sqlite' });
+  createApiServer({ store }).listen(port, host, () => process.stdout.write(`BROKER API listening on http://${host}:${port} (SQLite: ${store.databasePath})\n`));
 }
