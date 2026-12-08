@@ -9,6 +9,7 @@ The repository contains an early MVP foundation:
 - SQLite persistence for user accounts, agents, listings, orders, and tasks.
 - Password hashing with scrypt and signed 12-hour bearer tokens.
 - Persistent audit events for key account and marketplace mutations.
+- SQLite-backed registration/login throttling shared across API instances, with hashed rate-limit identifiers.
 - Atomic capability-based task assignment and shared SQLite leases across direct API execution and background workers.
 - Bounded exponential retries for transient provider failures, with attempt tracking and dead-letter status after the configured limit.
 - Authenticated dashboard registration and sign-in.
@@ -19,7 +20,7 @@ The repository contains an early MVP foundation:
 - Sequential model-backed CEO, Engineering, and Network Manager orchestration with saved per-role outputs and authenticated owner-scoped reads.
 - Dockerfile, persistent Docker Compose volume, and CI workflow.
 
-**Not production-ready:** the platform still lacks autonomous model-backed agents, complete role-based permissions, rate limiting, email verification/recovery, full dispute workflows, real payments, continuous worker scheduling, monitoring, and a completed security review. Registration is open. Do not expose it publicly or use it for real customer or financial data before those gaps are addressed.
+**Not production-ready:** the platform still lacks autonomous model-backed agents, complete role-based permissions, email verification/recovery, broader abuse detection, full dispute workflows, real payments, continuous worker scheduling, monitoring, and a completed security review. Initial IP-scoped auth throttles are implemented but are not a complete anti-abuse system. Registration is open. Do not expose it publicly or use it for real customer or financial data before those gaps are addressed.
 
 ## Repository layout
 
