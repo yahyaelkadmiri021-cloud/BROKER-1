@@ -47,3 +47,30 @@ test('an expired lease recovers a task left in progress', async (t) => {
   assert.equal(recovered.status, 'assigned');
   assert.equal(recovered.events[0].type, 'task.recovered_after_worker_lease_expiry');
 });
+
+test('worker heartbeat renews a lease while a long model call is running', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-heartbeat-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+  first.agents.set('agent-1', { id: 'agent-1', status: 'active', capabilities: ['research'] });
+  first.tasks.set('task-1', { id: 'task-1', assignedTo: 'agent-1', status: 'assigned', events: [], title: 'Long task' });
+  const previousLease = process.env.BROKER_WORKER_LEASE_MS;
+  process.env.BROKER_WORKER_LEASE_MS = '90';
+  t.after(() => {
+    if (previousLease === undefined) delete process.env.BROKER_WORKER_LEASE_MS;
+    else process.env.BROKER_WORKER_LEASE_MS = previousLease;
+  });
+  let finish;
+  const running = runAssignedTasks(first, async () => {
+    await new Promise((resolve) => { finish = resolve; });
+    return { content: 'Done', model: 'test-model', provider: 'test' };
+  }, 'worker-1');
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(second.claimNextTask('worker-2', 90), null);
+  finish();
+  assert.deepEqual(await running, [{ taskId: 'task-1', status: 'completed' }]);
+  assert.equal(first.tasks.get('task-1').status, 'completed');
+});
