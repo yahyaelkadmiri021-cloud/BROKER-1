@@ -257,3 +257,26 @@ test('a stale orchestration worker cannot overwrite a checkpoint after lease rec
   assert.equal(finalRun.steps[0].result.content, 'FRESH CEO OUTPUT');
   assert.ok(finalRun.steps.every((step) => step.status === 'completed'));
 });
+
+
+test('authenticated users are limited to five queued orchestrations per hour', async (t) => {
+  const store = createStore();
+  const secret = 'orchestration-rate-limit-test-secret-32chars';
+  const user = { id: 'quota-owner', email: 'quota-owner@example.test', role: 'member', passwordHash: 'unused' };
+  store.users.set(user.id, user);
+  const api = await withServer(t, { store, requireAuth: true, authSecret: secret });
+  const token = issueToken(user, secret);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const response = await api.post('/api/v1/orchestrations', {
+      prompt: 'bounded model work ' + attempt
+    }, { authorization: 'Bearer ' + token });
+    assert.equal(response.status, 202);
+  }
+  const blocked = await api.post('/api/v1/orchestrations', {
+    prompt: 'sixth request should be rejected'
+  }, { authorization: 'Bearer ' + token });
+  assert.equal(blocked.status, 429);
+  assert.equal((await blocked.json()).error, 'rate_limit_exceeded');
+  assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+  store.close?.();
+});
