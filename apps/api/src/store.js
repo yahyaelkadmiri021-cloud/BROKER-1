@@ -98,7 +98,7 @@ export function createStore({ dbPath = null } = {}) {
         database.exec('COMMIT'); this.tasks.set(task.id, task); return task;
       }
       database.exec('COMMIT'); return null;
-    } catch (error) { database.exec('ROLLBACK'); throw error; }
+    } catch (error) { try { database.exec('ROLLBACK'); } catch {} throw error; }
   };
   store.releaseTaskLease = (taskId, workerId) => database.prepare('DELETE FROM task_leases WHERE task_id = ? AND worker_id = ?').run(taskId, workerId).changes > 0;
   store.close = () => database.close();
