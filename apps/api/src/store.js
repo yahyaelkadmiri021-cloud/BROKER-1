@@ -75,6 +75,17 @@ export function createStore({ dbPath = null } = {}) {
       memory.tasks.set(taskId, updated);
       return { accepted: true, status: updated.status, cancellationRequested: !immediate };
     };
+    memory.completeTaskWithLease = (taskId, workerId, result, at = new Date().toISOString()) => {
+      const task = memory.tasks.get(taskId);
+      if (!task) return { status: 'lease_lost' };
+      if (task.cancelRequestedAt || task.status === 'cancelled') return { status: 'cancel_requested', task };
+      const completed = {
+        ...transitionTask(task, 'completed', task.assignedTo, at),
+        result: { ...result, completedAt: at }
+      };
+      memory.tasks.set(taskId, completed);
+      return { status: 'completed', task: completed };
+    };
     memory.consumeRateLimit = (key, limit, windowMs, now = Date.now()) => {
       if (typeof key !== 'string' || !key) throw new TypeError('rate limit key is required');
       if (!Number.isInteger(limit) || limit < 1) throw new TypeError('rate limit must be a positive integer');
@@ -203,6 +214,37 @@ export function createStore({ dbPath = null } = {}) {
       database.exec('COMMIT');
       store.tasks.set(taskId, updated);
       return { accepted: true, status: updated.status, cancellationRequested: Boolean(workerActive) };
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
+  store.completeTaskWithLease = (taskId, workerId, result, at = new Date().toISOString()) => {
+    const now = Date.parse(at);
+    if (!Number.isFinite(now)) throw new TypeError('completion time must be valid');
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'tasks' AND id = ?").get(taskId);
+      const lease = database.prepare('SELECT worker_id, expires_at FROM task_leases WHERE task_id = ?').get(taskId);
+      if (!row || !lease || lease.worker_id !== workerId || lease.expires_at <= now) {
+        database.exec('COMMIT');
+        return { status: 'lease_lost' };
+      }
+      const task = JSON.parse(row.value);
+      if (task.cancelRequestedAt || task.status === 'cancelled') {
+        database.exec('COMMIT');
+        store.tasks.set(taskId, task);
+        return { status: 'cancel_requested', task };
+      }
+      const completed = {
+        ...transitionTask(task, 'completed', task.assignedTo, at),
+        result: { ...result, completedAt: at }
+      };
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'tasks' AND id = ?")
+        .run(JSON.stringify(completed), at, taskId);
+      database.exec('COMMIT');
+      store.tasks.set(taskId, completed);
+      return { status: 'completed', task: completed };
     } catch (error) {
       try { database.exec('ROLLBACK'); } catch {}
       throw error;
