@@ -32,6 +32,15 @@ function auditWorkerEvent(store, action, task, details = {}) {
   });
 }
 
+function confirmLeaseOwnership(store, taskId, workerId, leaseMs) {
+  if (typeof store.renewTaskLease !== 'function') return true;
+  try {
+    return store.renewTaskLease(taskId, workerId, leaseMs);
+  } catch {
+    return false;
+  }
+}
+
 export async function runAssignedTasks(store, modelRunner = runTaskWithModel, workerId = randomUUID(), options = {}) {
   store.refresh?.('agents');
   const leaseMs = boundedInteger(process.env.BROKER_WORKER_LEASE_MS, 600000, 10, 3600000);
@@ -85,7 +94,10 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
     store.tasks.set(started.id, started);
 
     const result = await modelRunner({ agent, task: started });
-    if (leaseLost) return [{ taskId: task.id, status: 'lease_lost' }];
+    if (leaseLost || !confirmLeaseOwnership(store, task.id, workerId, leaseMs)) {
+      leaseLost = true;
+      return [{ taskId: task.id, status: 'lease_lost' }];
+    }
     const completed = {
       ...transitionTask(started, 'completed', agent.id),
       result: { content: result.content, model: result.model, provider: result.provider, completedAt: new Date(now()).toISOString() }
@@ -96,7 +108,10 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
     auditWorkerEvent(store, 'task.completed', completed, { attemptCount: started.attemptCount });
     return [{ taskId: task.id, status: 'completed', attemptCount: started.attemptCount }];
   } catch (error) {
-    if (leaseLost) return [{ taskId: task.id, status: 'lease_lost' }];
+    if (leaseLost || (started && !confirmLeaseOwnership(store, task.id, workerId, leaseMs))) {
+      leaseLost = true;
+      return [{ taskId: task.id, status: 'lease_lost' }];
+    }
     if (started) {
       const at = new Date(now()).toISOString();
       const code = safeErrorCode(error);
