@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
@@ -7,6 +7,7 @@ import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken }
 import { runTaskWithModel } from './model-client.js';
 import { runAssignedTasks } from './worker.js';
 import { ORCHESTRATION_AGENT_ID, ORCHESTRATION_ROLES, createOrchestrationTask } from './orchestration-runner.js';
+import { buildGoogleAuthorizationUrl, createPkcePair, exchangeGoogleCode, encryptYouTubeTokens, decryptYouTubeTokens, fetchConnectedYouTubeChannel } from './youtube.js';
 
 const SECURITY_HEADERS = Object.freeze({
   'x-content-type-options': 'nosniff',
@@ -71,6 +72,7 @@ async function readJson(request) {
   return raw ? JSON.parse(raw) : {};
 }
 export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner = runTaskWithModel } = {}) {
+  const youtubeOAuthStates = new Map();
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
@@ -112,7 +114,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!user || !verifyPassword(body.password, user.passwordHash)) return send(response, 401, { error: 'invalid_credentials' });
         return send(response, 200, { user: { id: user.id, email: user.email, role: user.role }, token: issueToken(user, authSecret) });
       }
-      if (requireAuth && url.pathname.startsWith('/api/v1/')) {
+      if (requireAuth && url.pathname.startsWith('/api/v1/') && url.pathname !== '/api/v1/youtube/oauth/callback') {
         const header = request.headers.authorization ?? '';
         const token = header.startsWith('Bearer ') ? header.slice(7) : '';
         const claims = verifyToken(token, authSecret);
@@ -120,6 +122,93 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!user) return send(response, 401, { error: 'authentication_required' });
         request.user = user;
       }
+      const authenticateYouTubeOwner = () => {
+        if (request.user) return request.user;
+        const header = request.headers.authorization ?? '';
+        const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+        const claims = verifyToken(token, authSecret);
+        return claims ? store.users.get(claims.sub) ?? null : null;
+      };
+      if (request.method === 'GET' && url.pathname === '/api/v1/youtube/connect') {
+        const owner = authenticateYouTubeOwner();
+        if (!owner) return send(response, 401, { error: 'authentication_required' });
+        if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_REDIRECT_URI) {
+          return send(response, 503, { error: 'youtube_oauth_not_configured', message: 'Google OAuth client ID and redirect URI must be configured by the deployment owner.' });
+        }
+        if (!process.env.YOUTUBE_TOKEN_ENCRYPTION_KEY) {
+          return send(response, 503, { error: 'youtube_token_encryption_not_configured' });
+        }
+        const state = randomBytes(32).toString('hex');
+        const pkce = createPkcePair();
+        youtubeOAuthStates.set(state, { userId: owner.id, verifier: pkce.verifier, expiresAt: Date.now() + 10 * 60 * 1000 });
+        const authorizationUrl = buildGoogleAuthorizationUrl({
+          clientId: process.env.GOOGLE_CLIENT_ID,
+          redirectUri: process.env.GOOGLE_REDIRECT_URI,
+          state,
+          codeChallenge: pkce.challenge
+        });
+        recordAudit(store, request, 'youtube.oauth_started', 'youtube_connection', owner.id);
+        return send(response, 200, { authorizationUrl, expiresInSeconds: 600 });
+      }
+      if (request.method === 'GET' && url.pathname === '/api/v1/youtube/oauth/callback') {
+        const state = url.searchParams.get('state') ?? '';
+        const pending = youtubeOAuthStates.get(state);
+        youtubeOAuthStates.delete(state);
+        if (!pending || pending.expiresAt < Date.now()) return send(response, 400, { error: 'invalid_or_expired_oauth_state' });
+        if (url.searchParams.has('error')) return send(response, 400, { error: 'google_oauth_denied' });
+        const owner = store.users.get(pending.userId);
+        if (!owner) return send(response, 401, { error: 'account_not_found' });
+        if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET || !process.env.GOOGLE_REDIRECT_URI || !process.env.YOUTUBE_TOKEN_ENCRYPTION_KEY) {
+          return send(response, 503, { error: 'youtube_oauth_not_configured' });
+        }
+        const tokens = await exchangeGoogleCode({
+          code: url.searchParams.get('code') ?? '',
+          clientId: process.env.GOOGLE_CLIENT_ID,
+          clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+          redirectUri: process.env.GOOGLE_REDIRECT_URI,
+          codeVerifier: pending.verifier
+        });
+        const channel = await fetchConnectedYouTubeChannel({ accessToken: tokens.access_token });
+        const previousTokens = owner.youtubeConnection?.encryptedTokens
+          ? decryptYouTubeTokens(owner.youtubeConnection.encryptedTokens, process.env.YOUTUBE_TOKEN_ENCRYPTION_KEY)
+          : null;
+        const encryptedTokens = encryptYouTubeTokens({
+          access_token: tokens.access_token,
+          refresh_token: tokens.refresh_token ?? previousTokens?.refresh_token ?? null,
+          expiry_date: Date.now() + Number(tokens.expires_in ?? 3600) * 1000,
+          token_type: tokens.token_type ?? 'Bearer'
+        }, process.env.YOUTUBE_TOKEN_ENCRYPTION_KEY);
+        store.users.set(owner.id, {
+          ...owner,
+          youtubeConnection: {
+            channelId: channel.channelId,
+            title: channel.title,
+            customUrl: channel.customUrl,
+            encryptedTokens,
+            connectedAt: new Date().toISOString()
+          }
+        });
+        recordAudit(store, request, 'youtube.channel_connected', 'youtube_connection', channel.channelId, { ownerId: owner.id });
+        return send(response, 200, { connected: true, channel });
+      }
+      if (request.method === 'GET' && url.pathname === '/api/v1/youtube/status') {
+        const owner = authenticateYouTubeOwner();
+        if (!owner) return send(response, 401, { error: 'authentication_required' });
+        const connection = owner.youtubeConnection;
+        return send(response, 200, connection
+          ? { connected: true, channel: { channelId: connection.channelId, title: connection.title, customUrl: connection.customUrl, connectedAt: connection.connectedAt } }
+          : { connected: false, channel: null });
+      }
+      if (request.method === 'DELETE' && url.pathname === '/api/v1/youtube/disconnect') {
+        const owner = authenticateYouTubeOwner();
+        if (!owner) return send(response, 401, { error: 'authentication_required' });
+        if (!owner.youtubeConnection) return send(response, 200, { disconnected: true });
+        const { youtubeConnection, ...safeOwner } = owner;
+        store.users.set(owner.id, safeOwner);
+        recordAudit(store, request, 'youtube.channel_disconnected', 'youtube_connection', youtubeConnection.channelId);
+        return send(response, 200, { disconnected: true });
+      }
+
       if (request.method === 'GET' && url.pathname === '/api/v1/auth/me') {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         return send(response, 200, { id: request.user.id, email: request.user.email, role: request.user.role });
