@@ -100,6 +100,9 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const isAdminBootstrap = Boolean(configuredAdminEmail)
           && email === configuredAdminEmail
           && hasValidBootstrapToken;
+        if (configuredAdminEmail && email === configuredAdminEmail && !hasValidBootstrapToken) {
+          return send(response, 403, { error: 'admin_bootstrap_token_required' });
+        }
         const user = { id: randomUUID(), email, passwordHash: hashPassword(body.password), role: isAdminBootstrap ? 'admin' : 'member', createdAt: new Date().toISOString() };
         const inserted = store.insertUserIfEmailAbsent
           ? store.insertUserIfEmailAbsent(user)
