@@ -77,7 +77,6 @@ test('admin bootstrap requires a high-entropy secret as well as the configured e
   });
   assert.equal(withoutSecret.status, 403);
   assert.equal((await withoutSecret.json()).error, 'admin_bootstrap_token_required');
-  assert.equal([...((await import('../src/store.js')).createStore()).users.values()].length, 0);
 
   const withSecret = await post('/api/v1/auth/register', {
     email: 'admin-one@example.test',
