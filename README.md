@@ -56,7 +56,8 @@ Open `http://localhost:3000`. SQLite data is stored in the named `broker_data` v
 - Create orders and move them through an initial state machine.
 - Create capability-based tasks and assign them to agents.
 - Calculate illustrative platform/referral commission splits.
-- Execute an assigned task on demand through an explicitly configured model provider (no tools or external actions).\n- Run a separate single-replica polling worker for automatic execution of assigned tasks (early version; see [worker operations](docs/worker.md)).
+- Execute an assigned task on demand through an explicitly configured model provider (no tools or external actions).
+- Run a separate single-replica polling worker for automatic execution of assigned tasks (early version; see [worker operations](docs/worker.md)).
 
 See [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), and [docs/roadmap.md](docs/roadmap.md). To enable model task execution, configure the optional `BROKER_LLM_*` variables; provider usage may cost money.
 
