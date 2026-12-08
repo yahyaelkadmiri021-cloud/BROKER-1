@@ -152,6 +152,7 @@ const isDirectRun = process.argv[1] && new URL(import.meta.url).pathname === pro
 if (isDirectRun) {
   const port = Number(process.env.PORT ?? 3000);
   const host = process.env.HOST ?? '127.0.0.1';
+  if (!process.env.BROKER_AUTH_SECRET || process.env.BROKER_AUTH_SECRET.length < 32) throw new Error('Set BROKER_AUTH_SECRET to a random secret of at least 32 characters before starting the API.');
   const store = createStore({ dbPath: process.env.BROKER_DB_PATH ?? './data/broker.sqlite' });
-  createApiServer({ store }).listen(port, host, () => process.stdout.write(`BROKER API listening on http://${host}:${port} (SQLite: ${store.databasePath})\n`));
+  createApiServer({ store, requireAuth: true, authSecret: process.env.BROKER_AUTH_SECRET }).listen(port, host, () => process.stdout.write(`BROKER API listening on http://${host}:${port} (SQLite: ${store.databasePath})\n`));
 }
