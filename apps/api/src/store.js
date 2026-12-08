@@ -78,6 +78,48 @@ export function createStore({ dbPath = null } = {}) {
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (2, ?)').run(new Date().toISOString());
   const store = Object.fromEntries(collections.map((name) => [name, new PersistentMap(database, name)]));
   store.refresh = (...names) => { for (const name of names.length ? names : collections) store[name]?.refresh(); };
+  store.assignTaskToAgent = (taskId, agentId, expectedOwnerId = null, at = new Date().toISOString()) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const taskRow = database.prepare("SELECT value FROM records WHERE collection = 'tasks' AND id = ?").get(taskId);
+      if (!taskRow) {
+        const error = new Error('task not found'); error.code = 'task_not_found'; throw error;
+      }
+      const agentRow = database.prepare("SELECT value FROM records WHERE collection = 'agents' AND id = ?").get(agentId);
+      if (!agentRow) {
+        const error = new Error('agent not found'); error.code = 'agent_not_found'; throw error;
+      }
+      const task = JSON.parse(taskRow.value);
+      const agent = JSON.parse(agentRow.value);
+      if (task.status !== 'open') {
+        const error = new Error('task is not open'); error.code = 'task_not_open'; throw error;
+      }
+      if (agent.status !== 'active') {
+        const error = new Error('agent is not active'); error.code = 'agent_not_active'; throw error;
+      }
+      if (!Array.isArray(agent.capabilities) || !agent.capabilities.includes(task.requiredCapability)) {
+        const error = new Error('agent lacks required capability'); error.code = 'agent_lacks_required_capability'; throw error;
+      }
+      if (expectedOwnerId && agent.ownerId !== expectedOwnerId) {
+        const error = new Error('agent is not owned by the authenticated user'); error.code = 'agent_not_owned_by_user'; throw error;
+      }
+      const updated = {
+        ...task,
+        assignedTo: agent.id,
+        status: 'assigned',
+        updatedAt: at,
+        events: [...(task.events ?? []), { type: 'task.assigned', from: null, to: agent.id, at }]
+      };
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'tasks' AND id = ?")
+        .run(JSON.stringify(updated), at, taskId);
+      database.exec('COMMIT');
+      store.tasks.set(taskId, updated);
+      return updated;
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
   store.claimTaskById = (taskId, workerId, leaseMs = 600000, now = Date.now()) => {
     if (typeof taskId !== 'string' || !taskId) throw new TypeError('taskId is required');
     if (typeof workerId !== 'string' || !workerId) throw new TypeError('workerId is required');
