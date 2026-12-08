@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createStore } from './store.js';
 import { transitionTask } from '../../../packages/core/src/index.js';
 import { runTaskWithModel } from './model-client.js';
+import { runOrchestrationTask } from './orchestration-runner.js';
 
 const DEFAULT_MAX_ATTEMPTS = 3;
 const MAX_ALLOWED_ATTEMPTS = 10;
@@ -23,9 +24,9 @@ function auditWorkerEvent(store, action, task, details = {}) {
   const id = randomUUID();
   store.audit.set(id, {
     id,
-    userId: null,
+    userId: task.kind === 'orchestration' ? task.ownerId : null,
     action,
-    entityType: 'task',
+    entityType: task.kind === 'orchestration' ? 'orchestration' : 'task',
     entityId: task.id,
     details,
     createdAt: new Date().toISOString()
@@ -93,34 +94,38 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
     delete started.failure;
     store.tasks.set(started.id, started);
 
-    const result = await modelRunner({ agent, task: started });
+    const result = started.kind === 'orchestration'
+      ? await runOrchestrationTask(store, modelRunner, started)
+      : await modelRunner({ agent, task: started });
     if (leaseLost || !confirmLeaseOwnership(store, task.id, workerId, leaseMs, now())) {
       leaseLost = true;
       return [{ taskId: task.id, status: 'lease_lost' }];
     }
+    const latestTask = store.tasks.get(task.id) ?? started;
     const completed = {
-      ...transitionTask(started, 'completed', agent.id),
+      ...transitionTask(latestTask, 'completed', agent.id),
       result: { content: result.content, model: result.model, provider: result.provider, completedAt: new Date(now()).toISOString() }
     };
     delete completed.nextAttemptAt;
     delete completed.failure;
     store.tasks.set(completed.id, completed);
-    auditWorkerEvent(store, 'task.completed', completed, { attemptCount: started.attemptCount });
-    return [{ taskId: task.id, status: 'completed', attemptCount: started.attemptCount }];
+    auditWorkerEvent(store, task.kind === 'orchestration' ? 'orchestration.completed' : 'task.completed', completed, { attemptCount: activeTask.attemptCount });
+    return [{ taskId: task.id, status: 'completed', attemptCount: activeTask.attemptCount }];
   } catch (error) {
     if (leaseLost || (started && !confirmLeaseOwnership(store, task.id, workerId, leaseMs, now()))) {
       leaseLost = true;
       return [{ taskId: task.id, status: 'lease_lost' }];
     }
     if (started) {
+      const activeTask = store.tasks.get(task.id) ?? started;
       const at = new Date(now()).toISOString();
       const code = safeErrorCode(error);
       const retryable = error?.retryable === true;
-      if (retryable && started.attemptCount < started.maxAttempts) {
-        const delayMs = Math.min(retryBaseMs * (2 ** Math.max(0, started.attemptCount - 1)), retryMaxMs);
+      if (retryable && activeTask.attemptCount < activeTask.maxAttempts) {
+        const delayMs = Math.min(retryBaseMs * (2 ** Math.max(0, activeTask.attemptCount - 1)), retryMaxMs);
         const nextAttemptAt = new Date(now() + delayMs).toISOString();
         const scheduled = {
-          ...started,
+          ...activeTask,
           status: 'assigned',
           updatedAt: at,
           nextAttemptAt,
@@ -128,8 +133,8 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
           failure: { code, at },
           events: [...(started.events ?? []), {
             type: 'task.retry_scheduled',
-            attempt: started.attemptCount,
-            maxAttempts: started.maxAttempts,
+            attempt: activeTask.attemptCount,
+            maxAttempts: activeTask.maxAttempts,
             nextAttemptAt,
             errorCode: code,
             at
@@ -137,31 +142,31 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
         };
         store.tasks.set(scheduled.id, scheduled);
         auditWorkerEvent(store, 'task.retry_scheduled', scheduled, {
-          attemptCount: started.attemptCount,
-          maxAttempts: started.maxAttempts,
+          attemptCount: activeTask.attemptCount,
+          maxAttempts: activeTask.maxAttempts,
           nextAttemptAt,
           errorCode: code
         });
-        return [{ taskId: task.id, status: 'retry_scheduled', attemptCount: started.attemptCount, nextAttemptAt }];
+        return [{ taskId: task.id, status: 'retry_scheduled', attemptCount: activeTask.attemptCount, nextAttemptAt }];
       }
 
       const failed = {
-        ...transitionTask(started, 'failed', agent.id),
+        ...transitionTask(activeTask, 'failed', agent.id),
         lastErrorCode: code,
         failure: { code, at },
         deadLettered: retryable && started.attemptCount >= started.maxAttempts
       };
       if (failed.deadLettered) {
-        failed.events = [...failed.events, { type: 'task.dead_lettered', attempt: started.attemptCount, errorCode: code, at }];
+        failed.events = [...failed.events, { type: 'task.dead_lettered', attempt: activeTask.attemptCount, errorCode: code, at }];
       }
       store.tasks.set(failed.id, failed);
-      auditWorkerEvent(store, failed.deadLettered ? 'task.dead_lettered' : 'task.failed', failed, {
-        attemptCount: started.attemptCount,
-        maxAttempts: started.maxAttempts,
+      auditWorkerEvent(store, failed.deadLettered ? 'task.dead_lettered' : (task.kind === 'orchestration' ? 'orchestration.failed' : 'task.failed'), failed, {
+        attemptCount: activeTask.attemptCount,
+        maxAttempts: activeTask.maxAttempts,
         errorCode: code,
         retryable
       });
-      return [{ taskId: task.id, status: failed.deadLettered ? 'dead_lettered' : 'failed', reason: code, attemptCount: started.attemptCount }];
+      return [{ taskId: task.id, status: failed.deadLettered ? 'dead_lettered' : 'failed', reason: code, attemptCount: activeTask.attemptCount }];
     }
     return [{ taskId: task.id, status: 'failed', reason: safeErrorCode(error) }];
   } finally {
