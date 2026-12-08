@@ -47,7 +47,7 @@ export function runBackupCycle({
   now = Date.now
 } = {}) {
   const backup = backupDatabase({ dbPath, backupDir, now });
-  const outputDir = backupDir ?? join(resolve(dbPath).replace(/[/\\][^/\\]+$/, ''), 'backups');
+  const outputDir = resolve(backupDir ?? join(dirname(resolve(dbPath)), 'backups'));
   const removed = pruneBackups({ backupDir: outputDir, retentionDays, now });
   return { ...backup, removedCount: removed.length };
 }
