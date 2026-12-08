@@ -9,6 +9,10 @@ function send(response, status, body) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
   response.end(JSON.stringify(body));
 }
+function recordAudit(store, request, action, entityType, entityId, details = {}) {
+  const id = randomUUID();
+  store.audit.set(id, { id, userId: request.user?.id ?? null, action, entityType, entityId, details, createdAt: new Date().toISOString() });
+}
 async function readJson(request) {
   let raw = '';
   for await (const chunk of request) {
@@ -38,6 +42,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if ([...store.users.values()].some((user) => user.email === email)) return send(response, 409, { error: 'email_already_registered' });
         const user = { id: randomUUID(), email, passwordHash: hashPassword(body.password), role: 'member', createdAt: new Date().toISOString() };
         store.users.set(user.id, user);
+        recordAudit(store, request, 'account.registered', 'user', user.id);
         return send(response, 201, { user: { id: user.id, email: user.email, role: user.role }, token: issueToken(user, authSecret) });
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/auth/login') {
@@ -59,12 +64,17 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         return send(response, 200, { id: request.user.id, email: request.user.email, role: request.user.role });
       }
+      if (request.method === 'GET' && url.pathname === '/api/v1/audit') {
+        const events = [...store.audit.values()].filter((event) => !request.user || event.userId === request.user.id).slice(-200).reverse();
+        return send(response, 200, events);
+      }
 
       if (request.method === 'POST' && url.pathname === '/api/v1/agents') {
         const body = await readJson(request);
         const agent = createAgent({ ...body, ownerId: request.user?.id ?? body.ownerId, id: body.id ?? randomUUID() });
         if (store.agents.has(agent.id)) return send(response, 409, { error: 'agent_exists' });
         store.agents.set(agent.id, agent);
+        recordAudit(store, request, 'agent.created', 'agent', agent.id, { capabilities: agent.capabilities });
         return send(response, 201, agent);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/agents') {
@@ -77,6 +87,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const listing = createListing({ ...body, id: body.id ?? randomUUID() });
         if (store.listings.has(listing.id)) return send(response, 409, { error: 'listing_exists' });
         store.listings.set(listing.id, listing);
+        recordAudit(store, request, 'listing.created', 'listing', listing.id, { providerId: listing.providerId, category: listing.category });
         return send(response, 201, listing);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/listings') {
@@ -91,6 +102,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (request.user && store.agents.get(body.requesterId).ownerId !== request.user.id) return send(response, 403, { error: 'requester_not_owned_by_user' });
         const order = createOrder({ ...body, id: body.id ?? randomUUID(), providerId: listing.providerId, budgetMinor: body.budgetMinor ?? listing.priceMinor, currency: body.currency ?? listing.currency });
         store.orders.set(order.id, order);
+        recordAudit(store, request, 'order.created', 'order', order.id, { listingId: order.listingId, requesterId: order.requesterId, providerId: order.providerId });
         return send(response, 201, order);
       }
       const orderMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/transition$/);
@@ -102,6 +114,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!actor || ![order.requesterId, order.providerId].includes(actor.id) || (request.user && actor.ownerId !== request.user.id)) return send(response, 403, { error: 'actor_not_authorized' });
         const updated = transitionOrder(order, body.status, { actorId: actor.id });
         store.orders.set(updated.id, updated);
+        recordAudit(store, request, 'order.status_changed', 'order', updated.id, { status: updated.status });
         return send(response, 200, updated);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/orders') {
@@ -116,6 +129,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const task = createTask({ ...body, id: body.id ?? randomUUID() });
         if (store.tasks.has(task.id)) return send(response, 409, { error: 'task_exists' });
         store.tasks.set(task.id, task);
+        recordAudit(store, request, 'task.created', 'task', task.id, { requiredCapability: task.requiredCapability });
         return send(response, 201, task);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/tasks') {
@@ -132,6 +146,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (request.user && agent.ownerId !== request.user.id) return send(response, 403, { error: 'agent_not_owned_by_user' });
         const updated = assignTask(task, agent);
         store.tasks.set(updated.id, updated);
+        recordAudit(store, request, 'task.claimed', 'task', updated.id, { assignedTo: updated.assignedTo });
         return send(response, 200, updated);
       }
       const taskStatusMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/status$/);
@@ -142,6 +157,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (request.user && task.assignedTo && store.agents.get(task.assignedTo)?.ownerId !== request.user.id) return send(response, 403, { error: 'task_not_owned_by_user' });
         const updated = transitionTask(task, body.status, body.actorId);
         store.tasks.set(updated.id, updated);
+        recordAudit(store, request, 'task.status_changed', 'task', updated.id, { status: updated.status });
         return send(response, 200, updated);
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/quotes/commission') {
