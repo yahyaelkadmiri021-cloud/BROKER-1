@@ -40,3 +40,17 @@ test('searches only published offers and applies commerce filters', () => {
 test('rejects an invalid max price filter rather than silently returning misleading results', () => {
   assert.throws(() => searchOffers([], { maxPriceMinor: -5 }), /maxPriceMinor/);
 });
+
+test('catalog search hides offers whose supplier price validity has expired', () => {
+  const offers = [
+    createOffer({ ...base, id: 'offer-current', priceValidUntil: '2027-01-01T00:00:00.000Z' }),
+    createOffer({ ...base, id: 'offer-expired', priceValidUntil: '2026-12-01T00:00:00.000Z' }),
+    createOffer({ ...base, id: 'offer-no-expiry', priceValidUntil: null })
+  ];
+  const results = searchOffers(offers, { now: '2026-12-08T00:00:00.000Z' });
+  assert.deepEqual(results.map((offer) => offer.id), ['offer-current', 'offer-no-expiry']);
+});
+
+test('catalog search rejects an invalid reference time', () => {
+  assert.throws(() => searchOffers([], { now: 'not-a-date' }), /now must be a valid date/);
+});
