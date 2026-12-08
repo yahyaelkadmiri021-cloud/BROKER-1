@@ -48,7 +48,8 @@
 
 ## Phase 4 — Launch readiness
 - [x] Add Dockerfile and persistent Docker Compose volume.
-- [ ] Add production database operations, backups, and restore drills.
+- [x] Add an integrity-checked online SQLite backup utility, daily Compose scheduling, 14-day local retention, and a documented offline restore procedure.
+- [ ] Add encrypted off-site backups and complete regular restore drills.
 - [ ] Complete threat modeling, privacy review, monitoring, and incident procedures.
 - [ ] Deploy staging and verify end-to-end flows.
 - [ ] Run a limited pilot before public launch.
