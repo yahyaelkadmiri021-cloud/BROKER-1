@@ -1,6 +1,6 @@
 const allowedStatuses = new Set(['active', 'paused', 'suspended']);
 export function createAgent({ id, name, description = '', endpoint = null, capabilities = [], ownerId, createdAt = new Date().toISOString() }) {
-  for ( (const [key, value] of Object.entries({ id, name, ownerId })) ) {
+  for (const [key, value] of Object.entries({ id, name, ownerId })) {
     if (typeof value !== 'string' || !value.trim()) throw new TypeError(`${key} is required`);
   }
   if (!Array.isArray(capabilities) || capabilities.some((item) => typeof item !== 'string' || !item.trim())) throw new TypeError('capabilities must be an array of non-empty strings');
