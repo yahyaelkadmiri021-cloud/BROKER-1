@@ -14,7 +14,7 @@ export function hashPassword(password) {
   return `${salt.toString('hex')}:${hash.toString('hex')}`;
 }
 export function verifyPassword(password, stored) {
-  if (typeof password !== 'string' || typeof stored !== 'string') return false;
+  if (typeof password !== 'string' || password.length > 200 || typeof stored !== 'string') return false;
   const [saltHex, hashHex] = stored.split(':');
   if (!saltHex || !hashHex || !/^[a-f0-9]{32}$/.test(saltHex) || !/^[a-f0-9]{128}$/.test(hashHex)) return false;
   const expected = Buffer.from(hashHex, 'hex');
