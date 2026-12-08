@@ -58,6 +58,44 @@ test('registers users and protects marketplace API with bearer tokens', async (t
 });
 
 
+test('admin bootstrap requires a high-entropy secret as well as the configured email', async (t) => {
+  const previousEmail = process.env.BROKER_ADMIN_EMAIL;
+  const previousToken = process.env.BROKER_ADMIN_BOOTSTRAP_TOKEN;
+  t.after(() => {
+    if (previousEmail === undefined) delete process.env.BROKER_ADMIN_EMAIL;
+    else process.env.BROKER_ADMIN_EMAIL = previousEmail;
+    if (previousToken === undefined) delete process.env.BROKER_ADMIN_BOOTSTRAP_TOKEN;
+    else process.env.BROKER_ADMIN_BOOTSTRAP_TOKEN = previousToken;
+  });
+  process.env.BROKER_ADMIN_EMAIL = 'admin-one@example.test';
+  process.env.BROKER_ADMIN_BOOTSTRAP_TOKEN = 'a-long-random-bootstrap-secret-for-tests-123456';
+  const post = await startAuthTestServer(t);
+
+  const withoutSecret = await post('/api/v1/auth/register', {
+    email: 'admin-one@example.test',
+    password: 'a-strong-password-123'
+  });
+  assert.equal(withoutSecret.status, 201);
+  assert.equal((await withoutSecret.json()).user.role, 'member');
+
+  process.env.BROKER_ADMIN_EMAIL = 'admin-two@example.test';
+  const withSecret = await post('/api/v1/auth/register', {
+    email: 'admin-two@example.test',
+    password: 'a-strong-password-123',
+    adminBootstrapToken: process.env.BROKER_ADMIN_BOOTSTRAP_TOKEN
+  });
+  assert.equal(withSecret.status, 201);
+  assert.equal((await withSecret.json()).user.role, 'admin');
+
+  const wrongSecret = await post('/api/v1/auth/register', {
+    email: 'admin-three@example.test',
+    password: 'a-strong-password-123',
+    adminBootstrapToken: 'wrong-bootstrap-secret'
+  });
+  assert.equal(wrongSecret.status, 201);
+  assert.equal((await wrongSecret.json()).user.role, 'member');
+});
+
 async function startAuthTestServer(t) {
   const store = createStore();
   const server = createApiServer({
