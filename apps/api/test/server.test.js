@@ -52,3 +52,58 @@ test('serves the dashboard and API with restrictive security headers', async (t)
     assert.equal(response.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
   }
 });
+
+
+test('rejects malformed and oversized JSON bodies with safe status codes', async (t) => {
+  const server = createApiServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const malformed = await fetch(base + '/api/v1/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{not-json'
+  });
+  assert.equal(malformed.status, 400);
+  assert.deepEqual(await malformed.json(), { error: 'invalid_json' });
+
+  const oversized = await fetch(base + '/api/v1/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: 'x'.repeat(1_000_001)
+  });
+  assert.equal(oversized.status, 413);
+  assert.deepEqual(await oversized.json(), { error: 'request_body_too_large' });
+});
+
+test('does not expose unexpected internal error messages to API clients', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const store = createStore();
+  store.refresh = () => { throw new Error('private sqlite path /srv/private/broker.sqlite'); };
+  const server = createApiServer({ store });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/health`);
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { error: 'internal_server_error' });
+});
+
+test('validation errors remain client errors with a safe message', async (t) => {
+  const server = createApiServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/auth/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'not-an-email', password: 'valid-password-123' })
+  });
+  assert.equal(response.status, 422);
+  assert.deepEqual(await response.json(), {
+    error: 'invalid_request',
+    message: 'a valid email is required'
+  });
+});
