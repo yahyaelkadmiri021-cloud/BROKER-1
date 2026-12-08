@@ -20,3 +20,27 @@ test('persists marketplace records across store instances', async (t) => {
   assert.equal(second.users.get('user-1').email, 'user@example.com');
   second.close();
 });
+
+test('migrates an earlier database schema without losing records', async (t) => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const directory = await mkdtemp(join(tmpdir(), 'broker-migrate-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'legacy.sqlite');
+  const legacy = new DatabaseSync(dbPath);
+  legacy.exec(`
+    CREATE TABLE records (
+      collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks')),
+      id TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL,
+      PRIMARY KEY(collection, id)
+    );
+    CREATE INDEX records_collection_updated ON records(collection, updated_at);
+    INSERT INTO records(collection,id,value,updated_at) VALUES ('agents','legacy-agent','{"id":"legacy-agent"}','2026-01-01T00:00:00.000Z');
+  `);
+  legacy.close();
+
+  const migrated = createStore({ dbPath });
+  assert.equal(migrated.agents.get('legacy-agent').id, 'legacy-agent');
+  migrated.audit.set('event-1', { id: 'event-1', action: 'migration.test' });
+  assert.equal(migrated.audit.get('event-1').action, 'migration.test');
+  migrated.close();
+});
