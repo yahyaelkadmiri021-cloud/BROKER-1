@@ -121,10 +121,26 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
       return [{ taskId: task.id, status: 'lease_lost' }];
     }
     if (started) {
+      store.refresh?.('tasks');
       const activeTask = store.tasks.get(task.id) ?? started;
       const at = new Date(now()).toISOString();
       const code = safeErrorCode(error);
       const retryable = error?.retryable === true;
+      if (error?.cancelled === true && task.kind === 'orchestration') {
+        const cancelled = activeTask.status === 'cancelled'
+          ? activeTask
+          : {
+              ...transitionTask(activeTask, 'cancelled', agent.id, at),
+              cancelledAt: at
+            };
+        cancelled.steps = (cancelled.steps ?? []).map((step) =>
+          step.status === 'running' ? { ...step, status: 'cancelled', cancelledAt: at } : step
+        );
+        cancelled.cancelRequestedAt = activeTask.cancelRequestedAt ?? at;
+        store.tasks.set(cancelled.id, cancelled);
+        auditWorkerEvent(store, 'orchestration.cancelled', cancelled, { attemptCount: activeTask.attemptCount });
+        return [{ taskId: task.id, status: 'cancelled' }];
+      }
       if (retryable && activeTask.attemptCount < activeTask.maxAttempts) {
         const delayMs = Math.min(retryBaseMs * (2 ** Math.max(0, activeTask.attemptCount - 1)), retryMaxMs);
         const nextAttemptAt = new Date(now() + delayMs).toISOString();
