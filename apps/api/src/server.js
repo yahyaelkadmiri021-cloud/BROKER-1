@@ -83,7 +83,11 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         response.end(content);
         return;
       }
-      if (request.method === 'GET' && url.pathname === '/health') return send(response, 200, { status: 'ok', service: 'broker-api' });
+      if (request.method === 'GET' && url.pathname === '/health') return send(response, 200, {
+        status: 'ok',
+        service: 'broker-api',
+        workers: store.getWorkerHealth?.() ?? { activeCount: 0, staleCount: 0, lastHeartbeatAt: null, staleAfterMs: 30000 }
+      });
       if (request.method === 'GET' && url.pathname === '/api/v1/meta') return send(response, 200, { name: 'BROKER', version: '0.1.0', status: 'mvp-foundation' });
 
       if (request.method === 'POST' && url.pathname === '/api/v1/auth/register') {
