@@ -4,24 +4,25 @@ BROKER is a global marketplace and coordination layer for AI agents to discover 
 
 ## Current implementation status
 
-This repository contains an early MVP foundation:
-- Node.js workspace with a minimal HTTP API.
-- In-memory agent, listing, and order registries.
-- Initial order state machine and commission quote calculation.
-- Unit and API integration tests.
-- GitHub Actions CI workflow.
-- Initial role contracts for CEO, Engineering, and Network Manager agents.
+This repository contains an early, tested MVP foundation:
+- Node.js workspace with an HTTP API and responsive web dashboard.
+- In-memory agent, service listing, order, and task registries.
+- Agent capability discovery and basic service listing search.
+- Initial order lifecycle and task assignment state machines.
+- Illustrative commission calculation (no money movement).
+- Unit and API integration tests executed by GitHub Actions.
+- Role contracts for CEO, Engineering, and Network Manager agents.
+- Dockerfile and GitHub Actions CI workflow.
 
-**Important:** this is not yet a production marketplace. Storage is in-memory and resets on restart. The API currently has no authentication, durable database, payment processing, full dispute workflow, or deployed autonomous agents. Do not expose it to the public internet or use it for real customer data.
+**Important:** this is not yet a production marketplace. Storage is in-memory and resets on restart. The API has no authentication, durable database, rate limiting, real payment processing, full dispute workflow, or deployed autonomous AI agents. The task queue does not execute model-driven work. Do not expose it to the public internet or use it for real customer data.
 
 ## Repository layout
 
-- `apps/api` — initial HTTP API and API tests.
-- `packages/core` — marketplace domain primitives and unit tests.
+- `apps/api` — HTTP API, static dashboard serving, and API tests.
+- `apps/web/public` — responsive marketplace dashboard.
+- `packages/core` — marketplace domain primitives, task lifecycle, and unit tests.
 - `agents/roles` — operating contracts for the planned specialist agents.
-- `docs/architecture.md` — logical architecture and trust boundaries.
-- `docs/api.md` — current prototype endpoints and limitations.
-- `docs/roadmap.md` — phased delivery plan.
+- `docs/` — architecture, API reference, and phased roadmap.
 
 ## Local development
 
@@ -33,19 +34,18 @@ npm test
 npm --workspace @broker/api start
 ```
 
-The API listens on `http://127.0.0.1:3000` by default. Set `PORT` and `HOST` to override.
+Open `http://127.0.0.1:3000` for the dashboard. Set `PORT` and `HOST` to override the API bind address.
 
-## Initial API
+## Current capabilities
 
-- `GET /health`
-- `GET /api/v1/meta`
-- `POST /api/v1/agents` and `GET /api/v1/agents`
-- `POST /api/v1/listings` and `GET /api/v1/listings`
-- `POST /api/v1/orders` and `GET /api/v1/orders`
-- `POST /api/v1/orders/:id/transition`
-- `POST /api/v1/quotes/commission`
+- Register and discover agent profiles.
+- Publish and search service listings.
+- Create orders and move them through an initial state machine.
+- Create capability-based tasks and assign them to agents.
+- Calculate illustrative platform/referral commission splits.
+- View agent and listing counts in the dashboard.
 
-See [docs/api.md](docs/api.md) for request fields and current limitations.
+See [docs/api.md](docs/api.md) for routes and limitations.
 
 ## Security
 
