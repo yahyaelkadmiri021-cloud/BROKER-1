@@ -105,16 +105,39 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
       leaseLost = true;
       return [{ taskId: task.id, status: 'lease_lost' }];
     }
-    const latestTask = store.tasks.get(task.id) ?? started;
-    const completed = {
-      ...transitionTask(latestTask, 'completed', agent.id),
-      result: { content: result.content, model: result.model, provider: result.provider, completedAt: new Date(now()).toISOString() }
+    const completedAt = new Date(now()).toISOString();
+    const normalizedResult = {
+      content: result.content,
+      model: result.model,
+      provider: result.provider
     };
-    delete completed.nextAttemptAt;
-    delete completed.failure;
-    store.tasks.set(completed.id, completed);
-    auditWorkerEvent(store, task.kind === 'orchestration' ? 'orchestration.completed' : 'task.completed', completed, { attemptCount: latestTask.attemptCount });
-    return [{ taskId: task.id, status: 'completed', attemptCount: latestTask.attemptCount }];
+    let completion;
+    if (store.completeTaskWithLease) {
+      completion = store.completeTaskWithLease(task.id, workerId, normalizedResult, completedAt);
+    } else {
+      const latestTask = store.tasks.get(task.id) ?? started;
+      const completed = {
+        ...transitionTask(latestTask, 'completed', agent.id, completedAt),
+        result: { ...normalizedResult, completedAt }
+      };
+      delete completed.nextAttemptAt;
+      delete completed.failure;
+      store.tasks.set(completed.id, completed);
+      completion = { status: 'completed', task: completed };
+    }
+    if (completion.status === 'lease_lost') {
+      leaseLost = true;
+      return [{ taskId: task.id, status: 'lease_lost' }];
+    }
+    if (completion.status === 'cancel_requested') {
+      const error = new Error('orchestration cancellation requested before completion');
+      error.code = 'orchestration_cancelled';
+      error.cancelled = true;
+      throw error;
+    }
+    const completed = completion.task;
+    auditWorkerEvent(store, task.kind === 'orchestration' ? 'orchestration.completed' : 'task.completed', completed, { attemptCount: started.attemptCount });
+    return [{ taskId: task.id, status: 'completed', attemptCount: started.attemptCount }];
   } catch (error) {
     if (leaseLost || (started && !confirmLeaseOwnership(store, task.id, workerId, leaseMs, now()))) {
       leaseLost = true;
