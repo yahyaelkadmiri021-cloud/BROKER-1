@@ -42,6 +42,7 @@ export function createStore({ dbPath = null } = {}) {
       suppliers: new Map(), offers: new Map(), quotes: new Map(), approvals: new Map(), close() {}
     };
     memory.rateLimits = new Map();
+    memory.idempotencyKeys = new Map();
     memory.workers = new Map();
     memory.startWorker = (workerId, at = new Date().toISOString()) => {
       memory.workers.set(workerId, { workerId, status: 'running', startedAt: at, lastSeenAt: at });
@@ -114,6 +115,34 @@ export function createStore({ dbPath = null } = {}) {
       memory.tasks.set(taskId, completed);
       return { status: 'completed', task: completed };
     };
+    memory.createOrderFromApproval = ({ order, approvalId, principalId, idempotencyKey, at = new Date().toISOString() }) => {
+      if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
+        const error = new Error('a valid idempotency key is required'); error.code = 'invalid_idempotency_key'; throw error;
+      }
+      const scope = 'order:' + principalId;
+      const key = scope + '|' + idempotencyKey;
+      const previous = memory.idempotencyKeys.get(key);
+      if (previous) return { duplicate: true, order: memory.orders.get(previous.resourceId) ?? null };
+      const approval = memory.approvals.get(approvalId);
+      if (!approval || approval.status !== 'authorized') {
+        const error = new Error('approval is missing or already used'); error.code = 'approval_not_usable'; throw error;
+      }
+      if (approval.principalId !== principalId || approval.quoteId !== order.quoteId) {
+        const error = new Error('approval does not authorize this order'); error.code = 'approval_mismatch'; throw error;
+      }
+      if (Date.parse(approval.expiresAt) <= Date.parse(at)) {
+        const error = new Error('approval has expired'); error.code = 'approval_expired'; throw error;
+      }
+      if (order.budgetMinor > approval.maxTotalMinor || order.currency !== approval.currency) {
+        const error = new Error('order exceeds approval limits'); error.code = 'approval_limit_exceeded'; throw error;
+      }
+      if (!memory.insertUnique('orders', order.id, order)) {
+        const error = new Error('order already exists'); error.code = 'order_exists'; throw error;
+      }
+      memory.approvals.set(approvalId, { ...approval, status: 'used', usedAt: at });
+      memory.idempotencyKeys.set(key, { resourceId: order.id, createdAt: at });
+      return { duplicate: false, order };
+    };
     memory.consumeRateLimit = (key, limit, windowMs, now = Date.now()) => {
       if (typeof key !== 'string' || !key) throw new TypeError('rate limit key is required');
       if (!Number.isInteger(limit) || limit < 1) throw new TypeError('rate limit must be a positive integer');
@@ -156,6 +185,10 @@ export function createStore({ dbPath = null } = {}) {
       worker_id TEXT PRIMARY KEY, status TEXT NOT NULL, started_at TEXT NOT NULL, last_seen_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS worker_heartbeats_seen ON worker_heartbeats(status, last_seen_at);
+    CREATE TABLE IF NOT EXISTS idempotency_keys (
+      scope TEXT NOT NULL, idem_key TEXT NOT NULL, resource_id TEXT NOT NULL, created_at TEXT NOT NULL,
+      PRIMARY KEY(scope, idem_key)
+    );
   `);
   const schema = database.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='records'").get()?.sql ?? '';
   if (!schema.includes("'approvals'")) {
@@ -458,6 +491,52 @@ export function createStore({ dbPath = null } = {}) {
   };
   store.releaseTaskLease = (taskId, workerId) => database.prepare('DELETE FROM task_leases WHERE task_id = ? AND worker_id = ?').run(taskId, workerId).changes > 0;
   store.renewTaskLease = (taskId, workerId, leaseMs = 600000, now = Date.now()) => database.prepare('UPDATE task_leases SET expires_at = ? WHERE task_id = ? AND worker_id = ? AND expires_at > ?').run(now + leaseMs, taskId, workerId, now).changes > 0;
+  store.createOrderFromApproval = ({ order, approvalId, principalId, idempotencyKey, at = new Date().toISOString() }) => {
+    if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
+      const error = new Error('a valid idempotency key is required'); error.code = 'invalid_idempotency_key'; throw error;
+    }
+    const scope = 'order:' + principalId;
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const previous = database.prepare('SELECT resource_id FROM idempotency_keys WHERE scope = ? AND idem_key = ?').get(scope, idempotencyKey);
+      if (previous) {
+        const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(previous.resource_id);
+        database.exec('COMMIT');
+        return { duplicate: true, order: row ? JSON.parse(row.value) : null };
+      }
+      const approvalRow = database.prepare("SELECT value FROM records WHERE collection = 'approvals' AND id = ?").get(approvalId);
+      const approval = approvalRow ? JSON.parse(approvalRow.value) : null;
+      if (!approval || approval.status !== 'authorized') {
+        const error = new Error('approval is missing or already used'); error.code = 'approval_not_usable'; throw error;
+      }
+      if (approval.principalId !== principalId || approval.quoteId !== order.quoteId) {
+        const error = new Error('approval does not authorize this order'); error.code = 'approval_mismatch'; throw error;
+      }
+      if (Date.parse(approval.expiresAt) <= Date.parse(at)) {
+        const error = new Error('approval has expired'); error.code = 'approval_expired'; throw error;
+      }
+      if (order.budgetMinor > approval.maxTotalMinor || order.currency !== approval.currency) {
+        const error = new Error('order exceeds approval limits'); error.code = 'approval_limit_exceeded'; throw error;
+      }
+      const inserted = database.prepare("INSERT INTO records(collection, id, value, updated_at) VALUES ('orders', ?, ?, ?) ON CONFLICT(collection, id) DO NOTHING")
+        .run(order.id, JSON.stringify(order), at);
+      if (inserted.changes === 0) {
+        const error = new Error('order already exists'); error.code = 'order_exists'; throw error;
+      }
+      const usedApproval = { ...approval, status: 'used', usedAt: at };
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'approvals' AND id = ?")
+        .run(JSON.stringify(usedApproval), at, approvalId);
+      database.prepare('INSERT INTO idempotency_keys(scope, idem_key, resource_id, created_at) VALUES (?, ?, ?, ?)')
+        .run(scope, idempotencyKey, order.id, at);
+      database.exec('COMMIT');
+      store.orders.set(order.id, order);
+      store.approvals.set(approvalId, usedApproval);
+      return { duplicate: false, order };
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
   store.close = () => database.close();
   store.databasePath = path;
   return store;
