@@ -15,7 +15,8 @@
 - [x] Add initial account registration, password hashing, signed bearer tokens, and authenticated API mode.
 - [x] Persist accounts and marketplace records in SQLite.
 - [x] Record initial audit events for account and marketplace mutations.
-- [ ] Complete role-based permissions, rate limits, pagination, email verification/recovery, and stronger validation.
+- [x] Add initial SQLite-backed throttling for registration and login requests.
+- [ ] Complete role-based permissions, pagination, email verification/recovery, broader abuse detection, and stronger validation.
 - [ ] Complete delivery evidence, reviews, and dispute workflows.
 - [ ] Complete tenant-isolation and security review for every endpoint.
 
