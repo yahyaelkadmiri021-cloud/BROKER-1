@@ -133,7 +133,12 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 200, { id: request.user.id, email: request.user.email, role: request.user.role });
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/audit') {
-        const events = [...store.audit.values()].filter((event) => !request.user || event.userId === request.user.id).slice(-200).reverse();
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const isAdmin = request.user.role === 'admin';
+        const events = [...store.audit.values()]
+          .filter((event) => isAdmin || event.userId === request.user.id)
+          .slice(-200)
+          .reverse();
         return send(response, 200, events);
       }
 
