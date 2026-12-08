@@ -78,8 +78,10 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
 
   let started;
   let leaseLost = false;
+  const scheduleInterval = options.setInterval ?? setInterval;
+  const cancelInterval = options.clearInterval ?? clearInterval;
   const heartbeat = store.renewTaskLease
-    ? setInterval(() => {
+    ? scheduleInterval(() => {
         try { if (!confirmLeaseOwnership(store, task.id, workerId, leaseMs, now())) leaseLost = true; }
         catch { leaseLost = true; }
       }, Math.max(10, Math.floor(leaseMs / 3)))
@@ -170,7 +172,7 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
     }
     return [{ taskId: task.id, status: 'failed', reason: safeErrorCode(error) }];
   } finally {
-    if (heartbeat) clearInterval(heartbeat);
+    if (heartbeat !== null) cancelInterval(heartbeat);
     store.releaseTaskLease?.(task.id, workerId);
   }
 }
