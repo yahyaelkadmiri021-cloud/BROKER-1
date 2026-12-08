@@ -107,3 +107,68 @@ test('validation errors remain client errors with a safe message', async (t) => 
     message: 'a valid email is required'
   });
 });
+
+test('supplier onboarding creates private supplier records and draft offers', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const store = createStore();
+  const server = createApiServer({ store });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const supplierResponse = await fetch(base + '/api/v1/suppliers', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ownerId: 'owner-1', name: 'Atlas Repairs', category: 'home-services', countryCode: 'MA', serviceAreas: ['Ben Guerir'] })
+  });
+  assert.equal(supplierResponse.status, 201);
+  const supplier = await supplierResponse.json();
+  assert.equal(supplier.verificationStatus, 'unverified');
+  assert.equal(supplier.status, 'pending_review');
+
+  const offerResponse = await fetch(base + '/api/v1/offers', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      supplierId: supplier.id, title: 'Electrical repair', description: 'On-site electrical repair',
+      category: 'home-services', offerType: 'physical_service', priceMinor: 15000, currency: 'MAD',
+      fulfillmentType: 'local_service', serviceAreas: ['Ben Guerir']
+    })
+  });
+  assert.equal(offerResponse.status, 201);
+  const offer = await offerResponse.json();
+  assert.equal(offer.status, 'draft');
+
+  const hidden = await fetch(base + '/api/v1/offers');
+  assert.equal(hidden.status, 200);
+  assert.deepEqual(await hidden.json(), []);
+
+  const prematurePublish = await fetch(base + `/api/v1/offers/${offer.id}/publish`, { method: 'POST' });
+  assert.equal(prematurePublish.status, 403);
+});
+
+test('only an owner can publish offers after supplier verification', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const store = createStore();
+  store.suppliers.set('supplier-verified', {
+    id: 'supplier-verified', ownerId: 'owner-verified', name: 'Verified Supplier',
+    category: 'digital', verificationStatus: 'verified', status: 'active'
+  });
+  store.offers.set('offer-ready', {
+    id: 'offer-ready', supplierId: 'supplier-verified', title: 'Design service',
+    description: 'Digital design', category: 'design', offerType: 'digital_service',
+    priceMinor: 10000, currency: 'MAD', availabilityStatus: 'supplier_confirmed',
+    fulfillmentType: 'digital_delivery', serviceAreas: [], shippingCountries: [], status: 'draft'
+  });
+  const server = createApiServer({ store });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const unauthorized = await fetch(base + '/api/v1/offers/offer-ready/publish', { method: 'POST' });
+  assert.equal(unauthorized.status, 403);
+
+  const owner = await fetch(base + '/api/v1/offers/offer-ready/publish', {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer not-a-real-token' }
+  });
+  assert.equal(owner.status, 403);
+});
+
