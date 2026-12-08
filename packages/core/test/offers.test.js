@@ -30,7 +30,8 @@ test('searches only published offers and applies commerce filters', () => {
   const offers = [
     createOffer(base),
     createOffer({ ...base, id: 'offer-2', title: 'Online logo design', category: 'design', offerType: 'digital_service', fulfillmentType: 'digital_delivery', serviceAreas: [], priceMinor: 10000 }),
-    createOffer({ ...base, id: 'offer-3', status: 'paused' })
+    createOffer({ ...base, id: 'offer-3', status: 'paused' }),
+    createOffer({ ...base, id: 'offer-4', availabilityStatus: 'unavailable' })
   ];
   assert.deepEqual(searchOffers(offers, { serviceArea: 'marrakesh', maxPriceMinor: 30000 }).map((x) => x.id), ['offer-1']);
   assert.deepEqual(searchOffers(offers, { offerType: 'digital_service', currency: 'MAD' }).map((x) => x.id), ['offer-2']);
@@ -53,4 +54,13 @@ test('catalog search hides offers whose supplier price validity has expired', ()
 
 test('catalog search rejects an invalid reference time', () => {
   assert.throws(() => searchOffers([], { now: 'not-a-date' }), /now must be a valid date/);
+});
+
+test('catalog search excludes supplier offers explicitly marked unavailable', () => {
+  const offers = [
+    createOffer({ ...base, id: 'offer-available', availabilityStatus: 'supplier_confirmed' }),
+    createOffer({ ...base, id: 'offer-unavailable', availabilityStatus: 'unavailable' }),
+    createOffer({ ...base, id: 'offer-confirmation-needed', availabilityStatus: 'request_confirmation' })
+  ];
+  assert.deepEqual(searchOffers(offers).map((offer) => offer.id), ['offer-available', 'offer-confirmation-needed']);
 });
