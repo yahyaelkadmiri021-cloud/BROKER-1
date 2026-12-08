@@ -111,6 +111,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
 
       if (request.method === 'POST' && url.pathname === '/api/v1/agents') {
         const body = await readJson(request);
+        if (body.id === ORCHESTRATION_AGENT_ID) return send(response, 400, { error: 'reserved_agent_id' });
         const agent = createAgent({ ...body, ownerId: request.user?.id ?? body.ownerId, id: body.id ?? randomUUID() });
         const agentInserted = store.insertUnique
           ? store.insertUnique('agents', agent.id, agent)
