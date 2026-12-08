@@ -8,10 +8,20 @@ import { runTaskWithModel } from './model-client.js';
 import { runAssignedTasks } from './worker.js';
 import { ORCHESTRATION_AGENT_ID, ORCHESTRATION_ROLES, createOrchestrationTask } from './orchestration-runner.js';
 
+const SECURITY_HEADERS = Object.freeze({
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+  'cross-origin-resource-policy': 'same-origin',
+  'cross-origin-opener-policy': 'same-origin',
+  'content-security-policy': "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'"
+});
+
 function send(response, status, body, extraHeaders = {}) {
   response.writeHead(status, {
+    ...SECURITY_HEADERS,
     'content-type': 'application/json; charset=utf-8',
-    'x-content-type-options': 'nosniff',
     'cache-control': 'no-store',
     ...extraHeaders
   });
@@ -56,7 +66,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       if (request.method === 'GET' && staticFiles[url.pathname]) {
         const [file, contentType] = staticFiles[url.pathname];
         const content = await readFile(new URL(`../../web/public/${file}`, import.meta.url));
-        response.writeHead(200, { 'content-type': contentType, 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' });
+        response.writeHead(200, { ...SECURITY_HEADERS, 'content-type': contentType, 'cache-control': 'no-cache' });
         response.end(content);
         return;
       }
