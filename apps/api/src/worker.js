@@ -34,7 +34,7 @@ function auditWorkerEvent(store, action, task, details = {}) {
 
 export async function runAssignedTasks(store, modelRunner = runTaskWithModel, workerId = randomUUID(), options = {}) {
   store.refresh?.('agents');
-  const leaseMs = boundedInteger(process.env.BROKER_WORKER_LEASE_MS, 600000, 1000, 3600000);
+  const leaseMs = boundedInteger(process.env.BROKER_WORKER_LEASE_MS, 600000, 10, 3600000);
   const now = typeof options.now === 'function' ? options.now : Date.now;
   const maxAttempts = boundedInteger(options.maxAttempts ?? process.env.BROKER_WORKER_MAX_ATTEMPTS, DEFAULT_MAX_ATTEMPTS, 1, MAX_ALLOWED_ATTEMPTS);
   const retryBaseMs = boundedInteger(options.retryBaseMs ?? process.env.BROKER_WORKER_RETRY_BASE_MS, DEFAULT_RETRY_BASE_MS, 100, MAX_RETRY_DELAY_MS);
