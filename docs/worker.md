@@ -25,7 +25,7 @@ Both services share the `broker_data` volume and use the same `BROKER_DB_PATH`. 
 
 ## Reliability and limits
 
-- Task claiming uses a SQLite `BEGIN IMMEDIATE` transaction and a durable lease table, preventing two workers from claiming the same task while its lease is active.
+- Task assignment and task claiming use SQLite `BEGIN IMMEDIATE` transactions. Direct API execution and background workers share the same durable lease table, preventing double assignment and duplicate execution while a lease is active.
 - When a worker crashes, another worker can recover an `in_progress` task after its lease expires.
 - The API refreshes persisted records on each request so it can observe worker updates from the shared database.
 - Workers renew their task lease every one-third of the configured lease duration while a model call is running. If renewal fails, the worker avoids writing a stale completion or failure result. Atomic claims and heartbeats support multiple worker processes sharing the same SQLite database; test this under the intended deployment load before scaling replicas.
