@@ -26,6 +26,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
+      store.refresh?.('agents', 'listings', 'orders', 'tasks', 'users', 'audit');
       const staticFiles = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/styles.css': ['styles.css', 'text/css; charset=utf-8'] };
       if (request.method === 'GET' && staticFiles[url.pathname]) {
         const [file, contentType] = staticFiles[url.pathname];
