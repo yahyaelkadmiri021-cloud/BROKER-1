@@ -24,7 +24,7 @@ function auditWorkerEvent(store, action, task, details = {}) {
   const id = randomUUID();
   store.audit.set(id, {
     id,
-    userId: task.kind === 'orchestration' ? task.ownerId : null,
+    userId: task.kind === 'orchestration' ? task.ownerId : (store.agents.get(task.assignedTo)?.ownerId ?? null),
     action,
     entityType: task.kind === 'orchestration' ? 'orchestration' : 'task',
     entityId: task.id,
