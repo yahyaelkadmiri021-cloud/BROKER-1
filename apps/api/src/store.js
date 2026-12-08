@@ -589,6 +589,22 @@ export function createStore({ dbPath = null } = {}) {
       throw error;
     }
   };
+  store.findIdempotentOrder = ({ principalId, idempotencyKey, quoteId, approvalId }) => {
+    if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
+      const error = new Error('a valid idempotency key is required'); error.code = 'invalid_idempotency_key'; throw error;
+    }
+    const previous = database.prepare('SELECT resource_id FROM idempotency_keys WHERE scope = ? AND idem_key = ?')
+      .get('order:' + principalId, idempotencyKey);
+    if (!previous) return null;
+    const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(previous.resource_id);
+    const order = row ? JSON.parse(row.value) : null;
+    if (!order || order.quoteId !== quoteId || order.approvalId !== approvalId) {
+      const error = new Error('idempotency key was already used for a different order request');
+      error.code = 'idempotency_conflict';
+      throw error;
+    }
+    return order;
+  };
   store.close = () => database.close();
   store.databasePath = path;
   return store;
