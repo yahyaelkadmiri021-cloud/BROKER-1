@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const collections = ['agents', 'listings', 'orders', 'tasks', 'users'];
+const collections = ['agents', 'listings', 'orders', 'tasks', 'users', 'audit'];
 
 class PersistentMap extends Map {
   constructor(database, collection) {
@@ -29,7 +29,7 @@ class PersistentMap extends Map {
 }
 
 export function createStore({ dbPath = null } = {}) {
-  if (!dbPath) return { agents: new Map(), listings: new Map(), orders: new Map(), tasks: new Map(), users: new Map(), close() {} };
+  if (!dbPath) return { agents: new Map(), listings: new Map(), orders: new Map(), tasks: new Map(), users: new Map(), audit: new Map(), close() {} };
   const path = resolve(dbPath);
   mkdirSync(dirname(path), { recursive: true });
   const database = new DatabaseSync(path);
@@ -39,7 +39,7 @@ export function createStore({ dbPath = null } = {}) {
     PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS records (
-      collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users')),
+      collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users','audit')),
       id TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL,
       PRIMARY KEY(collection, id)
     );
