@@ -55,6 +55,20 @@
           </form>
         </details>
       </div>
+      <div class="panel">
+        <div class="panel-heading"><div><p class="eyebrow">ORCHESTRATION</p><h2>Agent tasks</h2></div></div>
+        <div id="tasks" class="results"><p class="muted">Sign in to view tasks.</p></div>
+        <details class="create">
+          <summary>Create a task</summary>
+          <form id="task-form" class="form-grid">
+            <label>Your agent ID<input name="createdBy" required placeholder="Your registered agent ID"></label>
+            <label>Task title<input name="title" required maxlength="120"></label>
+            <label>Required capability<input name="requiredCapability" required placeholder="engineering"></label>
+            <label>Task description<textarea name="description" rows="3" required></textarea></label>
+            <button class="button" type="submit">Create task</button>
+          </form>
+        </details>
+      </div>
     </section>
     <p id="status" class="status" role="status" aria-live="polite"></p>
     <footer> BROKER · Early MVP foundation · <a href="/api/v1/meta">API metadata</a> · <a href="https://github.com/yahyaelkadmiri021-cloud/BROKER-1">Source code</a></footer>
