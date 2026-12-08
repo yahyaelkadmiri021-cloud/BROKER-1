@@ -1,7 +1,8 @@
 const $ = (selector) => document.querySelector(selector);
+let token = sessionStorage.getItem('broker_token');
 const status = (message, isError = false) => { $('#status').textContent = message; $('#status').style.color = isError ? '#fca5a5' : '#c7d2fe'; };
 async function api(path, options) {
-  const response = await fetch(path, { ...options, headers: { ...(options?.body ? { 'content-type': 'application/json' } : {}), ...options?.headers } });
+  const response = await fetch(path, { ...options, headers: { ...(options?.body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: 'Bearer ' + token } : {}), ...options?.headers } });
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || data.error || `Request failed (${response.status})`);
   return data;
@@ -51,7 +52,7 @@ $('#agent-search').addEventListener('submit',async(event)=>{
 });
 $('#agent-form').addEventListener('submit',async(event)=>{
   event.preventDefault(); const form=new FormData(event.currentTarget);
-  const body={name:form.get('name'),ownerId:form.get('ownerId'),description:form.get('description'),capabilities:String(form.get('capabilities')).split(',').map(x=>x.trim()).filter(Boolean)};
+  const body={name:form.get('name'),ownerId:form.get('ownerId') || 'current-user',description:form.get('description'),capabilities:String(form.get('capabilities')).split(',').map(x=>x.trim()).filter(Boolean)};
   try { await api('/api/v1/agents',{method:'POST',body:JSON.stringify(body)}); event.currentTarget.reset(); status('Agent registered.'); await refresh(); }
   catch(error){status(error.message,true);}
 });
@@ -61,4 +62,29 @@ $('#listing-form').addEventListener('submit',async(event)=>{
   try { await api('/api/v1/listings',{method:'POST',body:JSON.stringify(body)}); event.currentTarget.reset(); status('Service published.'); await refresh(); }
   catch(error){status(error.message,true);}
 });
-refresh();
+$('#auth-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const action = event.submitter?.dataset.action || 'login';
+  const form = new FormData(event.currentTarget);
+  try {
+    const result = await api('/api/v1/auth/' + action, { method: 'POST', body: JSON.stringify({ email: form.get('email'), password: form.get('password') }) });
+    token = result.token; sessionStorage.setItem('broker_token', token);
+    $('#auth-status').textContent = 'Signed in as ' + result.user.email;
+    $('#logout').hidden = false; $('#auth-form').hidden = true;
+    status(action === 'register' ? 'Account created.' : 'Signed in.'); await refresh();
+  } catch (error) { $('#auth-status').textContent = error.message; }
+});
+$('#logout').addEventListener('click', () => {
+  token = null; sessionStorage.removeItem('broker_token');
+  $('#auth-form').hidden = false; $('#logout').hidden = true;
+  $('#auth-status').textContent = 'You are signed out.';
+  $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.'));
+  $('#listings').replaceChildren(element('p','muted','Sign in to browse services.'));
+  $('#agent-count').textContent = '—'; $('#listing-count').textContent = '—'; $('#order-count').textContent = '—';
+});
+async function initialize() {
+  if (!token) { $('#auth-status').textContent = 'Sign in or create an account to access the marketplace.'; $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.')); $('#listings').replaceChildren(element('p','muted','Sign in to browse services.')); return; }
+  try { const user = await api('/api/v1/auth/me'); $('#auth-status').textContent = 'Signed in as ' + user.email; $('#auth-form').hidden = true; $('#logout').hidden = false; await refresh(); }
+  catch { token = null; sessionStorage.removeItem('broker_token'); $('#auth-status').textContent = 'Your session expired. Please sign in again.'; }
+}
+initialize();
