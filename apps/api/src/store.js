@@ -78,6 +78,32 @@ export function createStore({ dbPath = null } = {}) {
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (2, ?)').run(new Date().toISOString());
   const store = Object.fromEntries(collections.map((name) => [name, new PersistentMap(database, name)]));
   store.refresh = (...names) => { for (const name of names.length ? names : collections) store[name]?.refresh(); };
+  store.claimTaskById = (taskId, workerId, leaseMs = 600000, now = Date.now()) => {
+    if (typeof taskId !== 'string' || !taskId) throw new TypeError('taskId is required');
+    if (typeof workerId !== 'string' || !workerId) throw new TypeError('workerId is required');
+    if (!Number.isFinite(now)) throw new TypeError('claim time must be a finite timestamp');
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'tasks' AND id = ?").get(taskId);
+      if (!row) { database.exec('COMMIT'); return null; }
+      const task = JSON.parse(row.value);
+      if (task.status !== 'assigned' || !task.assignedTo) { database.exec('COMMIT'); return null; }
+      if (task.nextAttemptAt) {
+        const dueAt = Date.parse(task.nextAttemptAt);
+        if (Number.isFinite(dueAt) && dueAt > now) { database.exec('COMMIT'); return null; }
+      }
+      const lease = database.prepare('SELECT expires_at FROM task_leases WHERE task_id = ?').get(taskId);
+      if (lease && lease.expires_at > now) { database.exec('COMMIT'); return null; }
+      database.prepare('INSERT INTO task_leases(task_id, worker_id, expires_at) VALUES (?, ?, ?) ON CONFLICT(task_id) DO UPDATE SET worker_id=excluded.worker_id, expires_at=excluded.expires_at')
+        .run(taskId, workerId, now + leaseMs);
+      database.exec('COMMIT');
+      store.tasks.set(taskId, task);
+      return task;
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
   store.claimNextTask = (workerId, leaseMs = 600000, now = Date.now()) => {
     if (typeof workerId !== 'string' || !workerId) throw new TypeError('workerId is required');
     if (!Number.isFinite(now)) throw new TypeError('claim time must be a finite timestamp');
