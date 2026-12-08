@@ -15,6 +15,12 @@ services:
       BROKER_LLM_API_KEY: ${BROKER_LLM_API_KEY:-}
     volumes:
       - broker_data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
 
   broker-worker:
@@ -34,7 +40,27 @@ services:
     volumes:
       - broker_data:/app/data
     depends_on:
-      - broker
+      broker:
+        condition: service_healthy
+    restart: unless-stopped
+
+  broker-backup:
+    build: .
+    image: broker-1:local
+    command: ["node", "apps/api/src/backup-scheduler.js"]
+    environment:
+      NODE_ENV: production
+      BROKER_DB_PATH: /app/data/broker.sqlite
+      BROKER_BACKUP_DIR: /app/data/backups
+      BROKER_BACKUP_START_DELAY_MS: ${BROKER_BACKUP_START_DELAY_MS:-30000}
+      BROKER_BACKUP_INTERVAL_MS: ${BROKER_BACKUP_INTERVAL_MS:-86400000}
+      BROKER_BACKUP_RETRY_INTERVAL_MS: ${BROKER_BACKUP_RETRY_INTERVAL_MS:-60000}
+      BROKER_BACKUP_RETENTION_DAYS: ${BROKER_BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - broker_data:/app/data
+    depends_on:
+      broker:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
