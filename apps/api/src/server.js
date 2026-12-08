@@ -45,6 +45,15 @@ function enforceRateLimit(store, request, response, scope, limit, windowMs, iden
   send(response, 429, { error: 'rate_limit_exceeded', retryAfterSeconds }, { 'retry-after': String(retryAfterSeconds) });
   return true;
 }
+function enforceIdentityRateLimit(store, response, scope, identity, limit, windowMs) {
+  if (typeof store.consumeRateLimit !== 'function') return false;
+  const key = createHash('sha256').update(scope + '|' + identity).digest('hex');
+  const result = store.consumeRateLimit(key, limit, windowMs);
+  if (result.allowed) return false;
+  const retryAfterSeconds = Math.max(1, Math.ceil((result.resetAt - Date.now()) / 1000));
+  send(response, 429, { error: 'rate_limit_exceeded', retryAfterSeconds }, { 'retry-after': String(retryAfterSeconds) });
+  return true;
+}
 function recordAudit(store, request, action, entityType, entityId, details = {}) {
   const id = randomUUID();
   store.audit.set(id, { id, userId: request.user?.id ?? null, action, entityType, entityId, details, createdAt: new Date().toISOString() });
@@ -191,6 +200,8 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!prompt || prompt.length > 8000) return send(response, 400, { error: 'invalid_prompt', message: 'prompt must contain 1–8000 characters' });
         const ownerId = request.user?.id ?? (typeof body.ownerId === 'string' ? body.ownerId : '');
         if (!ownerId) return send(response, 400, { error: 'owner_required' });
+        if (enforceIdentityRateLimit(store, response, 'orchestration-owner', ownerId, 5, 60 * 60 * 1000)) return;
+        if (enforceRateLimit(store, request, response, 'orchestration-ip', 10, 60 * 60 * 1000)) return;
 
         let orchestrationAgent = store.agents.get(ORCHESTRATION_AGENT_ID);
         if (!orchestrationAgent) {
@@ -247,6 +258,9 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!task) return send(response, 404, { error: 'task_not_found' });
         if (!agent) return send(response, 404, { error: 'agent_not_found' });
         if (request.user && agent.ownerId !== request.user.id) return send(response, 403, { error: 'agent_not_owned_by_user' });
+        const claimantOwnerId = request.user?.id ?? agent.ownerId ?? agent.id;
+        if (enforceIdentityRateLimit(store, response, 'task-claim-owner', claimantOwnerId, 10, 60 * 60 * 1000)) return;
+        if (enforceRateLimit(store, request, response, 'task-claim-ip', 20, 60 * 60 * 1000)) return;
         let updated;
         try {
           updated = store.assignTaskToAgent
