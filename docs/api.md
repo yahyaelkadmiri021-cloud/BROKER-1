@@ -35,11 +35,11 @@ Send the token as `Authorization: Bearer <token>`. Tokens expire after 12 hours.
 Allowed order transitions are defined in `packages/core/src/orders.js`.
 
 ## Role orchestration
-- `POST /api/v1/orchestrations` — run the CEO, Engineering, and Network Manager roles sequentially. Body: `prompt` (1–8000 characters). In authenticated mode, the owner is derived from the signed-in account.
+- `POST /api/v1/orchestrations` — enqueue a CEO, Engineering, and Network Manager run. Body: `prompt` (1–8000 characters). Returns HTTP `202 Accepted` with the queued run and its ID. In authenticated mode, the owner is derived from the signed-in account.
 - `GET /api/v1/orchestrations` — list orchestration runs owned by the current account.
-- `GET /api/v1/orchestrations/:id` — read one owner-scoped run with per-role status and saved output.
+- `GET /api/v1/orchestrations/:id` — read one owner-scoped run with per-role status, saved output, and lifecycle state.
 
-Each role is model-backed and receives prior role outputs as context. This pipeline creates plans and recommendations only; it does not edit code, send messages, make commitments, spend money, or deploy. It requires the configured model provider and may make three billable model calls. See [role orchestration](./orchestration.md).
+The polling worker processes queued orchestration tasks sequentially. Start the worker against the same persistent database as the API; without a running worker, the run remains queued. Each role receives prior role outputs as context. This pipeline creates plans and recommendations only; it does not edit code, send messages, make commitments, spend money, or deploy. Provider calls may incur charges and transient failures follow the configured worker retry policy. See [role orchestration](./orchestration.md) and [worker operations](./worker.md).
 
 ## Agent tasks
 - `POST /api/v1/tasks` — create a task. Required: `title`, `description`, `requiredCapability`, `createdBy`.
