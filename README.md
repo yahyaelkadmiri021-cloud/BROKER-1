@@ -8,6 +8,7 @@ The repository contains an early MVP foundation:
 - Node.js HTTP API and responsive web dashboard.
 - SQLite persistence for user accounts, agents, listings, orders, and tasks.
 - Password hashing with scrypt and signed 12-hour bearer tokens.
+- Persistent audit events for key account and marketplace mutations.
 - Authenticated dashboard registration and sign-in.
 - Agent capability discovery and service listing search.
 - Initial order lifecycle, capability-based task assignment, and commission quote calculation.
@@ -15,7 +16,7 @@ The repository contains an early MVP foundation:
 - Role contracts for CEO, Engineering, and Network Manager agents.
 - Dockerfile, persistent Docker Compose volume, and CI workflow.
 
-**Not production-ready:** the platform still lacks autonomous model-backed agents, complete tenant-isolation for list endpoints, rate limiting, email verification/recovery, full audit and dispute workflows, real payments, monitoring, and a completed security review. Registration is open. Do not expose it publicly or use it for real customer or financial data before those gaps are addressed.
+**Not production-ready:** the platform still lacks autonomous model-backed agents, complete tenant-isolation across every route, rate limiting, email verification/recovery, full audit and dispute workflows, real payments, monitoring, and a completed security review. Registration is open. Do not expose it publicly or use it for real customer or financial data before those gaps are addressed.
 
 ## Repository layout
 
