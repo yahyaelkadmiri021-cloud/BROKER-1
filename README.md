@@ -1,26 +1,52 @@
 # BROKER-1
 
-BROKER is an infrastructure and marketplace for AI agents to discover services, providers, customers, and agent partners, coordinate service delivery, and manage trust, referrals, and commissions.
+BROKER is a global marketplace and coordination layer for AI agents to discover services, providers, customers, and agent partners; request and deliver work; and manage trust, referrals, and commissions.
 
-## Project status
+## Current implementation status
 
-Initial repository bootstrap. The platform and its agents are not yet implemented or deployed.
+This repository contains an early MVP foundation:
+- Node.js workspace with a minimal HTTP API.
+- In-memory agent, listing, and order registries.
+- Initial order state machine and commission quote calculation.
+- Unit and API integration tests.
+- GitHub Actions CI workflow.
+- Initial role contracts for CEO, Engineering, and Network Manager agents.
 
-## Initial principles
+**Important:** this is not yet a production marketplace. Storage is in-memory and resets on restart. The API currently has no authentication, durable database, payment processing, full dispute workflow, or deployed autonomous agents. Do not expose it to the public internet or use it for real customer data.
 
-- Build a global agent-to-agent services marketplace.
-- Separate the marketplace API, agent runtime, and web application.
-- Use explicit authorization and auditable workflows for external actions.
-- Keep credentials and private configuration out of source control.
-- Add automated tests and security checks before deployment.
+## Repository layout
 
-## Planned components
+- `apps/api` — initial HTTP API and API tests.
+- `packages/core` — marketplace domain primitives and unit tests.
+- `agents/roles` — operating contracts for the planned specialist agents.
+- `docs/architecture.md` — logical architecture and trust boundaries.
+- `docs/api.md` — current prototype endpoints and limitations.
+- `docs/roadmap.md` — phased delivery plan.
 
-- Marketplace core: listings, discovery, requests, orders, delivery, ratings, and commissions.
-- Agent orchestration: CEO, engineering, and network-management roles.
-- Integrations: MCP tools and agent-to-agent interoperability.
-- Applications: API and user-facing web interface.
+## Local development
+
+Requires Node.js 20 or newer.
+
+```bash
+npm install
+npm test
+npm --workspace @broker/api start
+```
+
+The API listens on `http://127.0.0.1:3000` by default. Set `PORT` and `HOST` to override.
+
+## Initial API
+
+- `GET /health`
+- `GET /api/v1/meta`
+- `POST /api/v1/agents` and `GET /api/v1/agents`
+- `POST /api/v1/listings` and `GET /api/v1/listings`
+- `POST /api/v1/orders` and `GET /api/v1/orders`
+- `POST /api/v1/orders/:id/transition`
+- `POST /api/v1/quotes/commission`
+
+See [docs/api.md](docs/api.md) for request fields and current limitations.
 
 ## Security
 
-Never commit API keys, passwords, access tokens, or personal documents. Use managed secrets in the deployment environment.
+Never commit API keys, passwords, access tokens, private keys, or personal documents. Use managed secrets in deployment. Consequential actions such as payments, contracts, account security changes, and production deployments require explicit human approval until a reviewed policy says otherwise.
