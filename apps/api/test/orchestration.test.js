@@ -58,3 +58,32 @@ test('records a failed role and stops the orchestration pipeline', async (t) => 
   assert.equal(body.orchestration.steps[2].status, 'pending');
   assert.equal(calls, 2);
 });
+
+import { createStore } from '../src/store.js';
+import { issueToken } from '../src/auth.js';
+
+test('authenticated orchestration is restricted to its owner', async (t) => {
+  const store = createStore();
+  const secret = 'orchestration-owner-test-secret-at-least-32-characters';
+  const owner = { id: 'owner-a', email: 'owner-a@example.test', role: 'member', passwordHash: 'unused' };
+  const other = { id: 'owner-b', email: 'owner-b@example.test', role: 'member', passwordHash: 'unused' };
+  store.users.set(owner.id, owner);
+  store.users.set(other.id, other);
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret, modelRunner: async () => ({ content: 'role output', model: 'test-model', provider: 'test-provider' }) });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    store.close?.();
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const ownerHeaders = { authorization: 'Bearer ' + issueToken(owner, secret), 'content-type': 'application/json' };
+  const otherHeaders = { authorization: 'Bearer ' + issueToken(other, secret) };
+  const created = await fetch(base + '/api/v1/orchestrations', { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ prompt: 'Owner scoped test' }) });
+  assert.equal(created.status, 201);
+  const run = await created.json();
+  assert.equal(run.ownerId, owner.id);
+  const forbidden = await fetch(base + '/api/v1/orchestrations/' + run.id, { headers: otherHeaders });
+  assert.equal(forbidden.status, 403);
+  const hiddenFromList = await fetch(base + '/api/v1/orchestrations', { headers: otherHeaders });
+  assert.deepEqual(await hiddenFromList.json(), []);
+});
