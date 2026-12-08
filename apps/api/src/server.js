@@ -83,7 +83,10 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (enforceRateLimit(store, request, response, 'auth-register', 5, 60 * 60 * 1000)) return;
         if ([...store.users.values()].some((user) => user.email === email)) return send(response, 409, { error: 'email_already_registered' });
         const user = { id: randomUUID(), email, passwordHash: hashPassword(body.password), role: 'member', createdAt: new Date().toISOString() };
-        store.users.set(user.id, user);
+        const inserted = store.insertUserIfEmailAbsent
+          ? store.insertUserIfEmailAbsent(user)
+          : (! [...store.users.values()].some((item) => item.email === email) && (store.users.set(user.id, user), true));
+        if (!inserted) return send(response, 409, { error: 'email_already_registered' });
         recordAudit(store, request, 'account.registered', 'user', user.id);
         return send(response, 201, { user: { id: user.id, email: user.email, role: user.role }, token: issueToken(user, authSecret) });
       }
