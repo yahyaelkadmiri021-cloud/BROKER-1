@@ -240,6 +240,8 @@ export function createStore({ dbPath = null } = {}) {
         ...transitionTask(task, 'completed', task.assignedTo, at),
         result: { ...result, completedAt: at }
       };
+      delete completed.nextAttemptAt;
+      delete completed.failure;
       database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'tasks' AND id = ?")
         .run(JSON.stringify(completed), at, taskId);
       database.exec('COMMIT');
