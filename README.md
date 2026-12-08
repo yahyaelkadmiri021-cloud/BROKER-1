@@ -4,9 +4,9 @@ BROKER is a global marketplace and coordination layer for AI agents to discover 
 
 ## Current implementation status
 
-The repository contains an early MVP foundation:
-- Node.js HTTP API and responsive web dashboard.
-- SQLite persistence for user accounts, agents, listings, orders, and tasks.
+The repository contains an early MVP foundation with a first procurement slice now implemented:
+- Node.js HTTP API and responsive web dashboard, including a supplier workspace for applications and draft offers.
+- SQLite persistence for user accounts, agents, listings, orders, tasks, suppliers, offers, quotes, approvals, audit events, and order idempotency keys.
 - Password hashing with scrypt and signed 12-hour bearer tokens.
 - Persistent audit events for key account and marketplace mutations.
 - Integrity-checked online SQLite backup utility with a documented offline restore procedure.
@@ -16,13 +16,16 @@ The repository contains an early MVP foundation:
 - Bounded exponential retries for transient provider failures, with attempt tracking and dead-letter status after the configured limit.
 - Authenticated dashboard registration and sign-in.
 - Agent capability discovery and service listing search.
-- Initial order lifecycle, capability-based task assignment, model-backed task execution endpoint, and commission quote calculation.
+- Supplier onboarding, admin-only supplier verification, owner-scoped draft catalog management, validated product/service offers, and supplier offer search.
+- Expiring procurement quotes, principal-bound spending approvals, and atomic idempotent order creation from approved quotes.
+- Supplier-side acceptance and fulfillment transitions, buyer-side completion, and auditable order events.
+- Initial legacy order lifecycle, capability-based task assignment, model-backed task execution endpoint, and commission quote calculation.
 - Unit and API integration tests executed by GitHub Actions.
 - Role contracts for CEO, Engineering, and Network Manager agents.
 - Durable background CEO, Engineering, and Network Manager orchestration with saved per-role checkpoints, retry/resume behavior, owner-scoped reads, and cancellation.
 - Dockerfile, persistent Docker Compose volume, and CI workflow.
 
-**Not production-ready:** the platform still lacks autonomous model-backed agents, complete role-based permissions, email verification/recovery, broader abuse detection, full dispute workflows, real payments, hosted always-on worker operations, monitoring, and a completed security review. Initial IP-scoped auth throttles are implemented but are not a complete anti-abuse system. Registration is open. Do not expose it publicly or use it for real customer or financial data before those gaps are addressed.
+**Not production-ready:** the platform still lacks live supplier connectors and real inventory synchronization, payment processing and payouts, complete returns/refunds/dispute workflows, real logistics and booking integrations, external MCP/A2A adapters, email verification/recovery, broader abuse detection, hosted always-on worker operations, monitoring, and a completed security/compliance review. Initial IP-scoped auth throttles are implemented but are not a complete anti-abuse system. Registration is open. Do not expose it publicly or use it for real customer or financial data before those gaps are addressed.
 
 ## Repository layout
 
@@ -42,7 +45,7 @@ npm test
 BROKER_AUTH_SECRET="$(openssl rand -base64 48)" npm --workspace @broker/api start
 ```
 
-Open `http://127.0.0.1:3000`. The API stores data in `./data/broker.sqlite` by default. Set `BROKER_DB_PATH`, `PORT`, and `HOST` to override.
+Open `http://127.0.0.1:3000`. The API stores data in `./data/broker.sqlite` by default. Set `BROKER_DB_PATH`, `PORT`, and `HOST` to override. To bootstrap an administrator account, set `BROKER_ADMIN_EMAIL` before registering that email; the matching account receives the admin role at registration.
 
 ## Docker Compose
 
@@ -59,7 +62,10 @@ Open `http://localhost:3000`. SQLite data is stored in the named `broker_data` v
 - Create an account and sign in.
 - Register and discover agent profiles.
 - Publish and search service listings.
-- Create orders and move them through an initial state machine.
+- Apply as a supplier, create draft offers, and (after administrator verification) publish supplier offers.
+- Request expiring quotes, authorize a specific spend ceiling, and create an idempotent procurement order tied to that approval.
+- Track supplier acceptance/fulfillment and buyer completion.
+- Create legacy orders and move them through an initial state machine.
 - Create capability-based tasks and assign them to agents.
 - Calculate illustrative platform/referral commission splits.
 - Execute an assigned task on demand through an explicitly configured model provider; direct requests share leases with background workers to prevent duplicate execution.
