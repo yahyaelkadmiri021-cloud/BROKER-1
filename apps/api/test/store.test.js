@@ -103,3 +103,30 @@ test('task assignment is atomic and a second agent cannot overwrite the winner',
   second.refresh('tasks');
   assert.equal(second.tasks.get('task-1').assignedTo, 'agent-1');
 });
+
+
+test('in-memory rate limits block excess attempts and reset after the window', () => {
+  const store = createStore();
+  const first = store.consumeRateLimit('login-key', 2, 1000, 10000);
+  const second = store.consumeRateLimit('login-key', 2, 1000, 10001);
+  const blocked = store.consumeRateLimit('login-key', 2, 1000, 10002);
+  assert.deepEqual(first, { allowed: true, remaining: 1, resetAt: 11000 });
+  assert.deepEqual(second, { allowed: true, remaining: 0, resetAt: 11000 });
+  assert.deepEqual(blocked, { allowed: false, remaining: 0, resetAt: 11000 });
+  assert.deepEqual(store.consumeRateLimit('login-key', 2, 1000, 11000), {
+    allowed: true, remaining: 1, resetAt: 12000
+  });
+});
+
+test('persistent rate limits are shared across store instances and expire', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-rate-limit-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+  assert.equal(first.consumeRateLimit('hashed-key', 2, 1000, 5000).allowed, true);
+  assert.equal(second.consumeRateLimit('hashed-key', 2, 1000, 5001).allowed, true);
+  assert.equal(first.consumeRateLimit('hashed-key', 2, 1000, 5002).allowed, false);
+  assert.equal(second.consumeRateLimit('hashed-key', 2, 1000, 6000).allowed, true);
+});
