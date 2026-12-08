@@ -314,3 +314,35 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   assert.equal(rejectedApproval.status, 422);
 });
 
+test('supplier verification is restricted to authenticated administrators', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const admin = { id: 'admin-1', email: 'admin@example.com', role: 'admin' };
+  const member = { id: 'member-1', email: 'member@example.com', role: 'member' };
+  const secret = 'supplier-admin-test-secret-with-more-than-32';
+  store.users.set(admin.id, admin);
+  store.users.set(member.id, member);
+  store.suppliers.set('supplier-pending', {
+    id: 'supplier-pending', ownerId: 'supplier-owner', name: 'Pending Supplier',
+    category: 'logistics', verificationStatus: 'unverified', status: 'pending_review'
+  });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const forbidden = await fetch(base + '/api/v1/suppliers/supplier-pending/verify', {
+    method: 'POST', headers: { authorization: 'Bearer ' + issueToken(member, secret) }
+  });
+  assert.equal(forbidden.status, 403);
+
+  const verified = await fetch(base + '/api/v1/suppliers/supplier-pending/verify', {
+    method: 'POST', headers: { authorization: 'Bearer ' + issueToken(admin, secret) }
+  });
+  assert.equal(verified.status, 200);
+  const supplier = await verified.json();
+  assert.equal(supplier.verificationStatus, 'verified');
+  assert.equal(supplier.status, 'active');
+});
+
