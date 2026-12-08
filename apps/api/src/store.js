@@ -525,14 +525,22 @@ export function createStore({ dbPath = null } = {}) {
     try {
       const previous = database.prepare('SELECT resource_id, request_hash FROM idempotency_keys WHERE scope = ? AND idem_key = ?').get(scope, idempotencyKey);
       if (previous) {
-        if (!previous.request_hash || previous.request_hash !== requestHash) {
+        const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(previous.resource_id);
+        const existingOrder = row ? JSON.parse(row.value) : null;
+        const previousHash = previous.request_hash ?? (
+          existingOrder ? orderRequestFingerprint(existingOrder, existingOrder.approvalId) : null
+        );
+        if (!previousHash || previousHash !== requestHash) {
           const error = new Error('idempotency key was already used for a different order request');
           error.code = 'idempotency_conflict';
           throw error;
         }
-        const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(previous.resource_id);
+        if (!previous.request_hash) {
+          database.prepare('UPDATE idempotency_keys SET request_hash = ? WHERE scope = ? AND idem_key = ?')
+            .run(previousHash, scope, idempotencyKey);
+        }
         database.exec('COMMIT');
-        return { duplicate: true, order: row ? JSON.parse(row.value) : null };
+        return { duplicate: true, order: existingOrder };
       }
       const approvalRow = database.prepare("SELECT value FROM records WHERE collection = 'approvals' AND id = ?").get(approvalId);
       const approval = approvalRow ? JSON.parse(approvalRow.value) : null;
