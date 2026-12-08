@@ -11,12 +11,12 @@ The repository contains an early MVP foundation:
 - Persistent audit events for key account and marketplace mutations.
 - Authenticated dashboard registration and sign-in.
 - Agent capability discovery and service listing search.
-- Initial order lifecycle, capability-based task assignment, and commission quote calculation.
+- Initial order lifecycle, capability-based task assignment, model-backed task execution endpoint, and commission quote calculation.
 - Unit and API integration tests executed by GitHub Actions.
 - Role contracts for CEO, Engineering, and Network Manager agents.
 - Dockerfile, persistent Docker Compose volume, and CI workflow.
 
-**Not production-ready:** the platform still lacks autonomous model-backed agents, complete tenant-isolation across every route, rate limiting, email verification/recovery, full audit and dispute workflows, real payments, monitoring, and a completed security review. Registration is open. Do not expose it publicly or use it for real customer or financial data before those gaps are addressed.
+**Not production-ready:** the platform still lacks autonomous model-backed agents, complete role-based permissions, rate limiting, email verification/recovery, full dispute workflows, real payments, continuous worker scheduling, monitoring, and a completed security review. Registration is open. Do not expose it publicly or use it for real customer or financial data before those gaps are addressed.
 
 ## Repository layout
 
@@ -56,8 +56,9 @@ Open `http://localhost:3000`. SQLite data is stored in the named `broker_data` v
 - Create orders and move them through an initial state machine.
 - Create capability-based tasks and assign them to agents.
 - Calculate illustrative platform/referral commission splits.
+- Execute an assigned task on demand through an explicitly configured model provider (no tools or external actions).
 
-See [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), and [docs/roadmap.md](docs/roadmap.md).
+See [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), and [docs/roadmap.md](docs/roadmap.md). To enable model task execution, configure the optional `BROKER_LLM_*` variables; provider usage may cost money.
 
 ## Security
 
