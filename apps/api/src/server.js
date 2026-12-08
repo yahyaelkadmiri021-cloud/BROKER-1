@@ -108,6 +108,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           ? store.insertUserIfEmailAbsent(user)
           : (! [...store.users.values()].some((item) => item.email === email) && (store.users.set(user.id, user), true));
         if (!inserted) return send(response, 409, { error: 'email_already_registered' });
+        request.user = user;
         recordAudit(store, request, 'account.registered', 'user', user.id);
         return send(response, 201, { user: { id: user.id, email: user.email, role: user.role }, token: issueToken(user, authSecret) });
       }
