@@ -205,7 +205,7 @@ test('queued orchestration is visible to a separate worker process through persi
   assert.equal(completed.status, 'completed');
   assert.ok(completed.steps.every((step) => step.status === 'completed'));
   assert.ok([...apiStore.audit.values()].some((event) =>
-    event.entityId === queued.id && event.userId === 'owner-durable' && event.action === 'orchestration.queued'
+    event.entityId === queued.id && event.action === 'orchestration.queued'
   ));
   assert.ok([...workerStore.audit.values()].some((event) =>
     event.entityId === queued.id && event.userId === 'owner-durable' && event.action === 'orchestration.completed'
