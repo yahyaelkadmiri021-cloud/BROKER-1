@@ -112,8 +112,10 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       if (request.method === 'POST' && url.pathname === '/api/v1/agents') {
         const body = await readJson(request);
         const agent = createAgent({ ...body, ownerId: request.user?.id ?? body.ownerId, id: body.id ?? randomUUID() });
-        if (store.agents.has(agent.id)) return send(response, 409, { error: 'agent_exists' });
-        store.agents.set(agent.id, agent);
+        const agentInserted = store.insertUnique
+          ? store.insertUnique('agents', agent.id, agent)
+          : !store.agents.has(agent.id) && (store.agents.set(agent.id, agent), true);
+        if (!agentInserted) return send(response, 409, { error: 'agent_exists' });
         recordAudit(store, request, 'agent.created', 'agent', agent.id, { capabilities: agent.capabilities });
         return send(response, 201, agent);
       }
@@ -125,8 +127,10 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!store.agents.has(body.providerId)) return send(response, 400, { error: 'unknown_provider' });
         if (request.user && store.agents.get(body.providerId).ownerId !== request.user.id) return send(response, 403, { error: 'provider_not_owned_by_user' });
         const listing = createListing({ ...body, id: body.id ?? randomUUID() });
-        if (store.listings.has(listing.id)) return send(response, 409, { error: 'listing_exists' });
-        store.listings.set(listing.id, listing);
+        const listingInserted = store.insertUnique
+          ? store.insertUnique('listings', listing.id, listing)
+          : !store.listings.has(listing.id) && (store.listings.set(listing.id, listing), true);
+        if (!listingInserted) return send(response, 409, { error: 'listing_exists' });
         recordAudit(store, request, 'listing.created', 'listing', listing.id, { providerId: listing.providerId, category: listing.category });
         return send(response, 201, listing);
       }
@@ -141,7 +145,10 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!store.agents.has(body.requesterId)) return send(response, 400, { error: 'unknown_requester' });
         if (request.user && store.agents.get(body.requesterId).ownerId !== request.user.id) return send(response, 403, { error: 'requester_not_owned_by_user' });
         const order = createOrder({ ...body, id: body.id ?? randomUUID(), providerId: listing.providerId, budgetMinor: body.budgetMinor ?? listing.priceMinor, currency: body.currency ?? listing.currency });
-        store.orders.set(order.id, order);
+        const orderInserted = store.insertUnique
+          ? store.insertUnique('orders', order.id, order)
+          : !store.orders.has(order.id) && (store.orders.set(order.id, order), true);
+        if (!orderInserted) return send(response, 409, { error: 'order_exists' });
         recordAudit(store, request, 'order.created', 'order', order.id, { listingId: order.listingId, requesterId: order.requesterId, providerId: order.providerId });
         return send(response, 201, order);
       }
@@ -205,8 +212,10 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!store.agents.has(body.createdBy)) return send(response, 400, { error: 'unknown_creator' });
         if (request.user && store.agents.get(body.createdBy).ownerId !== request.user.id) return send(response, 403, { error: 'creator_not_owned_by_user' });
         const task = createTask({ ...body, id: body.id ?? randomUUID() });
-        if (store.tasks.has(task.id)) return send(response, 409, { error: 'task_exists' });
-        store.tasks.set(task.id, task);
+        const taskInserted = store.insertUnique
+          ? store.insertUnique('tasks', task.id, task)
+          : !store.tasks.has(task.id) && (store.tasks.set(task.id, task), true);
+        if (!taskInserted) return send(response, 409, { error: 'task_exists' });
         recordAudit(store, request, 'task.created', 'task', task.id, { requiredCapability: task.requiredCapability });
         return send(response, 201, task);
       }
