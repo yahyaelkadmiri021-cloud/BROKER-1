@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -31,7 +31,7 @@ class PersistentMap extends Map {
 export function createStore({ dbPath = null } = {}) {
   if (!dbPath) return { agents: new Map(), listings: new Map(), orders: new Map(), tasks: new Map(), close() {} };
   const path = resolve(dbPath);
-  mkdir(dirname(path), { recursive: true });
+  mkdirSync(dirname(path), { recursive: true });
   const database = new DatabaseSync(path);
   database.exec(`
     PRAGMA journal_mode = WAL;
