@@ -3,3 +3,4 @@ export { createAgent, findAgents, setAgentStatus } from './agents.js';
 export { createListing, searchListings } from './listings.js';
 export { calculateCommission } from './commissions.js';
 export { createTask, assignTask, transitionTask } from './tasks.js';
+export { createOffer, searchOffers } from './offers.js';
