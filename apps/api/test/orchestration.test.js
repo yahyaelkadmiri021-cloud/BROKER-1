@@ -280,3 +280,95 @@ test('authenticated users are limited to five queued orchestrations per hour', a
   assert.ok(Number(blocked.headers.get('retry-after')) > 0);
   store.close?.();
 });
+
+
+test('an owner can cancel a queued orchestration before a worker claims it', async (t) => {
+  const store = createStore();
+  t.after(() => store.close?.());
+  const api = await withServer(t, { store });
+  const created = await api.post('/api/v1/orchestrations', {
+    ownerId: 'cancel-owner', prompt: 'Cancel before start'
+  });
+  const queued = await created.json();
+  const cancelledResponse = await api.post('/api/v1/orchestrations/' + queued.id + '/cancel', {});
+  assert.equal(cancelledResponse.status, 200);
+  const cancelled = await cancelledResponse.json();
+  assert.equal(cancelled.status, 'cancelled');
+  assert.ok(cancelled.cancelledAt);
+  let calls = 0;
+  const outcome = await runAssignedTasks(store, async () => {
+    calls += 1;
+    return { content: 'should not run', model: 'test-model', provider: 'test' };
+  }, 'cancel-test-worker');
+  assert.deepEqual(outcome, []);
+  assert.equal(calls, 0);
+});
+
+test('cancellation during a role stops later stages after the current model call returns', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-orchestration-cancel-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const apiStore = createStore({ dbPath });
+  const workerStore = createStore({ dbPath });
+  t.after(() => { apiStore.close(); workerStore.close(); });
+  const api = await withServer(t, { store: apiStore });
+  const created = await api.post('/api/v1/orchestrations', {
+    ownerId: 'cancel-owner', prompt: 'Cancel during CEO role'
+  });
+  const queued = await created.json();
+
+  let finishCurrentRole;
+  let notifyStarted;
+  const started = new Promise((resolve) => { notifyStarted = resolve; });
+  const calls = [];
+  const modelRunner = async ({ agent }) => {
+    calls.push(agent.id);
+    if (agent.id === 'ceo') {
+      await new Promise((resolve) => { finishCurrentRole = resolve; notifyStarted(); });
+    }
+    return { content: agent.name + ' output', model: 'test-model', provider: 'test' };
+  };
+  const execution = runAssignedTasks(workerStore, modelRunner, 'cancel-worker');
+  await started;
+
+  const cancelResponse = await api.post('/api/v1/orchestrations/' + queued.id + '/cancel', {});
+  assert.equal(cancelResponse.status, 200);
+  const requested = await cancelResponse.json();
+  assert.equal(requested.status, 'in_progress');
+  assert.ok(requested.cancelRequestedAt);
+
+  finishCurrentRole();
+  assert.deepEqual(await execution, [{ taskId: queued.id, status: 'cancelled' }]);
+  apiStore.refresh('tasks', 'audit');
+  const cancelled = apiStore.tasks.get(queued.id);
+  assert.equal(cancelled.status, 'cancelled');
+  assert.equal(cancelled.steps[0].status, 'cancelled');
+  assert.equal(cancelled.steps[1].status, 'pending');
+  assert.equal(cancelled.steps[2].status, 'pending');
+  assert.deepEqual(calls, ['ceo']);
+  assert.ok([...apiStore.audit.values()].some((event) =>
+    event.entityId === queued.id && event.action === 'orchestration.cancelled' && event.userId === 'cancel-owner'
+  ));
+});
+
+test('another authenticated account cannot cancel an orchestration', async (t) => {
+  const store = createStore();
+  const secret = 'orchestration-cancel-owner-test-secret-32chars';
+  const owner = { id: 'cancel-owner-a', email: 'owner-a@example.test', role: 'member', passwordHash: 'unused' };
+  const other = { id: 'cancel-owner-b', email: 'owner-b@example.test', role: 'member', passwordHash: 'unused' };
+  store.users.set(owner.id, owner);
+  store.users.set(other.id, other);
+  const api = await withServer(t, { store, requireAuth: true, authSecret: secret });
+  const ownerToken = issueToken(owner, secret);
+  const otherToken = issueToken(other, secret);
+  const created = await api.post('/api/v1/orchestrations', {
+    prompt: 'Owner scoped cancellation test'
+  }, { authorization: 'Bearer ' + ownerToken });
+  const run = await created.json();
+  const denied = await api.post('/api/v1/orchestrations/' + run.id + '/cancel', {}, {
+    authorization: 'Bearer ' + otherToken
+  });
+  assert.equal(denied.status, 404);
+  assert.equal(store.tasks.get(run.id).status, 'assigned');
+  store.close?.();
+});
