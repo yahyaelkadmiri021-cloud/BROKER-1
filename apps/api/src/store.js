@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { transitionTask } from '../../../packages/core/src/index.js';
 
-const collections = ['agents', 'listings', 'orders', 'tasks', 'users', 'audit', 'suppliers', 'offers'];
+const collections = ['agents', 'listings', 'orders', 'tasks', 'users', 'audit', 'suppliers', 'offers', 'quotes', 'approvals'];
 
 class PersistentMap extends Map {
   constructor(database, collection) {
@@ -39,7 +39,7 @@ export function createStore({ dbPath = null } = {}) {
     const memory = {
       agents: new Map(), listings: new Map(), orders: new Map(),
       tasks: new Map(), users: new Map(), audit: new Map(),
-      suppliers: new Map(), offers: new Map(), close() {}
+      suppliers: new Map(), offers: new Map(), quotes: new Map(), approvals: new Map(), close() {}
     };
     memory.rateLimits = new Map();
     memory.workers = new Map();
@@ -141,7 +141,7 @@ export function createStore({ dbPath = null } = {}) {
     PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS records (
-      collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users','audit','suppliers','offers')),
+      collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users','audit','suppliers','offers','quotes','approvals')),
       id TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL,
       PRIMARY KEY(collection, id)
     );
@@ -158,14 +158,14 @@ export function createStore({ dbPath = null } = {}) {
     CREATE INDEX IF NOT EXISTS worker_heartbeats_seen ON worker_heartbeats(status, last_seen_at);
   `);
   const schema = database.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='records'").get()?.sql ?? '';
-  if (!schema.includes("'offers'")) {
+  if (!schema.includes("'approvals'")) {
     database.exec('BEGIN IMMEDIATE');
     try {
       database.exec(`
         DROP INDEX IF EXISTS records_collection_updated;
         ALTER TABLE records RENAME TO records_legacy;
         CREATE TABLE records (
-          collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users','audit','suppliers','offers')),
+          collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users','audit','suppliers','offers','quotes','approvals')),
           id TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL,
           PRIMARY KEY(collection, id)
         );
