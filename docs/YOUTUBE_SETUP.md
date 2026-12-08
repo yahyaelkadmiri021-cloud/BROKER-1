@@ -5,7 +5,9 @@ This integration is being added to BROKER-1 as a controlled publisher for the WH
 ## Current implementation boundary
 
 - The YouTube API client helpers support Google OAuth authorization-code exchange with PKCE, token refresh, AES-256-GCM token encryption, and resumable video upload.
-- These helpers are not yet exposed as authenticated API routes and no channel has been connected by this commit.
+- Authenticated API routes now expose `GET /api/v1/youtube/connect`, the Google callback at `GET /api/v1/youtube/oauth/callback`, `GET /api/v1/youtube/status`, and `DELETE /api/v1/youtube/disconnect`.
+- OAuth state is one-time, short-lived, and PKCE-bound. Encrypted credentials are stored on the owning user record; API responses never return token material.
+- Video upload is currently implemented as a library helper, not yet exposed as an API route. No channel is connected until the owner completes Google consent on a deployed instance.
 - The first channel creation must be completed by the channel owner in YouTube. The Data API cannot create a brand-new YouTube channel for a user.
 - Uploads default to private. Public publishing must be an explicit, authenticated action after review.
 
@@ -29,7 +31,7 @@ This integration is being added to BROKER-1 as a controlled publisher for the WH
 
 ## Security and launch gates
 
-Before enabling OAuth routes, add persistent per-user OAuth state/PKCE storage, callback state validation, encrypted token persistence, owner-scoped connection records, disconnect/revocation, rate limits, audit events, and tests for CSRF, token expiry, and cross-account access. Keep the refresh token encrypted at rest and never return it from API responses.
+Before production rollout, move short-lived OAuth state/PKCE records to a shared persistent store for multi-instance deployments, add Google token revocation on disconnect, rate-limit the callback and connect routes, and add end-to-end tests for CSRF, token expiry, and cross-account access. The current callback state store is process-local and is suitable only for a single API instance. Keep the refresh token encrypted at rest and never return it from API responses.
 
 Before enabling public publishing, implement a review/approval state, thumbnail upload, upload status polling, retry/idempotency handling, and clear disclosure checks for synthetic/altered content where applicable. The upload helper currently accepts a privacy status, but production API routes should enforce private-by-default and a separate owner approval for public.
 
