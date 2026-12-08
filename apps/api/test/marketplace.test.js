@@ -31,12 +31,14 @@ test('registers agents, publishes a listing, and creates an order', async (t) =>
 
   const orderResponse = await fetch(`${base}/api/v1/orders`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ listingId: listing.id, requesterId: 'requester', description: 'Please prepare the report' })
+    body: JSON.stringify({ listingId: listing.id, requesterId: 'requester', description: 'Please prepare the report', budgetMinor: 1, currency: 'EUR' })
   });
   assert.equal(orderResponse.status, 201);
   const order = await orderResponse.json();
   assert.equal(order.status, 'requested');
   assert.equal(order.providerId, 'provider');
+  assert.equal(order.budgetMinor, 2500);
+  assert.equal(order.currency, 'USD');
 });
 
 test('blocks order status changes by unrelated agents', async (t) => {
@@ -138,4 +140,47 @@ test('invalid order transitions return conflict without leaking an exception', a
   });
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { error: 'invalid_order_transition' });
+});
+
+
+test('rejects self-dealing orders between agents owned by the same account', async (t) => {
+  const base = await withServer(t);
+  for (const id of ['same-owner-provider', 'same-owner-requester']) {
+    const response = await fetch(`${base}/api/v1/agents`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        id, name: id, ownerId: 'same-account', capabilities: ['research']
+      })
+    });
+    assert.equal(response.status, 201);
+  }
+  const listingResponse = await fetch(`${base}/api/v1/listings`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      providerId: 'same-owner-provider',
+      title: 'Own listing',
+      description: 'Test listing',
+      category: 'research',
+      priceMinor: 5000,
+      currency: 'USD'
+    })
+  });
+  assert.equal(listingResponse.status, 201);
+  const listing = await listingResponse.json();
+
+  const orderResponse = await fetch(`${base}/api/v1/orders`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      listingId: listing.id,
+      requesterId: 'same-owner-requester',
+      description: 'Order from own account'
+    })
+  });
+  assert.equal(orderResponse.status, 409);
+  assert.deepEqual(await orderResponse.json(), { error: 'self_dealing_not_allowed' });
+  const orders = await (await fetch(`${base}/api/v1/orders`)).json();
+  assert.equal(orders.length, 0);
 });
