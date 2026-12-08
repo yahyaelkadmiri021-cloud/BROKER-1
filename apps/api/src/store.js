@@ -1,9 +1,20 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
 import { transitionTask } from '../../../packages/core/src/index.js';
 
 const collections = ['agents', 'listings', 'orders', 'tasks', 'users', 'audit', 'suppliers', 'offers', 'quotes', 'approvals'];
+
+function orderRequestFingerprint(order, approvalId) {
+  const stable = (value) => {
+    if (Array.isArray(value)) return value.map(stable);
+    if (!value || typeof value !== 'object') return value;
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stable(value[key])]));
+  };
+  const { id, createdAt, updatedAt, ...request } = order;
+  return createHash('sha256').update(JSON.stringify(stable({ approvalId, order: request }))).digest('hex');
+}
 
 class PersistentMap extends Map {
   constructor(database, collection) {
@@ -121,8 +132,16 @@ export function createStore({ dbPath = null } = {}) {
       }
       const scope = 'order:' + principalId;
       const key = scope + '|' + idempotencyKey;
+      const requestHash = orderRequestFingerprint(order, approvalId);
       const previous = memory.idempotencyKeys.get(key);
-      if (previous) return { duplicate: true, order: memory.orders.get(previous.resourceId) ?? null };
+      if (previous) {
+        if (previous.requestHash !== requestHash) {
+          const error = new Error('idempotency key was already used for a different order request');
+          error.code = 'idempotency_conflict';
+          throw error;
+        }
+        return { duplicate: true, order: memory.orders.get(previous.resourceId) ?? null };
+      }
       const approval = memory.approvals.get(approvalId);
       if (!approval || approval.status !== 'authorized') {
         const error = new Error('approval is missing or already used'); error.code = 'approval_not_usable'; throw error;
@@ -140,7 +159,7 @@ export function createStore({ dbPath = null } = {}) {
         const error = new Error('order already exists'); error.code = 'order_exists'; throw error;
       }
       memory.approvals.set(approvalId, { ...approval, status: 'used', usedAt: at });
-      memory.idempotencyKeys.set(key, { resourceId: order.id, createdAt: at });
+      memory.idempotencyKeys.set(key, { resourceId: order.id, requestHash, createdAt: at });
       return { duplicate: false, order };
     };
     memory.consumeRateLimit = (key, limit, windowMs, now = Date.now()) => {
@@ -186,10 +205,14 @@ export function createStore({ dbPath = null } = {}) {
     );
     CREATE INDEX IF NOT EXISTS worker_heartbeats_seen ON worker_heartbeats(status, last_seen_at);
     CREATE TABLE IF NOT EXISTS idempotency_keys (
-      scope TEXT NOT NULL, idem_key TEXT NOT NULL, resource_id TEXT NOT NULL, created_at TEXT NOT NULL,
+      scope TEXT NOT NULL, idem_key TEXT NOT NULL, resource_id TEXT NOT NULL, request_hash TEXT, created_at TEXT NOT NULL,
       PRIMARY KEY(scope, idem_key)
     );
   `);
+  const idempotencyColumns = database.prepare('PRAGMA table_info(idempotency_keys)').all();
+  if (!idempotencyColumns.some((column) => column.name === 'request_hash')) {
+    database.exec('ALTER TABLE idempotency_keys ADD COLUMN request_hash TEXT');
+  }
   const schema = database.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='records'").get()?.sql ?? '';
   if (!schema.includes("'approvals'")) {
     database.exec('BEGIN IMMEDIATE');
@@ -218,6 +241,7 @@ export function createStore({ dbPath = null } = {}) {
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (3, ?)').run(new Date().toISOString());
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (4, ?)').run(new Date().toISOString());
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (5, ?)').run(new Date().toISOString());
+  database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (6, ?)').run(new Date().toISOString());
   const store = Object.fromEntries(collections.map((name) => [name, new PersistentMap(database, name)]));
   store.refresh = (...names) => { for (const name of names.length ? names : collections) store[name]?.refresh(); };
   store.startWorker = (workerId, at = new Date().toISOString()) => {
@@ -496,10 +520,16 @@ export function createStore({ dbPath = null } = {}) {
       const error = new Error('a valid idempotency key is required'); error.code = 'invalid_idempotency_key'; throw error;
     }
     const scope = 'order:' + principalId;
+    const requestHash = orderRequestFingerprint(order, approvalId);
     database.exec('BEGIN IMMEDIATE');
     try {
-      const previous = database.prepare('SELECT resource_id FROM idempotency_keys WHERE scope = ? AND idem_key = ?').get(scope, idempotencyKey);
+      const previous = database.prepare('SELECT resource_id, request_hash FROM idempotency_keys WHERE scope = ? AND idem_key = ?').get(scope, idempotencyKey);
       if (previous) {
+        if (!previous.request_hash || previous.request_hash !== requestHash) {
+          const error = new Error('idempotency key was already used for a different order request');
+          error.code = 'idempotency_conflict';
+          throw error;
+        }
         const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(previous.resource_id);
         database.exec('COMMIT');
         return { duplicate: true, order: row ? JSON.parse(row.value) : null };
@@ -526,8 +556,8 @@ export function createStore({ dbPath = null } = {}) {
       const usedApproval = { ...approval, status: 'used', usedAt: at };
       database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'approvals' AND id = ?")
         .run(JSON.stringify(usedApproval), at, approvalId);
-      database.prepare('INSERT INTO idempotency_keys(scope, idem_key, resource_id, created_at) VALUES (?, ?, ?, ?)')
-        .run(scope, idempotencyKey, order.id, at);
+      database.prepare('INSERT INTO idempotency_keys(scope, idem_key, resource_id, request_hash, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(scope, idempotencyKey, order.id, requestHash, at);
       database.exec('COMMIT');
       store.orders.set(order.id, order);
       store.approvals.set(approvalId, usedApproval);
