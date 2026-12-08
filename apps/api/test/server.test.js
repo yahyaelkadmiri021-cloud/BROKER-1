@@ -188,3 +188,66 @@ test('only an owner can publish offers after supplier verification', async (t) =
   assert.equal((await visible.json()).length, 1);
 });
 
+test('creates supplier-backed quotes and approval tokens bound to the principal and agent', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const owner = { id: 'buyer-1', email: 'buyer@example.com', role: 'member' };
+  const secret = 'quote-test-secret-that-is-at-least-thirty-two';
+  store.users.set(owner.id, owner);
+  store.agents.set('buyer-agent', { id: 'buyer-agent', ownerId: owner.id, name: 'Buyer Agent', status: 'active', capabilities: ['procurement'] });
+  store.suppliers.set('supplier-1', {
+    id: 'supplier-1', ownerId: 'supplier-owner', name: 'Verified Shop',
+    verificationStatus: 'verified', status: 'active'
+  });
+  store.offers.set('offer-live', {
+    id: 'offer-live', supplierId: 'supplier-1', title: 'Office paper',
+    description: 'A4 paper pack', category: 'office', offerType: 'product',
+    priceMinor: 2500, currency: 'MAD', availabilityStatus: 'supplier_confirmed',
+    fulfillmentType: 'dropship', priceValidUntil: '2027-01-01T00:00:00.000Z',
+    terms: 'Supplier confirms before dispatch', returnPolicy: 'Returns within 7 days',
+    serviceAreas: [], shippingCountries: ['MA'], status: 'published'
+  });
+  store.offers.set('offer-cached', {
+    ...store.offers.get('offer-live'), id: 'offer-cached', availabilityStatus: 'cached'
+  });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const headers = { 'content-type': 'application/json', authorization: 'Bearer ' + issueToken(owner, secret) };
+
+  const quoteResponse = await fetch(base + '/api/v1/quotes', {
+    method: 'POST', headers,
+    body: JSON.stringify({ offerId: 'offer-live', agentId: 'buyer-agent', quantity: 4 })
+  });
+  assert.equal(quoteResponse.status, 201);
+  const quote = await quoteResponse.json();
+  assert.equal(quote.totalMinor, 10000);
+  assert.equal(quote.status, 'ready_for_approval');
+
+  const approvalResponse = await fetch(base + '/api/v1/approvals', {
+    method: 'POST', headers,
+    body: JSON.stringify({ quoteId: quote.id, maxTotalMinor: 10000, currency: 'MAD' })
+  });
+  assert.equal(approvalResponse.status, 201);
+  const approval = await approvalResponse.json();
+  assert.equal(approval.status, 'authorized');
+  assert.equal(approval.quoteId, quote.id);
+  assert.equal(approval.agentId, 'buyer-agent');
+
+  const cachedQuoteResponse = await fetch(base + '/api/v1/quotes', {
+    method: 'POST', headers,
+    body: JSON.stringify({ offerId: 'offer-cached', agentId: 'buyer-agent' })
+  });
+  assert.equal(cachedQuoteResponse.status, 201);
+  const cachedQuote = await cachedQuoteResponse.json();
+  assert.equal(cachedQuote.status, 'supplier_confirmation_required');
+
+  const rejectedApproval = await fetch(base + '/api/v1/approvals', {
+    method: 'POST', headers,
+    body: JSON.stringify({ quoteId: cachedQuote.id, maxTotalMinor: cachedQuote.totalMinor, currency: 'MAD' })
+  });
+  assert.equal(rejectedApproval.status, 422);
+});
+
