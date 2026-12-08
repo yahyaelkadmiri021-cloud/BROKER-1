@@ -164,3 +164,21 @@ test('an expired lease cannot be renewed by its former owner', async (t) => {
   direct.close();
   assert.equal(store.renewTaskLease('task-1', 'worker-1', 60000), false);
 });
+
+
+test('insertUnique prevents record ID collisions across persistent store instances', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-insert-unique-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+  assert.equal(first.insertUnique('orders', 'same-order', {
+    id: 'same-order', description: 'original order'
+  }), true);
+  assert.equal(second.insertUnique('orders', 'same-order', {
+    id: 'same-order', description: 'attempted overwrite'
+  }), false);
+  second.refresh('orders');
+  assert.equal(second.orders.get('same-order').description, 'original order');
+});
