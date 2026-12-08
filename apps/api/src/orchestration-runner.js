@@ -52,8 +52,16 @@ function safeErrorCode(error) {
   return /^[a-z0-9_]{1,64}$/.test(value) ? value : 'model_execution_failed';
 }
 
-export async function runOrchestrationTask(store, modelRunner, task) {
+export async function runOrchestrationTask(store, modelRunner, task, { ensureLease } = {}) {
   const latest = () => store.tasks.get(task.id) ?? task;
+  const assertLease = () => {
+    if (typeof ensureLease === 'function' && !ensureLease()) {
+      const error = new Error('orchestration worker lost its task lease');
+      error.code = 'task_lease_lost';
+      error.leaseLost = true;
+      throw error;
+    }
+  };
   const completedOutputs = () => latest().steps
     .filter((step) => step.status === 'completed' && step.result?.content)
     .map((step) => ({ role: step.role, content: step.result.content }));
@@ -69,6 +77,7 @@ export async function runOrchestrationTask(store, modelRunner, task) {
       continue;
     }
 
+    assertLease();
     const startedAt = new Date().toISOString();
     run = {
       ...run,
@@ -93,6 +102,7 @@ export async function runOrchestrationTask(store, modelRunner, task) {
             JSON.stringify(completedOutputs())
         }
       });
+      assertLease();
       const completedAt = new Date().toISOString();
       run = latest();
       run = {
@@ -112,6 +122,8 @@ export async function runOrchestrationTask(store, modelRunner, task) {
       finalModel = result.model ?? finalModel;
       finalProvider = result.provider ?? finalProvider;
     } catch (error) {
+      if (error?.leaseLost) throw error;
+      assertLease();
       const failedAt = new Date().toISOString();
       run = latest();
       const failure = { code: safeErrorCode(error), at: failedAt };
