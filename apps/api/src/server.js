@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission } from '../../../packages/core/src/index.js';
+import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
 
 function send(response, status, body) {
@@ -74,6 +74,35 @@ export function createApiServer({ store = createStore() } = {}) {
         return send(response, 200, updated);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/orders') return send(response, 200, [...store.orders.values()]);
+
+      if (request.method === 'POST' && url.pathname === '/api/v1/tasks') {
+        const body = await readJson(request);
+        if (!store.agents.has(body.createdBy)) return send(response, 400, { error: 'unknown_creator' });
+        const task = createTask({ ...body, id: body.id ?? randomUUID() });
+        store.tasks.set(task.id, task);
+        return send(response, 201, task);
+      }
+      if (request.method === 'GET' && url.pathname === '/api/v1/tasks') return send(response, 200, [...store.tasks.values()]);
+      const claimMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/claim$/);
+      if (request.method === 'POST' && claimMatch) {
+        const body = await readJson(request);
+        const task = store.tasks.get(claimMatch[1]);
+        const agent = store.agents.get(body.agentId);
+        if (!task) return send(response, 404, { error: 'task_not_found' });
+        if (!agent) return send(response, 404, { error: 'agent_not_found' });
+        const updated = assignTask(task, agent);
+        store.tasks.set(updated.id, updated);
+        return send(response, 200, updated);
+      }
+      const taskStatusMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/status$/);
+      if (request.method === 'POST' && taskStatusMatch) {
+        const body = await readJson(request);
+        const task = store.tasks.get(taskStatusMatch[1]);
+        if (!task) return send(response, 404, { error: 'task_not_found' });
+        const updated = transitionTask(task, body.status, body.actorId);
+        store.tasks.set(updated.id, updated);
+        return send(response, 200, updated);
+      }
       if (request.method === 'POST' && url.pathname === '/api/v1/quotes/commission') {
         const body = await readJson(request);
         return send(response, 200, calculateCommission(body));
