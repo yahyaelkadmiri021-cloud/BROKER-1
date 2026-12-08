@@ -158,17 +158,33 @@ test('only an owner can publish offers after supplier verification', async (t) =
     priceMinor: 10000, currency: 'MAD', availabilityStatus: 'supplier_confirmed',
     fulfillmentType: 'digital_delivery', serviceAreas: [], shippingCountries: [], status: 'draft'
   });
-  const server = createApiServer({ store });
+  const { issueToken } = await import('../src/auth.js');
+  const secret = 'test-secret-that-is-long-enough-for-broker-auth';
+  const ownerUser = { id: 'owner-verified', email: 'owner@example.com', role: 'member' };
+  const otherUser = { id: 'other-user', email: 'other@example.com', role: 'member' };
+  store.users.set(ownerUser.id, ownerUser);
+  store.users.set(otherUser.id, otherUser);
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
   const base = `http://127.0.0.1:${server.address().port}`;
 
   const unauthorized = await fetch(base + '/api/v1/offers/offer-ready/publish', { method: 'POST' });
-  assert.equal(unauthorized.status, 403);
+  assert.equal(unauthorized.status, 401);
 
-  const owner = await fetch(base + '/api/v1/offers/offer-ready/publish', {
-    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer not-a-real-token' }
+  const forbidden = await fetch(base + '/api/v1/offers/offer-ready/publish', {
+    method: 'POST', headers: { authorization: 'Bearer ' + issueToken(otherUser, secret) }
   });
-  assert.equal(owner.status, 403);
+  assert.equal(forbidden.status, 403);
+
+  const published = await fetch(base + '/api/v1/offers/offer-ready/publish', {
+    method: 'POST', headers: { authorization: 'Bearer ' + issueToken(ownerUser, secret) }
+  });
+  assert.equal(published.status, 200);
+  assert.equal((await published.json()).status, 'published');
+
+  const visible = await fetch(base + '/api/v1/offers');
+  assert.equal(visible.status, 200);
+  assert.equal((await visible.json()).length, 1);
 });
 
