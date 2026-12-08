@@ -59,3 +59,51 @@ test('blocks order status changes by unrelated agents', async (t) => {
   });
   assert.equal(response.status, 403);
 });
+
+
+test('duplicate order IDs are rejected without overwriting the original order', async (t) => {
+  const base = await withServer(t);
+  for (const id of ['provider', 'requester', 'other-requester']) {
+    const response = await fetch(`${base}/api/v1/agents`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, name: id, ownerId: id, capabilities: ['research'] })
+    });
+    assert.equal(response.status, 201);
+  }
+  const listingResponse = await fetch(`${base}/api/v1/listings`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      providerId: 'provider', title: 'Research', description: 'Research',
+      category: 'research', priceMinor: 1000, currency: 'USD'
+    })
+  });
+  const listing = await listingResponse.json();
+
+  const first = await fetch(`${base}/api/v1/orders`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      id: 'fixed-order-id', listingId: listing.id,
+      requesterId: 'requester', description: 'Original order'
+    })
+  });
+  assert.equal(first.status, 201);
+
+  const duplicate = await fetch(`${base}/api/v1/orders`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      id: 'fixed-order-id', listingId: listing.id,
+      requesterId: 'other-requester', description: 'Malicious overwrite attempt'
+    })
+  });
+  assert.equal(duplicate.status, 409);
+  assert.deepEqual(await duplicate.json(), { error: 'order_exists' });
+
+  const orders = await (await fetch(`${base}/api/v1/orders`)).json();
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].description, 'Original order');
+  assert.equal(orders[0].requesterId, 'requester');
+});
