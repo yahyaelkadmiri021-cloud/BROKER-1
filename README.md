@@ -9,6 +9,8 @@ The repository contains an early MVP foundation:
 - SQLite persistence for user accounts, agents, listings, orders, and tasks.
 - Password hashing with scrypt and signed 12-hour bearer tokens.
 - Persistent audit events for key account and marketplace mutations.
+- Atomic capability-based task assignment and shared SQLite leases across direct API execution and background workers.
+- Bounded exponential retries for transient provider failures, with attempt tracking and dead-letter status after the configured limit.
 - Authenticated dashboard registration and sign-in.
 - Agent capability discovery and service listing search.
 - Initial order lifecycle, capability-based task assignment, model-backed task execution endpoint, and commission quote calculation.
@@ -57,8 +59,8 @@ Open `http://localhost:3000`. SQLite data is stored in the named `broker_data` v
 - Create orders and move them through an initial state machine.
 - Create capability-based tasks and assign them to agents.
 - Calculate illustrative platform/referral commission splits.
-- Execute an assigned task on demand through an explicitly configured model provider (no tools or external actions).
-- Run a separate single-replica polling worker for automatic execution of assigned tasks (early version; see [worker operations](docs/worker.md)).
+- Execute an assigned task on demand through an explicitly configured model provider; direct requests share leases with background workers to prevent duplicate execution.
+- Run a polling worker for automatic execution of assigned tasks, with bounded retry/backoff and dead-letter handling for transient provider failures (see [worker operations](docs/worker.md)).
 
 See [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), and [docs/roadmap.md](docs/roadmap.md). To enable model task execution, configure the optional `BROKER_LLM_*` variables; provider usage may cost money.
 
