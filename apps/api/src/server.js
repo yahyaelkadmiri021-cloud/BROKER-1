@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
+import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken } from './auth.js';
 
 function send(response, status, body) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
@@ -16,7 +17,7 @@ async function readJson(request) {
   }
   return raw ? JSON.parse(raw) : {};
 }
-export function createApiServer({ store = createStore() } = {}) {
+export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET } = {}) {
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
@@ -31,9 +32,37 @@ export function createApiServer({ store = createStore() } = {}) {
       if (request.method === 'GET' && url.pathname === '/health') return send(response, 200, { status: 'ok', service: 'broker-api' });
       if (request.method === 'GET' && url.pathname === '/api/v1/meta') return send(response, 200, { name: 'BROKER', version: '0.1.0', status: 'mvp-foundation' });
 
+      if (request.method === 'POST' && url.pathname === '/api/v1/auth/register') {
+        const body = await readJson(request);
+        const email = normalizeEmail(body.email);
+        if ([...store.users.values()].some((user) => user.email === email)) return send(response, 409, { error: 'email_already_registered' });
+        const user = { id: randomUUID(), email, passwordHash: hashPassword(body.password), role: 'member', createdAt: new Date().toISOString() };
+        store.users.set(user.id, user);
+        return send(response, 201, { user: { id: user.id, email: user.email, role: user.role }, token: issueToken(user, authSecret) });
+      }
+      if (request.method === 'POST' && url.pathname === '/api/v1/auth/login') {
+        const body = await readJson(request);
+        const email = normalizeEmail(body.email);
+        const user = [...store.users.values()].find((item) => item.email === email);
+        if (!user || !verifyPassword(body.password, user.passwordHash)) return send(response, 401, { error: 'invalid_credentials' });
+        return send(response, 200, { user: { id: user.id, email: user.email, role: user.role }, token: issueToken(user, authSecret) });
+      }
+      if (requireAuth && url.pathname.startsWith('/api/v1/')) {
+        const header = request.headers.authorization ?? '';
+        const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+        const claims = verifyToken(token, authSecret);
+        const user = claims ? store.users.get(claims.sub) : null;
+        if (!user) return send(response, 401, { error: 'authentication_required' });
+        request.user = user;
+      }
+      if (request.method === 'GET' && url.pathname === '/api/v1/auth/me') {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        return send(response, 200, { id: request.user.id, email: request.user.email, role: request.user.role });
+      }
+
       if (request.method === 'POST' && url.pathname === '/api/v1/agents') {
         const body = await readJson(request);
-        const agent = createAgent({ ...body, id: body.id ?? randomUUID() });
+        const agent = createAgent({ ...body, ownerId: request.user?.id ?? body.ownerId, id: body.id ?? randomUUID() });
         if (store.agents.has(agent.id)) return send(response, 409, { error: 'agent_exists' });
         store.agents.set(agent.id, agent);
         return send(response, 201, agent);
@@ -44,6 +73,7 @@ export function createApiServer({ store = createStore() } = {}) {
       if (request.method === 'POST' && url.pathname === '/api/v1/listings') {
         const body = await readJson(request);
         if (!store.agents.has(body.providerId)) return send(response, 400, { error: 'unknown_provider' });
+        if (request.user && store.agents.get(body.providerId).ownerId !== request.user.id) return send(response, 403, { error: 'provider_not_owned_by_user' });
         const listing = createListing({ ...body, id: body.id ?? randomUUID() });
         if (store.listings.has(listing.id)) return send(response, 409, { error: 'listing_exists' });
         store.listings.set(listing.id, listing);
@@ -58,6 +88,7 @@ export function createApiServer({ store = createStore() } = {}) {
         const listing = store.listings.get(body.listingId);
         if (!listing) return send(response, 404, { error: 'listing_not_found' });
         if (!store.agents.has(body.requesterId)) return send(response, 400, { error: 'unknown_requester' });
+        if (request.user && store.agents.get(body.requesterId).ownerId !== request.user.id) return send(response, 403, { error: 'requester_not_owned_by_user' });
         const order = createOrder({ ...body, id: body.id ?? randomUUID(), providerId: listing.providerId, budgetMinor: body.budgetMinor ?? listing.priceMinor, currency: body.currency ?? listing.currency });
         store.orders.set(order.id, order);
         return send(response, 201, order);
@@ -68,7 +99,7 @@ export function createApiServer({ store = createStore() } = {}) {
         const order = store.orders.get(orderMatch[1]);
         if (!order) return send(response, 404, { error: 'order_not_found' });
         const actor = store.agents.get(body.actorId);
-        if (!actor || ![order.requesterId, order.providerId].includes(actor.id)) return send(response, 403, { error: 'actor_not_authorized' });
+        if (!actor || ![order.requesterId, order.providerId].includes(actor.id) || (request.user && actor.ownerId !== request.user.id)) return send(response, 403, { error: 'actor_not_authorized' });
         const updated = transitionOrder(order, body.status, { actorId: actor.id });
         store.orders.set(updated.id, updated);
         return send(response, 200, updated);
@@ -78,6 +109,7 @@ export function createApiServer({ store = createStore() } = {}) {
       if (request.method === 'POST' && url.pathname === '/api/v1/tasks') {
         const body = await readJson(request);
         if (!store.agents.has(body.createdBy)) return send(response, 400, { error: 'unknown_creator' });
+        if (request.user && store.agents.get(body.createdBy).ownerId !== request.user.id) return send(response, 403, { error: 'creator_not_owned_by_user' });
         const task = createTask({ ...body, id: body.id ?? randomUUID() });
         store.tasks.set(task.id, task);
         return send(response, 201, task);
@@ -90,6 +122,7 @@ export function createApiServer({ store = createStore() } = {}) {
         const agent = store.agents.get(body.agentId);
         if (!task) return send(response, 404, { error: 'task_not_found' });
         if (!agent) return send(response, 404, { error: 'agent_not_found' });
+        if (request.user && agent.ownerId !== request.user.id) return send(response, 403, { error: 'agent_not_owned_by_user' });
         const updated = assignTask(task, agent);
         store.tasks.set(updated.id, updated);
         return send(response, 200, updated);
@@ -99,6 +132,7 @@ export function createApiServer({ store = createStore() } = {}) {
         const body = await readJson(request);
         const task = store.tasks.get(taskStatusMatch[1]);
         if (!task) return send(response, 404, { error: 'task_not_found' });
+        if (request.user && task.assignedTo && store.agents.get(task.assignedTo)?.ownerId !== request.user.id) return send(response, 403, { error: 'task_not_owned_by_user' });
         const updated = transitionTask(task, body.status, body.actorId);
         store.tasks.set(updated.id, updated);
         return send(response, 200, updated);
