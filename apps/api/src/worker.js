@@ -32,10 +32,10 @@ function auditWorkerEvent(store, action, task, details = {}) {
   });
 }
 
-function confirmLeaseOwnership(store, taskId, workerId, leaseMs) {
+function confirmLeaseOwnership(store, taskId, workerId, leaseMs, at = Date.now()) {
   if (typeof store.renewTaskLease !== 'function') return true;
   try {
-    return store.renewTaskLease(taskId, workerId, leaseMs);
+    return store.renewTaskLease(taskId, workerId, leaseMs, at);
   } catch {
     return false;
   }
@@ -79,7 +79,7 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
   let leaseLost = false;
   const heartbeat = store.renewTaskLease
     ? setInterval(() => {
-        try { if (!store.renewTaskLease(task.id, workerId, leaseMs)) leaseLost = true; }
+        try { if (!store.renewTaskLease(task.id, workerId, leaseMs, now())) leaseLost = true; }
         catch { leaseLost = true; }
       }, Math.max(10, Math.floor(leaseMs / 3)))
     : null;
@@ -94,7 +94,7 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
     store.tasks.set(started.id, started);
 
     const result = await modelRunner({ agent, task: started });
-    if (leaseLost || !confirmLeaseOwnership(store, task.id, workerId, leaseMs)) {
+    if (leaseLost || !confirmLeaseOwnership(store, task.id, workerId, leaseMs, now())) {
       leaseLost = true;
       return [{ taskId: task.id, status: 'lease_lost' }];
     }
@@ -108,7 +108,7 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
     auditWorkerEvent(store, 'task.completed', completed, { attemptCount: started.attemptCount });
     return [{ taskId: task.id, status: 'completed', attemptCount: started.attemptCount }];
   } catch (error) {
-    if (leaseLost || (started && !confirmLeaseOwnership(store, task.id, workerId, leaseMs))) {
+    if (leaseLost || (started && !confirmLeaseOwnership(store, task.id, workerId, leaseMs, now()))) {
       leaseLost = true;
       return [{ taskId: task.id, status: 'lease_lost' }];
     }
