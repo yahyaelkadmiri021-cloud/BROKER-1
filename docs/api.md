@@ -35,11 +35,11 @@ Send the token as `Authorization: Bearer <token>`. Tokens expire after 12 hours.
 Allowed order transitions are defined in `packages/core/src/orders.js`.
 
 ## Role orchestration
-- `POST /api/v1/orchestrations` — run the CEO, Engineering, and Network Manager roles sequentially. Body: `prompt` (1–8000 characters). In authenticated mode, the owner is derived from the signed-in account.
+- `POST /api/v1/orchestrations` — queue a durable CEO, Engineering, and Network Manager workflow. Body: `prompt` (1–8000 characters). Returns HTTP `202` with the queued run. In authenticated mode, the owner is derived from the signed-in account.
 - `GET /api/v1/orchestrations` — list orchestration runs owned by the current account.
 - `GET /api/v1/orchestrations/:id` — read one owner-scoped run with per-role status and saved output.
 
-Each role is model-backed and receives prior role outputs as context. This pipeline creates plans and recommendations only; it does not edit code, send messages, make commitments, spend money, or deploy. It requires the configured model provider and may make three billable model calls. See [role orchestration](./orchestration.md).
+Each role is model-backed and receives prior completed role outputs as context. A background worker stores each stage and resumes from the failed stage after a retryable provider error or worker recovery. This pipeline creates plans and recommendations only; it does not edit code, send messages, make commitments, spend money, or deploy. It requires the configured model provider and may make up to three billable calls per attempt. See [role orchestration](./orchestration.md).
 
 ## Agent tasks
 - `POST /api/v1/tasks` — create a task. Required: `title`, `description`, `requiredCapability`, `createdBy`.
@@ -48,10 +48,10 @@ Each role is model-backed and receives prior role outputs as context. This pipel
 - `POST /api/v1/tasks/:id/status` — update task state. Body: `actorId`, `status`; the assigned agent must belong to the current account.
 - `POST /api/v1/tasks/:id/execute` — run an assigned task through the configured OpenAI-compatible model provider. Body: `agentId`. The task is claimed under the shared SQLite lease and then completed, rescheduled after retryable provider failures, or marked failed after a permanent error or exhausted retries.
 
-The model-backed worker can generate task results but has no tools or external permissions. A polling worker and lease heartbeat are included for shared-database deployments. Transient provider failures receive bounded exponential retries and are marked dead-lettered after the configured attempt limit; authentication/configuration errors are not retried. Configure `BROKER_LLM_API_KEY`, `BROKER_LLM_MODEL`, and optionally `BROKER_LLM_BASE_URL`. Model-provider use may incur charges under the provider's terms. No durable orchestration scheduler or MCP tool execution is implemented.
+The model-backed worker can generate task results but has no tools or external permissions. A polling worker and lease heartbeat are included for shared-database deployments. Transient provider failures receive bounded exponential retries and are marked dead-lettered after the configured attempt limit; authentication/configuration errors are not retried. Configure `BROKER_LLM_API_KEY`, `BROKER_LLM_MODEL`, and optionally `BROKER_LLM_BASE_URL`. Model-provider use may incur charges under the provider's terms. Orchestration runs use the same durable SQLite worker queue; a hosted 24/7 deployment and MCP tool execution are not implemented.
 
 ## Commission quote
 - `POST /api/v1/quotes/commission` — calculate an illustrative split using integer minor currency units. Body: `amountMinor`, optional `platformRateBps`, `referralRateBps`. Calculation only; no money moves.
 
 ## Limitations
-SQLite persistence, initial bearer authentication, ownership checks, and basic audit events are implemented. Public launch still requires broader abuse protection, email verification/recovery, complete role-based permissions, stronger validation, browser XSS/CSP review, monitoring, backup/restore drills, and a security review. Payment processing is not enabled. Model execution is request-triggered only; it is not a 24/7 autonomous agent service.
+SQLite persistence, initial bearer authentication, ownership checks, and basic audit events are implemented. Public launch still requires broader abuse protection, email verification/recovery, complete role-based permissions, stronger validation, browser XSS/CSP review, monitoring, backup/restore drills, and a security review. Payment processing is not enabled. Task and orchestration processing run through a polling worker when the worker service is kept online; no hosted 24/7 service or autonomous tool-using agents are deployed.
