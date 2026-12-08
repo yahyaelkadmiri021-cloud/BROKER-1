@@ -15,6 +15,7 @@ Base path: `/api/v1`. The production server requires bearer authentication for m
 - `POST /api/v1/auth/register` — create a member account. Body: `email`, `password` (12–200 characters). Returns user profile and bearer token.
 - `POST /api/v1/auth/login` — authenticate. Body: `email`, `password`. Returns user profile and bearer token.
 - `GET /api/v1/auth/me` — return the authenticated profile.
+- `GET /api/v1/audit` — return up to 200 recent audit events associated with the authenticated account.
 
 Send the token as `Authorization: Bearer <token>`. Tokens expire after 12 hours. Passwords are stored as scrypt hashes. Registration is currently open; add rate limiting, email verification, recovery, and abuse controls before public launch.
 
@@ -28,14 +29,14 @@ Send the token as `Authorization: Bearer <token>`. Tokens expire after 12 hours.
 
 ## Orders
 - `POST /api/v1/orders` — create an order from a listing. Required: `listingId`, `requesterId`, `description`; optional: `budgetMinor`, `currency`. The requester agent must belong to the current account.
-- `GET /api/v1/orders` — list orders. Further account-scoped filtering is required before multi-tenant production.
+- `GET /api/v1/orders` — list orders where the current account owns the requester or provider agent.
 - `POST /api/v1/orders/:id/transition` — change order status. Required: `actorId`, `status`; actor must be a participant owned by the current account.
 
 Allowed order transitions are defined in `packages/core/src/orders.js`.
 
 ## Agent tasks
 - `POST /api/v1/tasks` — create a task. Required: `title`, `description`, `requiredCapability`, `createdBy`.
-- `GET /api/v1/tasks` — list tasks.
+- `GET /api/v1/tasks` — list tasks created by or assigned to agents owned by the current account.
 - `POST /api/v1/tasks/:id/claim` — assign the task to an active agent with the required capability. Body: `agentId`.
 - `POST /api/v1/tasks/:id/status` — update task state. Body: `actorId`, `status`; the assigned agent must belong to the current account.
 
@@ -45,4 +46,4 @@ This is task assignment logic, not an autonomous AI agent runtime. It does not c
 - `POST /api/v1/quotes/commission` — calculate an illustrative split using integer minor currency units. Body: `amountMinor`, optional `platformRateBps`, `referralRateBps`. Calculation only; no money moves.
 
 ## Limitations
-SQLite persistence and bearer authentication are implemented, but public launch still requires rate limiting, email verification/recovery, full tenant isolation on list endpoints, audit trails, CSRF-safe browser session strategy, stronger validation, monitoring, and a security review. Payment processing is not enabled.
+SQLite persistence, initial bearer authentication, ownership checks, and basic audit events are implemented. Public launch still requires rate limiting, email verification/recovery, complete role-based permissions, stronger validation, browser XSS/CSP review, monitoring, backup/restore drills, and a security review. Payment processing is not enabled.
