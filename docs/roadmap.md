@@ -27,9 +27,11 @@
 - [x] Implement atomic task leases and recovery after worker lease expiry.
 - [x] Add worker lease heartbeats to protect long-running model calls.
 - [x] Add sequential model-backed CEO, Engineering, and Network Manager orchestration with saved outputs and owner-scoped API reads.
-- [ ] Add bounded retries/backoff, dead-letter handling, and provider lifecycle.
+- [x] Add bounded retries/backoff and dead-letter handling for transient task-provider failures.
+- [x] Make task assignment and API-triggered execution atomic with shared worker leases.
+- [ ] Complete provider lifecycle management and recovery policies.
 - [ ] Implement permissioned tool adapters and MCP integration.
-- [ ] Add durable scheduling, retries, monitoring, and traceable execution.
+- [ ] Add durable orchestration scheduling, monitoring, and expanded execution traces.
 - [ ] Add human approval gates for consequential actions.
 
 ## Phase 3 — Trust and business model
