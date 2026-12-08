@@ -19,7 +19,7 @@ Both services share the `broker_data` volume and use the same `BROKER_DB_PATH`. 
 - Only explicitly classified transient provider failures are retried: HTTP 408, 429, 5xx, request timeouts, and selected transient network errors.
 - Authentication/configuration errors, other 4xx responses, invalid JSON, and empty completions fail immediately without retry.
 - The default maximum is 3 total attempts, including the first attempt. Configure `BROKER_WORKER_MAX_ATTEMPTS` from 1 to 10.
-- Retry delays use exponential backoff: 5 seconds, 10 seconds, then 20 seconds by default. Configure `BROKER_WORKER_RETRY_BASE_MS` (minimum 100 ms) and `BROKER_WORKER_RETRY_MAX_MS` (maximum 1 hour).
+- Retry delays use exponential backoff: 5 seconds, then 10 seconds by default; later attempts continue to 20 seconds and are capped. Configure `BROKER_WORKER_RETRY_BASE_MS` (minimum 100 ms) and `BROKER_WORKER_RETRY_MAX_MS` (maximum 1 hour).
 - A retry remains `assigned` but carries a durable `nextAttemptAt`; task claiming will not pick it up before that timestamp. Every retry and terminal failure is recorded in task events and the audit collection.
 - When the maximum attempt count is exhausted after transient failures, the task becomes `failed` with `deadLettered: true` and a `task.dead_lettered` audit event. No raw provider response or secret is stored in failure metadata.
 
