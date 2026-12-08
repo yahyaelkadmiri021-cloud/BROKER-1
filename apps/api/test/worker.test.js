@@ -168,3 +168,30 @@ test('worker heartbeat renews a lease while a long model call is running', async
   assert.equal((await running)[0].status, 'completed');
   assert.equal(first.tasks.get('task-1').status, 'completed');
 });
+
+
+test('a worker that loses its lease cannot overwrite the next worker state', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-lease-fencing-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+  first.agents.set('agent-1', { id: 'agent-1', status: 'active', capabilities: ['research'] });
+  first.tasks.set('task-1', { id: 'task-1', assignedTo: 'agent-1', status: 'assigned', events: [], title: 'Leased task' });
+  let finish;
+  const running = runAssignedTasks(first, async () => {
+    await new Promise((resolve) => { finish = resolve; });
+    return { content: 'Stale result', model: 'test-model', provider: 'test' };
+  }, 'worker-1');
+  assert.equal(typeof finish, 'function');
+  assert.equal(first.releaseTaskLease('task-1', 'worker-1'), true);
+  const nextOwner = second.claimNextTask('worker-2', 60000);
+  assert.equal(nextOwner.status, 'assigned');
+  finish();
+  assert.deepEqual(await running, [{ taskId: 'task-1', status: 'lease_lost' }]);
+  first.refresh('tasks');
+  assert.equal(first.tasks.get('task-1').status, 'assigned');
+  assert.equal(first.tasks.get('task-1').result, undefined);
+  assert.equal(second.releaseTaskLease('task-1', 'worker-2'), true);
+});
