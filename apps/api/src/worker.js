@@ -109,8 +109,8 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
     delete completed.nextAttemptAt;
     delete completed.failure;
     store.tasks.set(completed.id, completed);
-    auditWorkerEvent(store, task.kind === 'orchestration' ? 'orchestration.completed' : 'task.completed', completed, { attemptCount: activeTask.attemptCount });
-    return [{ taskId: task.id, status: 'completed', attemptCount: activeTask.attemptCount }];
+    auditWorkerEvent(store, task.kind === 'orchestration' ? 'orchestration.completed' : 'task.completed', completed, { attemptCount: latestTask.attemptCount });
+    return [{ taskId: task.id, status: 'completed', attemptCount: latestTask.attemptCount }];
   } catch (error) {
     if (leaseLost || (started && !confirmLeaseOwnership(store, task.id, workerId, leaseMs, now()))) {
       leaseLost = true;
@@ -131,8 +131,8 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
           nextAttemptAt,
           lastErrorCode: code,
           failure: { code, at },
-          events: [...(started.events ?? []), {
-            type: 'task.retry_scheduled',
+          events: [...(activeTask.events ?? []), {
+            type: task.kind === 'orchestration' ? 'orchestration.retry_scheduled' : 'task.retry_scheduled',
             attempt: activeTask.attemptCount,
             maxAttempts: activeTask.maxAttempts,
             nextAttemptAt,
@@ -154,7 +154,7 @@ export async function runAssignedTasks(store, modelRunner = runTaskWithModel, wo
         ...transitionTask(activeTask, 'failed', agent.id),
         lastErrorCode: code,
         failure: { code, at },
-        deadLettered: retryable && started.attemptCount >= started.maxAttempts
+        deadLettered: retryable && activeTask.attemptCount >= activeTask.maxAttempts
       };
       if (failed.deadLettered) {
         failed.events = [...failed.events, { type: 'task.dead_lettered', attempt: activeTask.attemptCount, errorCode: code, at }];
