@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
@@ -7,7 +7,6 @@ import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken }
 import { runTaskWithModel } from './model-client.js';
 import { runAssignedTasks } from './worker.js';
 import { ORCHESTRATION_AGENT_ID, ORCHESTRATION_ROLES, createOrchestrationTask } from './orchestration-runner.js';
-import { randomBytes } from 'node:crypto';
 import { buildGoogleAuthorizationUrl, createPkcePair, exchangeGoogleCode, encryptYouTubeTokens, decryptYouTubeTokens, fetchConnectedYouTubeChannel } from './youtube.js';
 
 const SECURITY_HEADERS = Object.freeze({
@@ -170,9 +169,12 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           codeVerifier: pending.verifier
         });
         const channel = await fetchConnectedYouTubeChannel({ accessToken: tokens.access_token });
+        const previousTokens = owner.youtubeConnection?.encryptedTokens
+          ? decryptYouTubeTokens(owner.youtubeConnection.encryptedTokens, process.env.YOUTUBE_TOKEN_ENCRYPTION_KEY)
+          : null;
         const encryptedTokens = encryptYouTubeTokens({
           access_token: tokens.access_token,
-          refresh_token: tokens.refresh_token ?? null,
+          refresh_token: tokens.refresh_token ?? previousTokens?.refresh_token ?? null,
           expiry_date: Date.now() + Number(tokens.expires_in ?? 3600) * 1000,
           token_type: tokens.token_type ?? 'Bearer'
         }, process.env.YOUTUBE_TOKEN_ENCRYPTION_KEY);
