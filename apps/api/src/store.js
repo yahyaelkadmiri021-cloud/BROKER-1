@@ -54,6 +54,27 @@ export function createStore({ dbPath = null } = {}) {
       memory.users.set(user.id, user);
       return true;
     };
+    memory.requestOrchestrationCancellation = (taskId, ownerId, at = new Date().toISOString()) => {
+      const task = memory.tasks.get(taskId);
+      if (!task || task.kind !== 'orchestration' || (ownerId && task.ownerId !== ownerId)) {
+        const error = new Error('orchestration not found'); error.code = 'orchestration_not_found'; throw error;
+      }
+      if (['completed', 'failed', 'cancelled'].includes(task.status)) {
+        return { accepted: false, status: task.status };
+      }
+      const immediate = task.status !== 'in_progress';
+      const updated = {
+        ...task,
+        ...(immediate ? { status: 'cancelled', cancelledAt: at } : { cancelRequestedAt: at }),
+        updatedAt: at,
+        events: [...(task.events ?? []), {
+          type: immediate ? 'orchestration.cancelled' : 'orchestration.cancel_requested',
+          at
+        }]
+      };
+      memory.tasks.set(taskId, updated);
+      return { accepted: true, status: updated.status, cancellationRequested: !immediate };
+    };
     memory.consumeRateLimit = (key, limit, windowMs, now = Date.now()) => {
       if (typeof key !== 'string' || !key) throw new TypeError('rate limit key is required');
       if (!Number.isInteger(limit) || limit < 1) throw new TypeError('rate limit must be a positive integer');
@@ -147,6 +168,41 @@ export function createStore({ dbPath = null } = {}) {
       database.exec('COMMIT');
       store.users.set(user.id, user);
       return true;
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
+  store.requestOrchestrationCancellation = (taskId, ownerId, at = new Date().toISOString()) => {
+    const now = Date.parse(at);
+    if (!Number.isFinite(now)) throw new TypeError('cancellation time must be valid');
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'tasks' AND id = ?").get(taskId);
+      const task = row ? JSON.parse(row.value) : null;
+      if (!task || task.kind !== 'orchestration' || (ownerId && task.ownerId !== ownerId)) {
+        const error = new Error('orchestration not found'); error.code = 'orchestration_not_found'; throw error;
+      }
+      if (['completed', 'failed', 'cancelled'].includes(task.status)) {
+        database.exec('COMMIT');
+        return { accepted: false, status: task.status };
+      }
+      const lease = database.prepare('SELECT expires_at FROM task_leases WHERE task_id = ?').get(taskId);
+      const workerActive = task.status === 'in_progress' && lease && lease.expires_at > now;
+      const updated = {
+        ...task,
+        ...(workerActive ? { cancelRequestedAt: at } : { status: 'cancelled', cancelledAt: at }),
+        updatedAt: at,
+        events: [...(task.events ?? []), {
+          type: workerActive ? 'orchestration.cancel_requested' : 'orchestration.cancelled',
+          at
+        }]
+      };
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'tasks' AND id = ?")
+        .run(JSON.stringify(updated), at, taskId);
+      database.exec('COMMIT');
+      store.tasks.set(taskId, updated);
+      return { accepted: true, status: updated.status, cancellationRequested: Boolean(workerActive) };
     } catch (error) {
       try { database.exec('ROLLBACK'); } catch {}
       throw error;
