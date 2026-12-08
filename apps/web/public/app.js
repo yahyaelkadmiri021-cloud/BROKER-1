@@ -81,6 +81,25 @@ function renderOrchestrations(runs) {
     const card = element('article', 'result');
     card.append(element('strong', '', 'Role run · ' + run.status));
     card.append(element('p', 'muted', new Date(run.createdAt).toLocaleString()));
+    if (run.cancelRequestedAt) {
+      card.append(element('p', 'muted', 'Cancellation requested; the current model call will finish before the worker stops.'));
+    } else if (['assigned', 'in_progress'].includes(run.status)) {
+      const cancel = element('button', 'button secondary', 'Cancel run');
+      cancel.type = 'button';
+      cancel.addEventListener('click', async () => {
+        cancel.disabled = true;
+        try {
+          await api('/api/v1/orchestrations/' + encodeURIComponent(run.id) + '/cancel', { method: 'POST' });
+          status('Cancellation requested for this role run.');
+          await refresh();
+          monitorOrchestration(run.id);
+        } catch (error) {
+          cancel.disabled = false;
+          status(error.message, true);
+        }
+      });
+      card.append(cancel);
+    }
     for (const step of run.steps || []) {
       const section = element('section', 'role-step');
       section.append(element('strong', '', step.name + ' · ' + step.status));
