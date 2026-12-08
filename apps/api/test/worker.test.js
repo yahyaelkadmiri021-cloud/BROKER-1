@@ -6,42 +6,136 @@ import { join } from 'node:path';
 import { createStore } from '../src/store.js';
 import { runAssignedTasks } from '../src/worker.js';
 
-test('worker executes an assigned task and stores the result', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'broker-worker-'));
+async function makeStore(t, prefix = 'broker-worker-') {
+  const directory = await mkdtemp(join(tmpdir(), prefix));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const store = createStore({ dbPath: join(directory, 'broker.sqlite') });
   t.after(() => store.close());
   store.agents.set('agent-1', { id: 'agent-1', status: 'active', capabilities: ['research'] });
-  store.tasks.set('task-1', { id: 'task-1', assignedTo: 'agent-1', status: 'assigned', events: [], title: 'Find providers' });
-  const outcomes = await runAssignedTasks(store, async ({ task }) => ({ content: 'Finished: ' + task.title, model: 'test-model', provider: 'test' }), 'worker-1');
-  assert.deepEqual(outcomes, [{ taskId: 'task-1', status: 'completed' }]);
+  return store;
+}
+
+function addTask(store, id = 'task-1') {
+  store.tasks.set(id, { id, assignedTo: 'agent-1', status: 'assigned', events: [], title: 'Find providers' });
+}
+
+test('worker executes an assigned task and stores the result', async (t) => {
+  const store = await makeStore(t);
+  addTask(store);
+  const outcomes = await runAssignedTasks(store, async ({ task }) => ({
+    content: 'Finished: ' + task.title, model: 'test-model', provider: 'test'
+  }), 'worker-1');
+  assert.deepEqual(outcomes, [{ taskId: 'task-1', status: 'completed', attemptCount: 1 }]);
   assert.equal(store.tasks.get('task-1').result.content, 'Finished: Find providers');
+  assert.equal(store.tasks.get('task-1').attemptCount, 1);
   assert.equal(store.releaseTaskLease('task-1', 'worker-1'), false);
 });
 
-test('an active lease prevents a second worker from claiming the same task', async (t) => {
+test('a transient error is retried only after its scheduled time, then succeeds', async (t) => {
+  const store = await makeStore(t);
+  addTask(store);
+  let clock = Date.UTC(2026, 0, 1);
+  const options = { now: () => clock, retryBaseMs: 100, maxAttempts: 3 };
+  const first = await runAssignedTasks(store, async () => {
+    const error = new Error('temporary upstream failure');
+    error.retryable = true;
+    error.code = 'provider_http_503';
+    throw error;
+  }, 'worker-1', options);
+  assert.equal(first[0].status, 'retry_scheduled');
+  assert.equal(store.tasks.get('task-1').status, 'assigned');
+  assert.equal(store.tasks.get('task-1').attemptCount, 1);
+  assert.equal(Date.parse(store.tasks.get('task-1').nextAttemptAt), clock + 100);
+  assert.equal(store.audit.values().next().value.action, 'task.retry_scheduled');
+
+  const tooEarly = await runAssignedTasks(store, async () => {
+    throw new Error('must not execute before due time');
+  }, 'worker-2', options);
+  assert.deepEqual(tooEarly, []);
+
+  clock += 100;
+  const second = await runAssignedTasks(store, async () => ({
+    content: 'Recovered', model: 'test-model', provider: 'test'
+  }), 'worker-2', options);
+  assert.deepEqual(second, [{ taskId: 'task-1', status: 'completed', attemptCount: 2 }]);
+  assert.equal(store.tasks.get('task-1').result.content, 'Recovered');
+  assert.equal(store.tasks.get('task-1').nextAttemptAt, undefined);
+});
+
+test('permanent errors fail immediately without scheduling another attempt', async (t) => {
+  const store = await makeStore(t);
+  addTask(store);
+  const result = await runAssignedTasks(store, async () => {
+    const error = new Error('invalid provider credentials');
+    error.code = 'provider_http_401';
+    throw error;
+  }, 'worker-1', { retryBaseMs: 100 });
+  assert.deepEqual(result, [{
+    taskId: 'task-1', status: 'failed', reason: 'provider_http_401', attemptCount: 1
+  }]);
+  const task = store.tasks.get('task-1');
+  assert.equal(task.status, 'failed');
+  assert.equal(task.nextAttemptAt, undefined);
+  assert.equal(task.deadLettered, false);
+  assert.equal([...store.audit.values()].some((event) => event.action === 'task.retry_scheduled'), false);
+});
+
+test('a transient failure is dead-lettered after the maximum attempts', async (t) => {
+  const store = await makeStore(t);
+  addTask(store);
+  let clock = Date.UTC(2026, 0, 1);
+  const options = { now: () => clock, retryBaseMs: 100, maxAttempts: 2 };
+  const failTransiently = async () => {
+    const error = new Error('upstream unavailable');
+    error.retryable = true;
+    error.code = 'provider_network_error';
+    throw error;
+  };
+  assert.equal((await runAssignedTasks(store, failTransiently, 'worker-1', options))[0].status, 'retry_scheduled');
+  clock += 100;
+  const final = await runAssignedTasks(store, failTransiently, 'worker-2', options);
+  assert.equal(final[0].status, 'dead_lettered');
+  assert.equal(store.tasks.get('task-1').status, 'failed');
+  assert.equal(store.tasks.get('task-1').attemptCount, 2);
+  assert.equal(store.tasks.get('task-1').deadLettered, true);
+  assert.equal([...store.audit.values()].some((event) => event.action === 'task.dead_lettered'), true);
+});
+
+test('an active lease prevents a second worker from executing the same task', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'broker-lease-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const dbPath = join(directory, 'broker.sqlite');
   const first = createStore({ dbPath });
   const second = createStore({ dbPath });
   t.after(() => { first.close(); second.close(); });
+  first.agents.set('agent-1', { id: 'agent-1', status: 'active', capabilities: ['research'] });
   first.tasks.set('task-1', { id: 'task-1', assignedTo: 'agent-1', status: 'assigned', events: [] });
-  assert.equal(first.claimNextTask('worker-1', 60000).id, 'task-1');
-  assert.equal(second.claimNextTask('worker-2', 60000), null);
-  assert.equal(first.releaseTaskLease('task-1', 'worker-1'), true);
-  assert.equal(second.claimNextTask('worker-2', 60000).id, 'task-1');
+  second.refresh('agents');
+  let release;
+  let calls = 0;
+  const executing = runAssignedTasks(first, async () => {
+    calls += 1;
+    await new Promise((resolve) => { release = resolve; });
+    return { content: 'Done', model: 'test-model', provider: 'test' };
+  }, 'worker-1');
+  assert.equal(calls, 1);
+  const blocked = await runAssignedTasks(second, async () => {
+    calls += 1;
+    return { content: 'Duplicate', model: 'test-model', provider: 'test' };
+  }, 'worker-2');
+  assert.deepEqual(blocked, []);
+  assert.equal(calls, 1);
+  release();
+  assert.equal((await executing)[0].status, 'completed');
 });
 
 test('an expired lease recovers a task left in progress', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'broker-recovery-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const store = createStore({ dbPath: join(directory, 'broker.sqlite') });
-  t.after(() => store.close());
+  const store = await makeStore(t, 'broker-recovery-');
   store.tasks.set('task-1', { id: 'task-1', assignedTo: 'agent-1', status: 'in_progress', events: [] });
   const { DatabaseSync } = await import('node:sqlite');
   const direct = new DatabaseSync(store.databasePath);
-  direct.prepare('INSERT INTO task_leases(task_id, worker_id, expires_at) VALUES (?, ?, ?)').run('task-1', 'dead-worker', Date.now() - 1);
+  direct.prepare('INSERT INTO task_leases(task_id, worker_id, expires_at) VALUES (?, ?, ?)')
+    .run('task-1', 'dead-worker', Date.now() - 1);
   direct.close();
   const recovered = store.claimNextTask('worker-2', 60000);
   assert.equal(recovered.status, 'assigned');
@@ -71,6 +165,6 @@ test('worker heartbeat renews a lease while a long model call is running', async
   await new Promise((resolve) => setTimeout(resolve, 150));
   assert.equal(second.claimNextTask('worker-2', 90), null);
   finish();
-  assert.deepEqual(await running, [{ taskId: 'task-1', status: 'completed' }]);
+  assert.equal((await running)[0].status, 'completed');
   assert.equal(first.tasks.get('task-1').status, 'completed');
 });
