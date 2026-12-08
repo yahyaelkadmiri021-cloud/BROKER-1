@@ -34,7 +34,30 @@ class PersistentMap extends Map {
 }
 
 export function createStore({ dbPath = null } = {}) {
-  if (!dbPath) return { agents: new Map(), listings: new Map(), orders: new Map(), tasks: new Map(), users: new Map(), audit: new Map(), close() {} };
+  if (!dbPath) {
+    const memory = {
+      agents: new Map(), listings: new Map(), orders: new Map(),
+      tasks: new Map(), users: new Map(), audit: new Map(), close() {}
+    };
+    memory.rateLimits = new Map();
+    memory.consumeRateLimit = (key, limit, windowMs, now = Date.now()) => {
+      if (typeof key !== 'string' || !key) throw new TypeError('rate limit key is required');
+      if (!Number.isInteger(limit) || limit < 1) throw new TypeError('rate limit must be a positive integer');
+      if (!Number.isInteger(windowMs) || windowMs < 1) throw new TypeError('rate limit window must be a positive integer');
+      if (!Number.isFinite(now)) throw new TypeError('rate limit time must be finite');
+      const current = memory.rateLimits.get(key);
+      if (!current || now - current.windowStartedAt >= windowMs || now < current.windowStartedAt) {
+        memory.rateLimits.set(key, { windowStartedAt: now, requestCount: 1 });
+        return { allowed: true, remaining: limit - 1, resetAt: now + windowMs };
+      }
+      if (current.requestCount >= limit) {
+        return { allowed: false, remaining: 0, resetAt: current.windowStartedAt + windowMs };
+      }
+      current.requestCount += 1;
+      return { allowed: true, remaining: limit - current.requestCount, resetAt: current.windowStartedAt + windowMs };
+    };
+    return memory;
+  }
   const path = resolve(dbPath);
   mkdirSync(dirname(path), { recursive: true });
   const database = new DatabaseSync(path);
@@ -51,6 +74,10 @@ export function createStore({ dbPath = null } = {}) {
     CREATE INDEX IF NOT EXISTS records_collection_updated ON records(collection, updated_at);
     CREATE TABLE IF NOT EXISTS task_leases (task_id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, expires_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS task_leases_expiry ON task_leases(expires_at);
+    CREATE TABLE IF NOT EXISTS rate_limits (
+      rate_key TEXT PRIMARY KEY, window_started_at INTEGER NOT NULL, request_count INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS rate_limits_window ON rate_limits(window_started_at);
   `);
   const schema = database.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='records'").get()?.sql ?? '';
   if (!schema.includes("'audit'")) {
@@ -76,8 +103,37 @@ export function createStore({ dbPath = null } = {}) {
   }
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (1, ?)').run(new Date().toISOString());
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (2, ?)').run(new Date().toISOString());
+  database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (3, ?)').run(new Date().toISOString());
   const store = Object.fromEntries(collections.map((name) => [name, new PersistentMap(database, name)]));
   store.refresh = (...names) => { for (const name of names.length ? names : collections) store[name]?.refresh(); };
+  store.consumeRateLimit = (key, limit, windowMs, now = Date.now()) => {
+    if (typeof key !== 'string' || !key) throw new TypeError('rate limit key is required');
+    if (!Number.isInteger(limit) || limit < 1) throw new TypeError('rate limit must be a positive integer');
+    if (!Number.isInteger(windowMs) || windowMs < 1) throw new TypeError('rate limit window must be a positive integer');
+    if (!Number.isFinite(now)) throw new TypeError('rate limit time must be finite');
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const current = database.prepare('SELECT window_started_at, request_count FROM rate_limits WHERE rate_key = ?').get(key);
+      if (!current || now - current.window_started_at >= windowMs || now < current.window_started_at) {
+        database.prepare('INSERT INTO rate_limits(rate_key, window_started_at, request_count) VALUES (?, ?, 1) ON CONFLICT(rate_key) DO UPDATE SET window_started_at=excluded.window_started_at, request_count=1')
+          .run(key, now);
+        database.prepare('DELETE FROM rate_limits WHERE window_started_at < ?').run(now - 86400000);
+        database.exec('COMMIT');
+        return { allowed: true, remaining: limit - 1, resetAt: now + windowMs };
+      }
+      if (current.request_count >= limit) {
+        database.exec('COMMIT');
+        return { allowed: false, remaining: 0, resetAt: current.window_started_at + windowMs };
+      }
+      const requestCount = current.request_count + 1;
+      database.prepare('UPDATE rate_limits SET request_count = ? WHERE rate_key = ?').run(requestCount, key);
+      database.exec('COMMIT');
+      return { allowed: true, remaining: limit - requestCount, resetAt: current.window_started_at + windowMs };
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
   store.assignTaskToAgent = (taskId, agentId, expectedOwnerId = null, at = new Date().toISOString()) => {
     database.exec('BEGIN IMMEDIATE');
     try {
