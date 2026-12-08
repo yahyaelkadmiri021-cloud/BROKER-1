@@ -179,17 +179,21 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/offers') {
         const max = url.searchParams.get('maxPriceMinor');
-        const results = searchOffers([...store.offers.values()], {
-          query: url.searchParams.get('q') ?? undefined,
-          category: url.searchParams.get('category') ?? undefined,
-          offerType: url.searchParams.get('offerType') ?? undefined,
-          currency: url.searchParams.get('currency') ?? undefined,
-          maxPriceMinor: max === null ? undefined : Number(max),
-          fulfillmentType: url.searchParams.get('fulfillmentType') ?? undefined,
-          availabilityStatus: url.searchParams.get('availabilityStatus') ?? undefined,
-          serviceArea: url.searchParams.get('serviceArea') ?? undefined,
-          shippingCountry: url.searchParams.get('shippingCountry') ?? undefined
-        });
+        const mine = url.searchParams.get('mine') === 'true';
+        if (mine && !request.user) return send(response, 401, { error: 'authentication_required' });
+        const results = mine
+          ? [...store.offers.values()].filter((offer) => store.suppliers.get(offer.supplierId)?.ownerId === request.user.id)
+          : searchOffers([...store.offers.values()], {
+              query: url.searchParams.get('q') ?? undefined,
+              category: url.searchParams.get('category') ?? undefined,
+              offerType: url.searchParams.get('offerType') ?? undefined,
+              currency: url.searchParams.get('currency') ?? undefined,
+              maxPriceMinor: max === null ? undefined : Number(max),
+              fulfillmentType: url.searchParams.get('fulfillmentType') ?? undefined,
+              availabilityStatus: url.searchParams.get('availabilityStatus') ?? undefined,
+              serviceArea: url.searchParams.get('serviceArea') ?? undefined,
+              shippingCountry: url.searchParams.get('shippingCountry') ?? undefined
+            });
         return send(response, 200, results);
       }
       const offerStatusMatch = url.pathname.match(/^\/api\/v1\/offers\/([^/]+)\/publish$/);
