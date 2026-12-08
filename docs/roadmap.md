@@ -22,7 +22,8 @@
 ## Phase 2 — Agent network
 - [x] Add capability-based task assignment primitives and API endpoints.
 - [x] Define CEO, Engineering, and Network Manager role contracts.
-- [ ] Implement model-backed agent runtime and provider configuration.
+- [x] Add on-demand OpenAI-compatible model worker endpoint for assigned tasks.
+- [ ] Implement continuous autonomous agent runtime, scheduling, and provider lifecycle.
 - [ ] Implement permissioned tool adapters and MCP integration.
 - [ ] Add durable scheduling, retries, monitoring, and traceable execution.
 - [ ] Add human approval gates for consequential actions.
