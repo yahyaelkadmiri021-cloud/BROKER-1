@@ -37,3 +37,39 @@ test('serves the dashboard from the API origin', async (t) => {
   assert.match(response.headers.get('content-type'), /text\/html/);
   assert.match(await response.text(), /BROKER/);
 });
+
+test('direct task execution shares the worker execution path and returns the result', async (t) => {
+  const server = createApiServer({
+    modelRunner: async ({ task }) => ({
+      content: 'Executed: ' + task.title,
+      model: 'test-model',
+      provider: 'test'
+    })
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = async (path, body) => fetch(base + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  await post('/api/v1/agents', { id: 'creator', name: 'Creator', ownerId: 'creator', capabilities: ['planning'] });
+  await post('/api/v1/agents', { id: 'worker', name: 'Worker', ownerId: 'worker', capabilities: ['research'] });
+  const created = await post('/api/v1/tasks', {
+    title: 'Research suppliers', description: 'Find three suppliers',
+    requiredCapability: 'research', createdBy: 'creator'
+  });
+  const task = await created.json();
+  assert.equal(created.status, 201);
+  assert.equal((await post(`/api/v1/tasks/${task.id}/claim`, { agentId: 'worker' })).status, 200);
+
+  const executed = await post(`/api/v1/tasks/${task.id}/execute`, { agentId: 'worker' });
+  assert.equal(executed.status, 200);
+  const completed = await executed.json();
+  assert.equal(completed.status, 'completed');
+  assert.equal(completed.result.content, 'Executed: Research suppliers');
+
+  const duplicate = await post(`/api/v1/tasks/${task.id}/execute`, { agentId: 'worker' });
+  assert.equal(duplicate.status, 409);
+});
