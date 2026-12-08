@@ -162,12 +162,12 @@ if (isDirectRun) {
   const stop = () => { stopping = true; };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
-  process.stdout.write('BROKER worker ' + workerId + ' polling every ' + intervalMs + 'ms (SQLite: ' + store.databasePath + ')\\n');
+  process.stdout.write('BROKER worker ' + workerId + ' polling every ' + intervalMs + 'ms (SQLite: ' + store.databasePath + ')\n');
   try {
     while (!stopping) {
       store.refresh('tasks');
       const outcomes = await runAssignedTasks(store, runTaskWithModel, workerId);
-      for (const outcome of outcomes) process.stdout.write(JSON.stringify(outcome) + '\\n');
+      for (const outcome of outcomes) process.stdout.write(JSON.stringify(outcome) + '\n');
       if (!outcomes.length) await new Promise((resolve) => setTimeout(resolve, intervalMs));
     }
   } finally {
