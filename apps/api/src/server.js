@@ -329,10 +329,24 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       if (request.method === 'POST' && url.pathname === '/api/v1/orders') {
         const body = await readJson(request);
         if (body.quoteId) {
+          const principalId = request.user?.id ?? (typeof body.principalId === 'string' ? body.principalId : '');
+          if (!principalId) return send(response, 403, { error: 'quote_not_owned_by_user' });
+          const idempotencyKey = request.headers['idempotency-key'];
+          if (typeof idempotencyKey !== 'string') return send(response, 400, { error: 'idempotency_key_required' });
+          try {
+            const previousOrder = store.findIdempotentOrder?.({
+              principalId, idempotencyKey, quoteId: body.quoteId,
+              approvalId: typeof body.approvalId === 'string' ? body.approvalId : ''
+            });
+            if (previousOrder) return send(response, 200, { ...previousOrder, idempotentReplay: true });
+          } catch (error) {
+            if (error.code === 'idempotency_conflict') return send(response, 409, { error: error.code });
+            if (error.code === 'invalid_idempotency_key') return send(response, 422, { error: error.code });
+            throw error;
+          }
           const quote = store.quotes.get(body.quoteId);
           if (!quote) return send(response, 404, { error: 'quote_not_found' });
-          const principalId = request.user?.id ?? (typeof body.principalId === 'string' ? body.principalId : '');
-          if (!principalId || quote.principalId !== principalId) return send(response, 403, { error: 'quote_not_owned_by_user' });
+          if (quote.principalId !== principalId) return send(response, 403, { error: 'quote_not_owned_by_user' });
           if (quote.status !== 'ready_for_approval' || Date.parse(quote.expiresAt) <= Date.now()) return send(response, 409, { error: 'quote_not_orderable' });
           const offer = store.offers.get(quote.offerId);
           const supplier = store.suppliers.get(quote.supplierId);
@@ -349,9 +363,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
             return send(response, 403, { error: 'agent_not_owned_by_principal' });
           }
           const approvalId = typeof body.approvalId === 'string' ? body.approvalId : '';
-          const idempotencyKey = request.headers['idempotency-key'];
           if (!approvalId) return send(response, 400, { error: 'approval_required' });
-          if (typeof idempotencyKey !== 'string') return send(response, 400, { error: 'idempotency_key_required' });
           const order = {
             ...createOrder({
               id: randomUUID(), listingId: offer.id, requesterId: agent.id, providerId: supplier.id,
