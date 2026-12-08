@@ -130,3 +130,37 @@ test('persistent rate limits are shared across store instances and expire', asyn
   assert.equal(first.consumeRateLimit('hashed-key', 2, 1000, 5002).allowed, false);
   assert.equal(second.consumeRateLimit('hashed-key', 2, 1000, 6000).allowed, true);
 });
+
+
+test('manual task status changes are blocked while a worker lease is active', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-leased-transition-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const store = createStore({ dbPath: join(directory, 'broker.sqlite') });
+  t.after(() => store.close());
+  store.tasks.set('task-1', {
+    id: 'task-1', status: 'assigned', assignedTo: 'agent-1', events: []
+  });
+  assert.equal(store.claimTaskById('task-1', 'worker-1', 60000).id, 'task-1');
+  assert.throws(
+    () => store.transitionTaskByAgent('task-1', 'cancelled', 'agent-1'),
+    (error) => error.code === 'task_leased'
+  );
+  assert.equal(store.releaseTaskLease('task-1', 'worker-1'), true);
+  assert.equal(store.transitionTaskByAgent('task-1', 'cancelled', 'agent-1').status, 'cancelled');
+});
+
+test('an expired lease cannot be renewed by its former owner', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-expired-renewal-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const store = createStore({ dbPath: join(directory, 'broker.sqlite') });
+  t.after(() => store.close());
+  store.tasks.set('task-1', {
+    id: 'task-1', status: 'assigned', assignedTo: 'agent-1', events: []
+  });
+  store.claimTaskById('task-1', 'worker-1', 60000);
+  const { DatabaseSync } = await import('node:sqlite');
+  const direct = new DatabaseSync(store.databasePath);
+  direct.prepare('UPDATE task_leases SET expires_at = ? WHERE task_id = ?').run(Date.now() - 1, 'task-1');
+  direct.close();
+  assert.equal(store.renewTaskLease('task-1', 'worker-1', 60000), false);
+});
