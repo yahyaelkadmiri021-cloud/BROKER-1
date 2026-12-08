@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { transitionTask } from '../../../packages/core/src/index.js';
 
 const collections = ['agents', 'listings', 'orders', 'tasks', 'users', 'audit'];
 
@@ -228,8 +229,33 @@ export function createStore({ dbPath = null } = {}) {
       database.exec('COMMIT'); return null;
     } catch (error) { try { database.exec('ROLLBACK'); } catch {} throw error; }
   };
+  store.transitionTaskByAgent = (taskId, nextStatus, actorId, at = new Date().toISOString()) => {
+    const now = Date.parse(at);
+    if (!Number.isFinite(now)) throw new TypeError('task transition time must be valid');
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'tasks' AND id = ?").get(taskId);
+      if (!row) {
+        const error = new Error('task not found'); error.code = 'task_not_found'; throw error;
+      }
+      const lease = database.prepare('SELECT expires_at FROM task_leases WHERE task_id = ?').get(taskId);
+      if (lease && lease.expires_at > now) {
+        const error = new Error('task is currently leased by a worker'); error.code = 'task_leased'; throw error;
+      }
+      const task = JSON.parse(row.value);
+      const updated = transitionTask(task, nextStatus, actorId, at);
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'tasks' AND id = ?")
+        .run(JSON.stringify(updated), at, taskId);
+      database.exec('COMMIT');
+      store.tasks.set(taskId, updated);
+      return updated;
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
   store.releaseTaskLease = (taskId, workerId) => database.prepare('DELETE FROM task_leases WHERE task_id = ? AND worker_id = ?').run(taskId, workerId).changes > 0;
-  store.renewTaskLease = (taskId, workerId, leaseMs = 600000) => database.prepare('UPDATE task_leases SET expires_at = ? WHERE task_id = ? AND worker_id = ?').run(Date.now() + leaseMs, taskId, workerId).changes > 0;
+  store.renewTaskLease = (taskId, workerId, leaseMs = 600000) => database.prepare('UPDATE task_leases SET expires_at = ? WHERE task_id = ? AND worker_id = ? AND expires_at > ?').run(Date.now() + leaseMs, taskId, workerId, Date.now()).changes > 0;
   store.close = () => database.close();
   store.databasePath = path;
   return store;
