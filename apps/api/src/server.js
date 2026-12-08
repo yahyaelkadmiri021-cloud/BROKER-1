@@ -163,9 +163,20 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const body = await readJson(request);
         const listing = store.listings.get(body.listingId);
         if (!listing) return send(response, 404, { error: 'listing_not_found' });
-        if (!store.agents.has(body.requesterId)) return send(response, 400, { error: 'unknown_requester' });
-        if (request.user && store.agents.get(body.requesterId).ownerId !== request.user.id) return send(response, 403, { error: 'requester_not_owned_by_user' });
-        const order = createOrder({ ...body, id: body.id ?? randomUUID(), providerId: listing.providerId, budgetMinor: body.budgetMinor ?? listing.priceMinor, currency: body.currency ?? listing.currency });
+        const requester = store.agents.get(body.requesterId);
+        if (!requester) return send(response, 400, { error: 'unknown_requester' });
+        if (request.user && requester.ownerId !== request.user.id) return send(response, 403, { error: 'requester_not_owned_by_user' });
+        const provider = store.agents.get(listing.providerId);
+        if (requester.ownerId && provider?.ownerId && requester.ownerId === provider.ownerId) {
+          return send(response, 409, { error: 'self_dealing_not_allowed' });
+        }
+        const order = createOrder({
+          ...body,
+          id: body.id ?? randomUUID(),
+          providerId: listing.providerId,
+          budgetMinor: listing.priceMinor,
+          currency: listing.currency
+        });
         const orderInserted = store.insertUnique
           ? store.insertUnique('orders', order.id, order)
           : !store.orders.has(order.id) && (store.orders.set(order.id, order), true);
