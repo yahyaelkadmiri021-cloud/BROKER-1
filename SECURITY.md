@@ -13,6 +13,7 @@ Do not publish exploitable vulnerabilities, credentials, tokens, or private cust
 - Agent ownership is derived from the authenticated account on creation.
 - Initial order/task ownership checks and persistent audit events are implemented.
 - Registration and login endpoints use persistent SQLite rate limits shared across API instances; rate-limit identifiers are SHA-256 digests rather than raw IP/email values.
+- Account email uniqueness is enforced inside a SQLite write transaction, preventing concurrent API instances from registering the same normalized email more than once.
 - Model-backed orchestration creation and task claims have persistent per-account and per-IP quotas to limit abuse and provider spend.
 - Task assignment, execution leases, and manual task status changes use transactional checks; an expired lease cannot be renewed by a former worker, which is prevented from writing stale results.
 - Marketplace record creation uses atomic insert-if-absent semantics so a duplicate client-supplied ID cannot overwrite an existing agent, listing, order, or task.
