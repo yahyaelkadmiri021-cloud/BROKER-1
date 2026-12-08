@@ -136,3 +136,41 @@ test('health endpoint reports worker availability without exposing worker identi
   assert.equal('workerId' in health.workers, false);
   assert.equal(JSON.stringify(health).includes('private-worker-id'), false);
 });
+
+test('YouTube connection endpoints require an authenticated owner', async (t) => {
+  const server = createApiServer({ requireAuth: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const status = await fetch(base + '/api/v1/youtube/status');
+  assert.equal(status.status, 401);
+  assert.deepEqual(await status.json(), { error: 'authentication_required' });
+
+  const connect = await fetch(base + '/api/v1/youtube/connect');
+  assert.equal(connect.status, 401);
+  assert.deepEqual(await connect.json(), { error: 'authentication_required' });
+});
+
+test('YouTube OAuth connect does not expose secrets when deployment is not configured', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const user = { id: 'youtube-owner-test', email: 'owner@example.com', role: 'member', passwordHash: 'test' };
+  store.users.set(user.id, user);
+  const secret = 'test-secret-that-is-long-enough-for-hmac';
+  const token = issueToken(user, secret);
+  const server = createApiServer({ store, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/youtube/connect`, {
+    headers: { authorization: 'Bearer ' + token }
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {
+    error: 'youtube_oauth_not_configured',
+    message: 'Google OAuth client ID and redirect URI must be configured by the deployment owner.'
+  });
+});
