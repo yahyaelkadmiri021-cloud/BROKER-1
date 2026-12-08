@@ -14,6 +14,7 @@ The repository contains an early MVP foundation:
 - Initial order lifecycle, capability-based task assignment, model-backed task execution endpoint, and commission quote calculation.
 - Unit and API integration tests executed by GitHub Actions.
 - Role contracts for CEO, Engineering, and Network Manager agents.
+- Sequential model-backed CEO, Engineering, and Network Manager orchestration with saved per-role outputs and authenticated owner-scoped reads.
 - Dockerfile, persistent Docker Compose volume, and CI workflow.
 
 **Not production-ready:** the platform still lacks autonomous model-backed agents, complete role-based permissions, rate limiting, email verification/recovery, full dispute workflows, real payments, continuous worker scheduling, monitoring, and a completed security review. Registration is open. Do not expose it publicly or use it for real customer or financial data before those gaps are addressed.
