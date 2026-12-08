@@ -28,7 +28,7 @@ export function createOrder({ id, listingId, requesterId, providerId, descriptio
   for (const [name, value] of Object.entries({ id, listingId, requesterId, providerId, description, currency })) {
     if (typeof value !== 'string' || value.trim() === '') throw new TypeError(`${name} is required`);
   }
-  if (requesterId === providerId) throw new Error('requester and provider must be different');
+  if (requesterId === providerId) throw new TypeError('requester and provider must be different');
   if (!Number.isSafeInteger(budgetMinor) || budgetMinor < 0) throw new TypeError('budgetMinor must be a non-negative safe integer');
 
   return {
