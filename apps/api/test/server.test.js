@@ -625,4 +625,21 @@ test('order review API enforces authentication, ownership, completion, rating bo
   const supplier = (await suppliers.json()).find((item) => item.id === 'rated-supplier');
   assert.equal(supplier.ratingAverage, 5);
   assert.equal(supplier.ratingCount, 1);
+  const anonymousReviews = await fetch(base + '/api/v1/suppliers/rated-supplier/reviews');
+  assert.equal(anonymousReviews.status, 401);
+  const reviewPage = await fetch(base + '/api/v1/suppliers/rated-supplier/reviews?limit=10&offset=0', {
+    headers: { authorization: buyerHeaders.authorization }
+  });
+  assert.equal(reviewPage.status, 200);
+  const reviewData = await reviewPage.json();
+  assert.equal(reviewData.ratingCount, 1);
+  assert.equal(reviewData.reviews.length, 1);
+  assert.equal(reviewData.reviews[0].verifiedPurchase, true);
+  assert.equal(reviewData.reviews[0].comment, 'Excellent delivery');
+  assert.equal('reviewedBy' in reviewData.reviews[0], false);
+  assert.equal('orderId' in reviewData.reviews[0], false);
+  const invalidPage = await fetch(base + '/api/v1/suppliers/rated-supplier/reviews?limit=1000', {
+    headers: { authorization: buyerHeaders.authorization }
+  });
+  assert.equal(invalidPage.status, 422);
 });
