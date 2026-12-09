@@ -187,6 +187,38 @@ export function createStore({ dbPath = null } = {}) {
       memory.orders.set(orderId, updated);
       return { status: 'reviewed', order: updated };
     };
+    memory.openOrderDispute = ({ orderId, openedBy, dispute }) => {
+      const order = memory.orders.get(orderId);
+      if (!order) return { status: 'order_not_found' };
+      if (order.status !== 'disputed') return { status: 'order_not_disputed' };
+      if (![order.requesterId, order.providerId].includes(openedBy)) return { status: 'participant_mismatch' };
+      if (order.dispute) return { status: 'dispute_already_opened' };
+      const updated = { ...order, dispute, updatedAt: dispute.openedAt,
+        events: [...(order.events ?? []), { type: 'order.dispute_opened', actorId: openedBy, at: dispute.openedAt }] };
+      memory.orders.set(orderId, updated);
+      return { status: 'opened', order: updated };
+    };
+    memory.addDisputeEvidence = ({ orderId, actorId, evidence }) => {
+      const order = memory.orders.get(orderId);
+      if (!order) return { status: 'order_not_found' };
+      if (![order.requesterId, order.providerId].includes(actorId)) return { status: 'participant_mismatch' };
+      if (!order.dispute || order.dispute.status !== 'open') return { status: 'dispute_not_open' };
+      const updatedDispute = { ...order.dispute, evidence: [...(order.dispute.evidence ?? []), evidence] };
+      const updated = { ...order, dispute: updatedDispute, updatedAt: evidence.submittedAt,
+        events: [...(order.events ?? []), { type: 'order.dispute_evidence_added', actorId, evidenceId: evidence.id, at: evidence.submittedAt }] };
+      memory.orders.set(orderId, updated);
+      return { status: 'added', order: updated };
+    };
+    memory.resolveOrderDispute = ({ orderId, adminId, resolution }) => {
+      const order = memory.orders.get(orderId);
+      if (!order) return { status: 'order_not_found' };
+      if (!order.dispute || order.dispute.status !== 'open' || order.status !== 'disputed') return { status: 'dispute_not_open' };
+      const dispute = { ...order.dispute, status: 'resolved', resolution };
+      const updated = { ...order, status: resolution.outcome, dispute, updatedAt: resolution.resolvedAt,
+        events: [...(order.events ?? []), { type: 'order.dispute_resolved', from: 'disputed', to: resolution.outcome, actorId: adminId, resolutionId: resolution.id, at: resolution.resolvedAt }] };
+      memory.orders.set(orderId, updated);
+      return { status: 'resolved', order: updated };
+    };
     memory.findIdempotentOrder = ({ principalId, idempotencyKey, quoteId, approvalId }) => {
       if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
         const error = new Error('a valid idempotency key is required'); error.code = 'invalid_idempotency_key'; throw error;
@@ -358,6 +390,58 @@ export function createStore({ dbPath = null } = {}) {
       try { database.exec('ROLLBACK'); } catch {}
       throw error;
     }
+  };
+  store.openOrderDispute = ({ orderId, openedBy, dispute }) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
+      if (!row) { database.exec('COMMIT'); return { status: 'order_not_found' }; }
+      const order = JSON.parse(row.value);
+      if (order.status !== 'disputed') { database.exec('COMMIT'); return { status: 'order_not_disputed' }; }
+      if (![order.requesterId, order.providerId].includes(openedBy)) { database.exec('COMMIT'); return { status: 'participant_mismatch' }; }
+      if (order.dispute) { database.exec('COMMIT'); return { status: 'dispute_already_opened' }; }
+      const updated = { ...order, dispute, updatedAt: dispute.openedAt,
+        events: [...(order.events ?? []), { type: 'order.dispute_opened', actorId: openedBy, at: dispute.openedAt }] };
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
+        .run(JSON.stringify(updated), dispute.openedAt, orderId);
+      database.exec('COMMIT'); store.orders.set(orderId, updated);
+      return { status: 'opened', order: updated };
+    } catch (error) { try { database.exec('ROLLBACK'); } catch {} throw error; }
+  };
+  store.addDisputeEvidence = ({ orderId, actorId, evidence }) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
+      if (!row) { database.exec('COMMIT'); return { status: 'order_not_found' }; }
+      const order = JSON.parse(row.value);
+      if (![order.requesterId, order.providerId].includes(actorId)) { database.exec('COMMIT'); return { status: 'participant_mismatch' }; }
+      if (!order.dispute || order.dispute.status !== 'open') { database.exec('COMMIT'); return { status: 'dispute_not_open' }; }
+      const updated = { ...order, dispute: { ...order.dispute, evidence: [...(order.dispute.evidence ?? []), evidence] },
+        updatedAt: evidence.submittedAt,
+        events: [...(order.events ?? []), { type: 'order.dispute_evidence_added', actorId, evidenceId: evidence.id, at: evidence.submittedAt }] };
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
+        .run(JSON.stringify(updated), evidence.submittedAt, orderId);
+      database.exec('COMMIT'); store.orders.set(orderId, updated);
+      return { status: 'added', order: updated };
+    } catch (error) { try { database.exec('ROLLBACK'); } catch {} throw error; }
+  };
+  store.resolveOrderDispute = ({ orderId, adminId, resolution }) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
+      if (!row) { database.exec('COMMIT'); return { status: 'order_not_found' }; }
+      const order = JSON.parse(row.value);
+      if (!order.dispute || order.dispute.status !== 'open' || order.status !== 'disputed') {
+        database.exec('COMMIT'); return { status: 'dispute_not_open' };
+      }
+      const updated = { ...order, status: resolution.outcome,
+        dispute: { ...order.dispute, status: 'resolved', resolution }, updatedAt: resolution.resolvedAt,
+        events: [...(order.events ?? []), { type: 'order.dispute_resolved', from: 'disputed', to: resolution.outcome, actorId: adminId, resolutionId: resolution.id, at: resolution.resolvedAt }] };
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
+        .run(JSON.stringify(updated), resolution.resolvedAt, orderId);
+      database.exec('COMMIT'); store.orders.set(orderId, updated);
+      return { status: 'resolved', order: updated };
+    } catch (error) { try { database.exec('ROLLBACK'); } catch {} throw error; }
   };
   store.insertUserIfEmailAbsent = (user) => {
     database.exec('BEGIN IMMEDIATE');
