@@ -424,13 +424,44 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
 
   const buyerReview = await fetch(base + '/api/v1/orders/' + order.id + '/delivery-review', {
     method: 'POST', headers,
-    body: JSON.stringify({ actorId: 'buyer-agent', decision: 'accepted' })
+    body: JSON.stringify({ actorId: 'buyer-agent', decision: 'disputed', reason: 'Goods arrived damaged' })
   });
   assert.equal(buyerReview.status, 200);
   const reviewedOrder = await buyerReview.json();
-  assert.equal(reviewedOrder.status, 'completed');
-  assert.equal(reviewedOrder.deliveryReview.decision, 'accepted');
+  assert.equal(reviewedOrder.status, 'disputed');
+  assert.equal(reviewedOrder.deliveryReview.decision, 'disputed');
   assert.equal(reviewedOrder.deliveryReview.reviewedBy, 'buyer-agent');
+
+  const openedDispute = await fetch(base + '/api/v1/orders/' + order.id + '/disputes', {
+    method: 'POST', headers, body: JSON.stringify({ actorId: 'buyer-agent', reason: 'Goods arrived damaged' })
+  });
+  assert.equal(openedDispute.status, 201);
+  const disputeOrder = await openedDispute.json();
+  assert.equal(disputeOrder.dispute.status, 'open');
+  assert.equal(disputeOrder.dispute.openedBy, 'buyer-agent');
+
+  const supplierCannotImpersonateBuyer = await fetch(base + '/api/v1/orders/' + order.id + '/disputes/evidence', {
+    method: 'POST', headers: supplierHeaders,
+    body: JSON.stringify({ actorId: 'buyer-agent', note: 'Forged buyer evidence' })
+  });
+  assert.equal(supplierCannotImpersonateBuyer.status, 403);
+
+  const buyerEvidence = await fetch(base + '/api/v1/orders/' + order.id + '/disputes/evidence', {
+    method: 'POST', headers, body: JSON.stringify({ actorId: 'buyer-agent', note: 'Photos show damaged packaging', reference: 'buyer-photo-1' })
+  });
+  assert.equal(buyerEvidence.status, 201);
+  const withBuyerEvidence = await buyerEvidence.json();
+  assert.equal(withBuyerEvidence.dispute.evidence.length, 1);
+  assert.equal(withBuyerEvidence.dispute.evidence[0].submittedBy, 'buyer-agent');
+
+  const supplierEvidence = await fetch(base + '/api/v1/orders/' + order.id + '/disputes/evidence', {
+    method: 'POST', headers: supplierHeaders,
+    body: JSON.stringify({ actorId: 'supplier-1', note: 'Dispatch inspection record', reference: 'dispatch-1' })
+  });
+  assert.equal(supplierEvidence.status, 201);
+  const withBothSides = await supplierEvidence.json();
+  assert.equal(withBothSides.dispute.evidence.length, 2);
+  assert.equal(withBothSides.dispute.evidence[0].id, withBuyerEvidence.dispute.evidence[0].id);
 
   const duplicateBuyerReview = await fetch(base + '/api/v1/orders/' + order.id + '/delivery-review', {
     method: 'POST', headers,
