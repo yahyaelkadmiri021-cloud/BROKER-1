@@ -338,6 +338,12 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
     'content-type': 'application/json',
     authorization: 'Bearer ' + issueToken(supplierOwner, secret)
   };
+  const unauthenticatedTransition = await fetch(base + '/api/v1/orders/' + order.id + '/transition', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ actorId: 'supplier-1', status: 'accepted' })
+  });
+  assert.equal(unauthenticatedTransition.status, 401);
+
   const supplierAccept = await fetch(base + '/api/v1/orders/' + order.id + '/transition', {
     method: 'POST', headers: supplierHeaders,
     body: JSON.stringify({ actorId: 'supplier-1', status: 'accepted' })
