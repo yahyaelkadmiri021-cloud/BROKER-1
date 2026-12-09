@@ -362,6 +362,16 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           const idempotencyKey = request.headers['idempotency-key'];
           if (!approvalId) return send(response, 400, { error: 'approval_required' });
           if (typeof idempotencyKey !== 'string') return send(response, 400, { error: 'idempotency_key_required' });
+          try {
+            const previousOrder = store.findIdempotentOrder?.({
+              principalId, idempotencyKey, quoteId: quote.id, approvalId
+            });
+            if (previousOrder) return send(response, 200, { ...previousOrder, idempotentReplay: true });
+          } catch (error) {
+            if (error.code === 'idempotency_conflict') return send(response, 409, { error: error.code });
+            if (error.code === 'invalid_idempotency_key') return send(response, 422, { error: error.code });
+            throw error;
+          }
           const order = {
             ...createOrder({
               id: randomUUID(), listingId: offer.id, requesterId: agent.id, providerId: supplier.id,
@@ -379,7 +389,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
             });
             return send(response, result.duplicate ? 200 : 201, { ...result.order, idempotentReplay: result.duplicate });
           } catch (error) {
-            if (['approval_not_usable', 'approval_mismatch', 'approval_expired', 'approval_limit_exceeded'].includes(error.code)) {
+            if (['approval_not_usable', 'approval_mismatch', 'approval_expired', 'approval_limit_exceeded', 'idempotency_conflict'].includes(error.code)) {
               return send(response, 409, { error: error.code });
             }
             if (error.code === 'invalid_idempotency_key') return send(response, 422, { error: error.code });
