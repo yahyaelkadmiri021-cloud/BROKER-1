@@ -289,13 +289,13 @@ test('order listing returns only orders involving the authenticated account', as
   store.users.set(owner.id, owner);
   store.users.set(other.id, other);
   store.agents.set('owner-buyer-agent', { id: 'owner-buyer-agent', ownerId: owner.id });
-  store.suppliers.set('other-supplier', { id: 'other-supplier', ownerId: other.id });
+  store.agents.set('other-buyer-agent', { id: 'other-buyer-agent', ownerId: other.id });
   store.orders.set('owner-order', {
     id: 'owner-order', requesterId: 'owner-buyer-agent', providerId: 'other-supplier',
     description: 'Owner order', status: 'requested'
   });
   store.orders.set('other-order', {
-    id: 'other-order', requesterId: 'other-buyer-agent', providerId: 'other-supplier',
+    id: 'other-order', requesterId: 'other-buyer-agent', providerId: 'unowned-provider',
     description: 'Other order', status: 'requested'
   });
   const server = createApiServer({ store, requireAuth: true, authSecret: secret });
@@ -314,5 +314,5 @@ test('order listing returns only orders involving the authenticated account', as
     headers: { authorization: 'Bearer ' + issueToken(other, secret) }
   });
   assert.equal(otherResponse.status, 200);
-  assert.deepEqual((await otherResponse.json()).map((order) => order.id), ['owner-order']);
+  assert.deepEqual((await otherResponse.json()).map((order) => order.id), ['other-order']);
 });
