@@ -319,7 +319,7 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   store.offers.set('offer-cached', {
     ...store.offers.get('offer-live'), id: 'offer-cached', availabilityStatus: 'cached'
   });
-  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret, supplierResponseSlaMs: 60_000 });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -557,6 +557,7 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   assert.equal(cachedQuoteResponse.status, 201);
   const cachedQuote = await cachedQuoteResponse.json();
   assert.equal(cachedQuote.status, 'supplier_confirmation_required');
+  assert.equal(Date.parse(cachedQuote.responseDeadlineAt) - Date.parse(cachedQuote.createdAt), 60_000);
 
   const rejectedApproval = await fetch(base + '/api/v1/approvals', {
     method: 'POST', headers,
