@@ -465,6 +465,9 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const actor = store.agents.get(body.actorId) ?? store.suppliers.get(body.actorId);
         if (!actor || ![order.requesterId, order.providerId].includes(actor.id) || actor.ownerId !== request.user.id) return send(response, 403, { error: 'actor_not_authorized' });
         const providerActor = actor.id === order.providerId;
+        if (providerActor && body.status === 'delivered' && !order.deliveryEvidence) {
+          return send(response, 409, { error: 'delivery_evidence_required' });
+        }
         const allowedStatuses = providerActor
           ? ['accepted', 'declined', 'in_progress', 'delivered', 'disputed']
           : ['cancelled', 'completed', 'disputed'];
