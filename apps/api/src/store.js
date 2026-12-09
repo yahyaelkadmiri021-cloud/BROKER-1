@@ -176,8 +176,8 @@ export function createStore({ dbPath = null } = {}) {
       const order = memory.orders.get(orderId);
       if (!order) return { status: 'order_not_found' };
       if (order.requesterId !== requesterId) return { status: 'requester_mismatch' };
-      if (order.status !== 'delivered' || !order.deliveryEvidence) return { status: 'delivery_not_reviewable' };
       if (order.deliveryReview) return { status: 'review_already_recorded' };
+      if (order.status !== 'delivered' || !order.deliveryEvidence) return { status: 'delivery_not_reviewable' };
       const nextStatus = review.decision === 'accepted' ? 'completed' : 'disputed';
       const event = { type: 'order.delivery_evidence_reviewed', from: order.status, to: nextStatus, actorId: requesterId, at: review.reviewedAt };
       const updated = {
@@ -341,8 +341,8 @@ export function createStore({ dbPath = null } = {}) {
       if (!row) { database.exec('COMMIT'); return { status: 'order_not_found' }; }
       const order = JSON.parse(row.value);
       if (order.requesterId !== requesterId) { database.exec('COMMIT'); return { status: 'requester_mismatch' }; }
-      if (order.status !== 'delivered' || !order.deliveryEvidence) { database.exec('COMMIT'); return { status: 'delivery_not_reviewable' }; }
       if (order.deliveryReview) { database.exec('COMMIT'); return { status: 'review_already_recorded' }; }
+      if (order.status !== 'delivered' || !order.deliveryEvidence) { database.exec('COMMIT'); return { status: 'delivery_not_reviewable' }; }
       const nextStatus = review.decision === 'accepted' ? 'completed' : 'disputed';
       const event = { type: 'order.delivery_evidence_reviewed', from: order.status, to: nextStatus, actorId: requesterId, at: review.reviewedAt };
       const updated = {
