@@ -423,3 +423,52 @@ test('expired approval cannot create a procurement order in the in-memory store'
   assert.equal(store.orders.has('order-memory-expired'), false);
   assert.equal(store.approvals.get('approval-memory-expired').status, 'authorized');
 });
+
+
+test('delivery evidence is append-only and rejected after order leaves in_progress in memory', () => {
+  const store = createStore();
+  store.orders.set('delivery-order', {
+    id: 'delivery-order', providerId: 'supplier-1', status: 'in_progress'
+  });
+  const evidence = {
+    id: 'evidence-1', submittedBy: 'supplier-1',
+    note: 'Handed to recipient', deliveredAt: '2026-12-09T12:00:00.000Z',
+    submittedAt: '2026-12-09T12:01:00.000Z'
+  };
+  assert.equal(store.attachDeliveryEvidence({
+    orderId: 'delivery-order', providerId: 'supplier-1', evidence
+  }).status, 'attached');
+  assert.equal(store.attachDeliveryEvidence({
+    orderId: 'delivery-order', providerId: 'supplier-1', evidence: { ...evidence, id: 'evidence-2' }
+  }).status, 'evidence_already_submitted');
+  store.orders.set('delivery-order', { ...store.orders.get('delivery-order'), status: 'completed' });
+  assert.equal(store.attachDeliveryEvidence({
+    orderId: 'delivery-order', providerId: 'supplier-1', evidence: { ...evidence, id: 'evidence-3' }
+  }).status, 'order_not_in_progress');
+});
+
+test('delivery evidence persistence is atomic and append-only in SQLite', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-delivery-evidence-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+  first.orders.set('delivery-order', {
+    id: 'delivery-order', providerId: 'supplier-1', status: 'in_progress'
+  });
+  const evidence = {
+    id: 'evidence-1', submittedBy: 'supplier-1',
+    note: 'Handed to recipient', deliveredAt: '2026-12-09T12:00:00.000Z',
+    submittedAt: '2026-12-09T12:01:00.000Z'
+  };
+  assert.equal(first.attachDeliveryEvidence({
+    orderId: 'delivery-order', providerId: 'supplier-1', evidence
+  }).status, 'attached');
+  assert.equal(second.attachDeliveryEvidence({
+    orderId: 'delivery-order', providerId: 'supplier-1', evidence: { ...evidence, id: 'evidence-2' }
+  }).status, 'evidence_already_submitted');
+  second.refresh('orders');
+  assert.equal(second.orders.get('delivery-order').deliveryEvidence.id, 'evidence-1');
+  assert.equal(second.orders.get('delivery-order').deliveryEvidence.note, 'Handed to recipient');
+});
