@@ -271,7 +271,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
             });
         return send(response, 200, results);
       }
-      const offerInventoryMatch = url.pathname.match(/^\\/api\\/v1\\/offers\\/([^/]+)\\/inventory$/);
+      const offerInventoryMatch = url.pathname.match(/^\/api\/v1\/offers\/([^/]+)\/inventory$/);
       if (request.method === 'PATCH' && offerInventoryMatch) {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const offer = store.offers.get(offerInventoryMatch[1]);
