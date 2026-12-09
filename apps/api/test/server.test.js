@@ -143,6 +143,38 @@ test('registration audit event is attributed to the newly created account', asyn
 });
 
 
+
+test('audit feed is private to each member and visible across tenants only to admins', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const secret = 'audit-tenant-isolation-test-secret-32-characters';
+  const memberA = { id: 'audit-member-a', email: 'a@example.com', role: 'member' };
+  const memberB = { id: 'audit-member-b', email: 'b@example.com', role: 'member' };
+  const admin = { id: 'audit-admin', email: 'admin@example.com', role: 'admin' };
+  for (const user of [memberA, memberB, admin]) store.users.set(user.id, user);
+  for (const [id, userId] of [['event-a', memberA.id], ['event-b', memberB.id], ['event-admin', admin.id]]) {
+    store.audit.set(id, { id, userId, action: 'test.event', entityType: 'test', entityId: id, details: {}, createdAt: '2026-12-09T00:00:00.000Z' });
+  }
+
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const base = `http://127.0.0.1:${server.address().port}/api/v1/audit`;
+  const getAudit = (user) => fetch(base, { headers: { authorization: 'Bearer ' + issueToken(user, secret) } });
+
+  assert.equal((await fetch(base)).status, 401);
+  const memberResponse = await getAudit(memberA);
+  assert.equal(memberResponse.status, 200);
+  assert.deepEqual((await memberResponse.json()).map((event) => event.id), ['event-a']);
+
+  const adminResponse = await getAudit(admin);
+  assert.equal(adminResponse.status, 200);
+  assert.deepEqual((await adminResponse.json()).map((event) => event.id), ['event-admin', 'event-b', 'event-a']);
+});
+
+
 test('health endpoint reports worker availability without exposing worker identifiers', async (t) => {
   const { createStore } = await import('../src/store.js');
   const store = createStore();
