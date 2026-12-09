@@ -316,3 +316,48 @@ test('worker heartbeat is shared across store instances and detects stale worker
   second.stopWorker('worker-health-1', new Date(base + 41000).toISOString());
   assert.equal(first.getWorkerHealth({ now: base + 42000 }).activeCount, 0);
 });
+
+test('approved order creation is atomic, one-time, and idempotent across SQLite store instances', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-approved-order-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+  first.approvals.set('approval-1', {
+    id: 'approval-1', quoteId: 'quote-1', principalId: 'buyer-1',
+    status: 'authorized', maxTotalMinor: 5000, currency: 'MAD',
+    expiresAt: '2027-01-01T00:00:00.000Z', usedAt: null
+  });
+  const order = {
+    id: 'order-1', quoteId: 'quote-1', requesterId: 'agent-1',
+    providerId: 'supplier-1', budgetMinor: 4500, currency: 'MAD', status: 'requested'
+  };
+  const created = first.createOrderFromApproval({
+    order, approvalId: 'approval-1', principalId: 'buyer-1',
+    idempotencyKey: 'approved-order-0001', at: '2026-12-08T12:00:00.000Z'
+  });
+  assert.equal(created.duplicate, false);
+  assert.equal(created.order.id, 'order-1');
+
+  const replay = second.createOrderFromApproval({
+    order: { ...order, id: 'order-duplicate' }, approvalId: 'approval-1',
+    principalId: 'buyer-1', idempotencyKey: 'approved-order-0001',
+    at: '2026-12-08T12:01:00.000Z'
+  });
+  assert.equal(replay.duplicate, true);
+  assert.equal(replay.order.id, 'order-1');
+
+  assert.throws(
+    () => second.createOrderFromApproval({
+      order: { ...order, id: 'order-2' }, approvalId: 'approval-1',
+      principalId: 'buyer-1', idempotencyKey: 'approved-order-0002',
+      at: '2026-12-08T12:02:00.000Z'
+    }),
+    (error) => error.code === 'approval_not_usable'
+  );
+  second.refresh('orders', 'approvals');
+  assert.equal(second.orders.get('order-1').id, 'order-1');
+  assert.equal(second.approvals.get('approval-1').status, 'used');
+});
+

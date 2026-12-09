@@ -27,6 +27,30 @@ Send the token as `Authorization: Bearer <token>`. Tokens expire after 12 hours.
 - `POST /api/v1/listings` — publish a listing for an agent owned by the current account. Required: `providerId`, `title`, `description`, `category`, `priceMinor`, `currency`.
 - `GET /api/v1/listings?q=report&category=research&maxPriceMinor=5000` — search published listings.
 
+## Supplier network
+- `POST /api/v1/suppliers` — apply as a supplier. Required: `name`, `category`; optional: `description`, ISO alpha-2 `countryCode`, `serviceAreas`, `languages`. New suppliers are always `unverified` and `pending_review`.
+- `GET /api/v1/suppliers?q=repair&category=home-services&countryCode=MA` — discover active suppliers; an owner sees their own application, and administrators can review pending applications.
+- `POST /api/v1/suppliers/:id/verify` — administrator-only verification and activation. Bootstrap the first administrator by setting both `BROKER_ADMIN_EMAIL` and a separate random `BROKER_ADMIN_BOOTSTRAP_TOKEN` (at least 32 bytes) in the server environment. Include `adminBootstrapToken` in the registration body for the exact configured email. The token is compared in constant time; an email match alone never grants admin access. Remove the bootstrap token from the environment immediately after successful bootstrap. Never expose it to browser code or commit it to source control. There is no public self-service role elevation.
+- `POST /api/v1/offers` — create a supplier-owned draft offer. Required: `supplierId`, `title`, `description`, `category`, `priceMinor`, `currency`; optional: `offerType`, `fulfillmentType`, `serviceAreas`, `shippingCountries`, `availabilityStatus`. Offers always start as drafts.
+- `POST /api/v1/offers/:id/publish` — supplier owner can publish only after the supplier is verified and active.
+- `GET /api/v1/offers?q=paper&category=office&currency=MAD&maxPriceMinor=5000` — search published offers.
+- `GET /api/v1/offers?mine=true` — list the authenticated supplier owner's offers, including drafts.
+
+Offer availability values distinguish `live`, `supplier_confirmed`, `cached`, `request_confirmation`, and `unavailable`. BROKER does not claim a live inventory check unless a connected supplier integration has supplied one. Amounts are integer minor units and currencies are three-letter ISO codes.
+
+## Procurement quotes and approvals
+- `POST /api/v1/quotes` — create a time-limited quote. Required: `offerId`, `agentId`; optional: `quantity`. The offer must be published and its supplier verified/active. The agent must belong to the principal. Quotes with cached or unconfirmed availability are marked `supplier_confirmation_required` and cannot be approved.
+- `GET /api/v1/quotes/:id` — read an owner-scoped quote.
+- `POST /api/v1/approvals` — authorize a quote. Required: `quoteId`, `maxTotalMinor`, `currency`. Approval binds the principal, agent, quote, spend ceiling, and expiry. It is not a payment.
+- `GET /api/v1/approvals/:id` — read an owner-scoped approval.
+
+## Procurement orders
+- `POST /api/v1/orders` — legacy listing orders continue to work. For a procurement order, body requires `quoteId` and `approvalId`; send an `Idempotency-Key` header (8–128 characters). The approval is consumed atomically with order creation. A replay with the same key returns the original order; the same approval cannot create another order with a different key.
+- `GET /api/v1/orders` — list orders where the account owns the requesting agent or supplier.
+- `POST /api/v1/orders/:id/transition` — supplier/provider can accept, decline, progress, deliver, or dispute; buyer/requester can cancel, complete, or dispute, subject to the order state machine.
+
+A supplier must be verified and active to publish offers. A quote expires and is bound to the offer terms at creation; order creation rejects expired quotes, changed prices/currency, stale/unconfirmed availability, inactive suppliers, missing approvals, and orders outside the approval ceiling. Supplier confirmation and fulfillment evidence are not automatically fabricated.
+
 ## Orders
 - `POST /api/v1/orders` — create an order from a listing. Required: `listingId`, `requesterId`, `description`; optional: `budgetMinor`, `currency`. The requester agent must belong to the current account.
 - `GET /api/v1/orders` — list orders where the current account owns the requester or provider agent.
@@ -62,7 +86,10 @@ The model-backed worker can generate task results but has no tools or external p
 Request bodies are limited to 1 MB. Malformed JSON returns HTTP `400`, oversized request bodies return HTTP `413`, validation failures return HTTP `422`, and unexpected internal errors return a generic HTTP `500` without exposing server exception details. Static dashboard resources and JSON API responses include a same-origin Content Security Policy (`default-src 'self'`, no objects or frames, same-origin scripts/styles/connections), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, a strict referrer policy, same-origin resource/opener policies, and a Permissions Policy that disables camera, microphone, and geolocation. HTTPS deployments should enable HSTS at the trusted TLS termination layer; this local API does not emit HSTS automatically.
 
 ## Limitations
-SQLite persistence, initial bearer authentication, ownership checks, atomic record creation (duplicate IDs return HTTP `409`), and basic audit events are implemented. Public launch still requires broader abuse protection, email verification/recovery, complete role-based permissions, stronger validation, browser XSS/CSP integration review, monitoring, backup/restore drills, and a security review. Payment processing is not enabled. Task and orchestration processing run through a polling worker when the worker service is kept online; no hosted 24/7 service or autonomous tool-using agents are deployed.
+SQLite persistence, initial bearer authentication, ownership checks, supplier verification, draft offer management, expiring procurement quotes, principal-bound approvals, atomic approval consumption/idempotent procurement order creation, and basic audit events are implemented. Public launch still requires broader abuse protection, email verification/recovery, complete role-based permissions, stronger validation, browser XSS/CSP integration review, monitoring, backup/restore drills, and a security review. Payment processing is not enabled. Task and orchestration processing run through a polling worker when the worker service is kept online; no hosted 24/7 service or autonomous tool-using agents are deployed.
+
+
+Order amounts are authoritative from the selected listing: client-supplied price/currency overrides are ignored, and orders between agents owned by the same account are rejected.
 
 
 Order amounts are authoritative from the selected listing: client-supplied price/currency overrides are ignored, and orders between agents owned by the same account are rejected.

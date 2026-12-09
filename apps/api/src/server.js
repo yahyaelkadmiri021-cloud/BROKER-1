@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask } from '../../../packages/core/src/index.js';
+import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask, createOffer, searchOffers, createQuote, createApproval } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
 import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken } from './auth.js';
 import { runTaskWithModel } from './model-client.js';
@@ -74,7 +74,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
-      store.refresh?.('agents', 'listings', 'orders', 'tasks', 'users', 'audit');
+      store.refresh?.('agents', 'listings', 'orders', 'tasks', 'users', 'audit', 'suppliers', 'offers', 'quotes', 'approvals');
       const staticFiles = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/styles.css': ['styles.css', 'text/css; charset=utf-8'] };
       if (request.method === 'GET' && staticFiles[url.pathname]) {
         const [file, contentType] = staticFiles[url.pathname];
@@ -95,7 +95,19 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const email = normalizeEmail(body.email);
         if (enforceRateLimit(store, request, response, 'auth-register', 5, 60 * 60 * 1000)) return;
         if ([...store.users.values()].some((user) => user.email === email)) return send(response, 409, { error: 'email_already_registered' });
-        const user = { id: randomUUID(), email, passwordHash: hashPassword(body.password), role: 'member', createdAt: new Date().toISOString() };
+        const configuredAdminEmail = process.env.BROKER_ADMIN_EMAIL ? normalizeEmail(process.env.BROKER_ADMIN_EMAIL) : '';
+        const expectedBootstrapToken = Buffer.from(process.env.BROKER_ADMIN_BOOTSTRAP_TOKEN ?? '', 'utf8');
+        const suppliedBootstrapToken = Buffer.from(typeof body.adminBootstrapToken === 'string' ? body.adminBootstrapToken : '', 'utf8');
+        const hasValidBootstrapToken = expectedBootstrapToken.length >= 32
+          && suppliedBootstrapToken.length === expectedBootstrapToken.length
+          && timingSafeEqual(suppliedBootstrapToken, expectedBootstrapToken);
+        const isAdminBootstrap = Boolean(configuredAdminEmail)
+          && email === configuredAdminEmail
+          && hasValidBootstrapToken;
+        if (configuredAdminEmail && email === configuredAdminEmail && !hasValidBootstrapToken) {
+          return send(response, 403, { error: 'admin_bootstrap_token_required' });
+        }
+        const user = { id: randomUUID(), email, passwordHash: hashPassword(body.password), role: isAdminBootstrap ? 'admin' : 'member', createdAt: new Date().toISOString() };
         const inserted = store.insertUserIfEmailAbsent
           ? store.insertUserIfEmailAbsent(user)
           : (! [...store.users.values()].some((item) => item.email === email) && (store.users.set(user.id, user), true));
@@ -125,8 +137,112 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 200, { id: request.user.id, email: request.user.email, role: request.user.role });
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/audit') {
-        const events = [...store.audit.values()].filter((event) => !request.user || event.userId === request.user.id).slice(-200).reverse();
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const isAdmin = request.user.role === 'admin';
+        const events = [...store.audit.values()]
+          .filter((event) => isAdmin || event.userId === request.user.id)
+          .slice(-200)
+          .reverse();
         return send(response, 200, events);
+      }
+
+      if (request.method === 'POST' && url.pathname === '/api/v1/suppliers') {
+        const body = await readJson(request);
+        const ownerId = request.user?.id ?? (typeof body.ownerId === 'string' ? body.ownerId.trim() : '');
+        if (!ownerId) return send(response, 400, { error: 'supplier_owner_required' });
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        const category = typeof body.category === 'string' ? body.category.trim() : '';
+        if (!name || !category) return send(response, 422, { error: 'invalid_supplier', message: 'name and category are required' });
+        if (request.user && body.ownerId && body.ownerId !== request.user.id) return send(response, 403, { error: 'supplier_owner_mismatch' });
+        const supplier = {
+          id: body.id ?? randomUUID(), ownerId, name, category,
+          description: typeof body.description === 'string' ? body.description.trim() : '',
+          countryCode: typeof body.countryCode === 'string' ? body.countryCode.toUpperCase() : null,
+          serviceAreas: Array.isArray(body.serviceAreas) ? [...new Set(body.serviceAreas.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()))] : [],
+          languages: Array.isArray(body.languages) ? [...new Set(body.languages.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()))] : [],
+          verificationStatus: 'unverified', status: 'pending_review',
+          createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+        };
+        if (supplier.countryCode && !/^[A-Z]{2}$/.test(supplier.countryCode)) return send(response, 422, { error: 'invalid_supplier_country' });
+        if (store.insertUnique && !store.insertUnique('suppliers', supplier.id, supplier)) return send(response, 409, { error: 'supplier_exists' });
+        if (!store.insertUnique) {
+          if (store.suppliers.has(supplier.id)) return send(response, 409, { error: 'supplier_exists' });
+          store.suppliers.set(supplier.id, supplier);
+        }
+        recordAudit(store, request, 'supplier.applied', 'supplier', supplier.id, { category: supplier.category });
+        return send(response, 201, supplier);
+      }
+      const supplierVerifyMatch = url.pathname.match(/^\/api\/v1\/suppliers\/([^/]+)\/verify$/);
+      if (request.method === 'POST' && supplierVerifyMatch) {
+        if (!request.user || request.user.role !== 'admin') return send(response, 403, { error: 'admin_required' });
+        const supplier = store.suppliers.get(supplierVerifyMatch[1]);
+        if (!supplier) return send(response, 404, { error: 'supplier_not_found' });
+        const verified = {
+          ...supplier, verificationStatus: 'verified', status: 'active',
+          verifiedAt: new Date().toISOString(), verifiedBy: request.user.id,
+          updatedAt: new Date().toISOString()
+        };
+        store.suppliers.set(verified.id, verified);
+        recordAudit(store, request, 'supplier.verified', 'supplier', verified.id);
+        return send(response, 200, verified);
+      }
+      if (request.method === 'GET' && url.pathname === '/api/v1/suppliers') {
+        const category = url.searchParams.get('category');
+        const countryCode = url.searchParams.get('countryCode')?.toUpperCase();
+        const query = (url.searchParams.get('q') ?? '').trim().toLowerCase();
+        const rows = [...store.suppliers.values()].filter((supplier) =>
+          (supplier.status === 'active' || request.user?.role === 'admin' || (request.user && supplier.ownerId === request.user.id)) &&
+          (!category || supplier.category.toLowerCase() === category.toLowerCase()) &&
+          (!countryCode || supplier.countryCode === countryCode) &&
+          (!query || (supplier.name + ' ' + supplier.description + ' ' + supplier.category).toLowerCase().includes(query))
+        );
+        return send(response, 200, rows.map(({ ownerId, ...supplier }) => supplier));
+      }
+      if (request.method === 'POST' && url.pathname === '/api/v1/offers') {
+        const body = await readJson(request);
+        const supplier = store.suppliers.get(body.supplierId);
+        if (!supplier) return send(response, 404, { error: 'supplier_not_found' });
+        if (request.user && supplier.ownerId !== request.user.id) return send(response, 403, { error: 'supplier_not_owned_by_user' });
+        if (body.status && body.status !== 'draft') return send(response, 403, { error: 'offer_must_start_as_draft' });
+        const offer = createOffer({ ...body, id: body.id ?? randomUUID(), status: 'draft' });
+        const inserted = store.insertUnique
+          ? store.insertUnique('offers', offer.id, offer)
+          : !store.offers.has(offer.id) && (store.offers.set(offer.id, offer), true);
+        if (!inserted) return send(response, 409, { error: 'offer_exists' });
+        recordAudit(store, request, 'offer.created', 'offer', offer.id, { supplierId: offer.supplierId, offerType: offer.offerType });
+        return send(response, 201, offer);
+      }
+      if (request.method === 'GET' && url.pathname === '/api/v1/offers') {
+        const max = url.searchParams.get('maxPriceMinor');
+        const mine = url.searchParams.get('mine') === 'true';
+        if (mine && !request.user) return send(response, 401, { error: 'authentication_required' });
+        const results = mine
+          ? [...store.offers.values()].filter((offer) => store.suppliers.get(offer.supplierId)?.ownerId === request.user.id)
+          : searchOffers([...store.offers.values()], {
+              query: url.searchParams.get('q') ?? undefined,
+              category: url.searchParams.get('category') ?? undefined,
+              offerType: url.searchParams.get('offerType') ?? undefined,
+              currency: url.searchParams.get('currency') ?? undefined,
+              maxPriceMinor: max === null ? undefined : Number(max),
+              fulfillmentType: url.searchParams.get('fulfillmentType') ?? undefined,
+              availabilityStatus: url.searchParams.get('availabilityStatus') ?? undefined,
+              serviceArea: url.searchParams.get('serviceArea') ?? undefined,
+              shippingCountry: url.searchParams.get('shippingCountry') ?? undefined
+            });
+        return send(response, 200, results);
+      }
+      const offerStatusMatch = url.pathname.match(/^\/api\/v1\/offers\/([^/]+)\/publish$/);
+      if (request.method === 'POST' && offerStatusMatch) {
+        const offer = store.offers.get(offerStatusMatch[1]);
+        if (!offer) return send(response, 404, { error: 'offer_not_found' });
+        const supplier = store.suppliers.get(offer.supplierId);
+        if (!supplier) return send(response, 409, { error: 'supplier_not_found' });
+        if (!request.user || supplier.ownerId !== request.user.id) return send(response, 403, { error: 'supplier_not_owned_by_user' });
+        if (supplier.verificationStatus !== 'verified' || supplier.status !== 'active') return send(response, 409, { error: 'supplier_verification_required' });
+        const published = { ...offer, status: 'published', updatedAt: new Date().toISOString() };
+        store.offers.set(published.id, published);
+        recordAudit(store, request, 'offer.published', 'offer', published.id, { supplierId: supplier.id });
+        return send(response, 200, published);
       }
 
       if (request.method === 'POST' && url.pathname === '/api/v1/agents') {
@@ -159,8 +275,116 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const max = url.searchParams.get('maxPriceMinor');
         return send(response, 200, searchListings([...store.listings.values()], { query: url.searchParams.get('q') ?? undefined, category: url.searchParams.get('category') ?? undefined, maxPriceMinor: max === null ? undefined : Number(max) }));
       }
+      if (request.method === 'POST' && url.pathname === '/api/v1/quotes') {
+        const body = await readJson(request);
+        const offer = store.offers.get(body.offerId);
+        if (!offer || offer.status !== 'published') return send(response, 404, { error: 'published_offer_not_found' });
+        const supplier = store.suppliers.get(offer.supplierId);
+        if (!supplier || supplier.verificationStatus !== 'verified' || supplier.status !== 'active') {
+          return send(response, 409, { error: 'supplier_not_verified' });
+        }
+        const agent = store.agents.get(body.agentId);
+        if (!agent) return send(response, 404, { error: 'agent_not_found' });
+        const principalId = request.user?.id ?? (typeof body.principalId === 'string' ? body.principalId : '');
+        if (!principalId) return send(response, 400, { error: 'principal_required' });
+        if (request.user && agent.ownerId !== request.user.id) return send(response, 403, { error: 'agent_not_owned_by_user' });
+        if (agent.ownerId && agent.ownerId !== principalId) return send(response, 403, { error: 'agent_principal_mismatch' });
+        const quote = createQuote({
+          id: randomUUID(), offer, principalId, agentId: agent.id,
+          quantity: body.quantity ?? 1
+        });
+        store.quotes.set(quote.id, quote);
+        recordAudit(store, request, 'quote.created', 'quote', quote.id, {
+          offerId: quote.offerId, quantity: quote.quantity, totalMinor: quote.totalMinor, status: quote.status
+        });
+        return send(response, 201, quote);
+      }
+      const quoteMatch = url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)$/);
+      if (request.method === 'GET' && quoteMatch) {
+        const quote = store.quotes.get(quoteMatch[1]);
+        if (!quote) return send(response, 404, { error: 'quote_not_found' });
+        if (request.user && quote.principalId !== request.user.id) return send(response, 403, { error: 'quote_not_owned_by_user' });
+        return send(response, 200, quote);
+      }
+      if (request.method === 'POST' && url.pathname === '/api/v1/approvals') {
+        const body = await readJson(request);
+        const quote = store.quotes.get(body.quoteId);
+        if (!quote) return send(response, 404, { error: 'quote_not_found' });
+        const principalId = request.user?.id ?? (typeof body.principalId === 'string' ? body.principalId : '');
+        if (!principalId) return send(response, 400, { error: 'principal_required' });
+        if (quote.principalId !== principalId) return send(response, 403, { error: 'quote_not_owned_by_user' });
+        const agent = store.agents.get(quote.agentId);
+        if (!agent || agent.ownerId !== principalId) return send(response, 403, { error: 'agent_not_owned_by_principal' });
+        const approval = createApproval({
+          id: randomUUID(), nonce: randomUUID(), quote,
+          principalId, agentId: quote.agentId,
+          maxTotalMinor: body.maxTotalMinor, currency: body.currency,
+        });
+        store.approvals.set(approval.id, approval);
+        recordAudit(store, request, 'quote.approved', 'approval', approval.id, {
+          quoteId: quote.id, maxTotalMinor: approval.maxTotalMinor, currency: approval.currency
+        });
+        return send(response, 201, approval);
+      }
+      const approvalMatch = url.pathname.match(/^\/api\/v1\/approvals\/([^/]+)$/);
+      if (request.method === 'GET' && approvalMatch) {
+        const approval = store.approvals.get(approvalMatch[1]);
+        if (!approval) return send(response, 404, { error: 'approval_not_found' });
+        if (request.user && approval.principalId !== request.user.id) return send(response, 403, { error: 'approval_not_owned_by_user' });
+        return send(response, 200, approval);
+      }
+
       if (request.method === 'POST' && url.pathname === '/api/v1/orders') {
         const body = await readJson(request);
+        if (body.quoteId) {
+          const quote = store.quotes.get(body.quoteId);
+          if (!quote) return send(response, 404, { error: 'quote_not_found' });
+          const principalId = request.user?.id ?? (typeof body.principalId === 'string' ? body.principalId : '');
+          if (!principalId || quote.principalId !== principalId) return send(response, 403, { error: 'quote_not_owned_by_user' });
+          if (quote.status !== 'ready_for_approval' || Date.parse(quote.expiresAt) <= Date.now()) return send(response, 409, { error: 'quote_not_orderable' });
+          const offer = store.offers.get(quote.offerId);
+          const supplier = store.suppliers.get(quote.supplierId);
+          const agent = store.agents.get(quote.agentId);
+          if (!offer || offer.status !== 'published' || !supplier || supplier.status !== 'active' || supplier.verificationStatus !== 'verified') {
+            return send(response, 409, { error: 'offer_or_supplier_unavailable' });
+          }
+          if (offer.priceMinor * quote.quantity !== quote.totalMinor || offer.currency !== quote.currency ||
+              !['live', 'supplier_confirmed'].includes(offer.availabilityStatus) ||
+              (offer.priceValidUntil && Date.parse(offer.priceValidUntil) <= Date.now())) {
+            return send(response, 409, { error: 'offer_terms_changed_since_quote' });
+          }
+          if (!agent || agent.ownerId !== principalId || (request.user && agent.ownerId !== request.user.id)) {
+            return send(response, 403, { error: 'agent_not_owned_by_principal' });
+          }
+          const approvalId = typeof body.approvalId === 'string' ? body.approvalId : '';
+          const idempotencyKey = request.headers['idempotency-key'];
+          if (!approvalId) return send(response, 400, { error: 'approval_required' });
+          if (typeof idempotencyKey !== 'string') return send(response, 400, { error: 'idempotency_key_required' });
+          const order = {
+            ...createOrder({
+              id: randomUUID(), listingId: offer.id, requesterId: agent.id, providerId: supplier.id,
+              description: quote.quantity + ' × ' + offer.title,
+              budgetMinor: quote.totalMinor, currency: quote.currency
+            }),
+            quoteId: quote.id, offerId: offer.id, supplierId: supplier.id,
+            quantity: quote.quantity, approvalId
+          };
+          try {
+            const result = store.createOrderFromApproval({ order, approvalId, principalId, idempotencyKey });
+            if (!result.order) return send(response, 500, { error: 'idempotency_record_incomplete' });
+            if (!result.duplicate) recordAudit(store, request, 'procurement.order_created', 'order', result.order.id, {
+              quoteId: quote.id, offerId: offer.id, supplierId: supplier.id, totalMinor: quote.totalMinor
+            });
+            return send(response, result.duplicate ? 200 : 201, { ...result.order, idempotentReplay: result.duplicate });
+          } catch (error) {
+            if (['approval_not_usable', 'approval_mismatch', 'approval_expired', 'approval_limit_exceeded'].includes(error.code)) {
+              return send(response, 409, { error: error.code });
+            }
+            if (error.code === 'invalid_idempotency_key') return send(response, 422, { error: error.code });
+            if (error.code === 'order_exists') return send(response, 409, { error: error.code });
+            throw error;
+          }
+        }
         const listing = store.listings.get(body.listingId);
         if (!listing) return send(response, 404, { error: 'listing_not_found' });
         const requester = store.agents.get(body.requesterId);
@@ -189,8 +413,13 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const body = await readJson(request);
         const order = store.orders.get(orderMatch[1]);
         if (!order) return send(response, 404, { error: 'order_not_found' });
-        const actor = store.agents.get(body.actorId);
+        const actor = store.agents.get(body.actorId) ?? store.suppliers.get(body.actorId);
         if (!actor || ![order.requesterId, order.providerId].includes(actor.id) || (request.user && actor.ownerId !== request.user.id)) return send(response, 403, { error: 'actor_not_authorized' });
+        const providerActor = actor.id === order.providerId;
+        const allowedStatuses = providerActor
+          ? ['accepted', 'declined', 'in_progress', 'delivered', 'disputed']
+          : ['cancelled', 'completed', 'disputed'];
+        if (!allowedStatuses.includes(body.status)) return send(response, 403, { error: 'actor_cannot_set_order_status' });
         let updated;
         try {
           updated = transitionOrder(order, body.status, { actorId: actor.id });
@@ -205,7 +434,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 200, updated);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/orders') {
-        const orders = [...store.orders.values()].filter((order) => !request.user || [order.requesterId, order.providerId].some((id) => store.agents.get(id)?.ownerId === request.user.id));
+        const orders = [...store.orders.values()].filter((order) => !request.user || [order.requesterId, order.providerId].some((id) => (store.agents.get(id) ?? store.suppliers.get(id))?.ownerId === request.user.id));
         return send(response, 200, orders);
       }
 

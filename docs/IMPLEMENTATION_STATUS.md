@@ -1,0 +1,45 @@
+# BROKER-1 Implementation Status
+
+Last verified code slice: supplier catalog, quote, approval, and approved-order flow.
+
+## Implemented in the current development branch
+
+- Validated supplier offer domain objects with product, physical service, digital service, booking, and wholesale types.
+- Offer validation for integer minor-unit prices, ISO currency codes, fulfillment methods, geographic coverage, and availability provenance.
+- Search over published offers by query, category, type, currency, price ceiling, fulfillment, availability, service area, and shipping country.
+- SQLite-backed supplier, offer, quote, and approval collections with a schema migration that preserves existing marketplace records.
+- Supplier application endpoint and dashboard form. New suppliers begin as unverified and pending review.
+- Admin-only supplier verification and activation. Set both `BROKER_ADMIN_EMAIL` and a separate high-entropy `BROKER_ADMIN_BOOTSTRAP_TOKEN` (at least 32 bytes); the exact matching email must present the token as `adminBootstrapToken` during registration. An email match alone never grants admin access. Remove the bootstrap token from the deployment environment immediately after successful bootstrap.
+- Supplier-owned draft offer creation and an owner-scoped dashboard view of drafts.
+- Offer publication is blocked until the supplier is verified and active.
+- Expiring quotes bind an offer, supplier, principal, agent, quantity, currency, and total.
+- Cached or request-confirmation availability cannot be approved as if it were confirmed.
+- Spending approvals bind the quote, principal, agent, currency, maximum total, and expiry.
+- Procurement order creation requires an approval and an `Idempotency-Key`.
+- Approval consumption, order persistence, and idempotency-key recording are atomic in SQLite. Replays return the original order; a different key cannot reuse a consumed approval.
+- Supplier-side order acceptance and fulfillment transitions are separated from buyer-side completion.
+- Audit events are recorded for supplier application/verification, offer creation/publication, quote creation/approval, and procurement order creation. Audit-log reads require authentication; members can read only their own events, while administrators can review all events.
+- Dashboard supplier application and draft offer workflows.
+
+## Verification evidence
+
+- GitHub Actions CI has passed for the supplier onboarding, quote/approval, approved-order, idempotency, and supplier/buyer transition tests.
+- Core-domain tests cover offer validation/search, quote expiry, and approval binding.
+- API tests cover supplier onboarding, admin verification, offer publication ownership, quote creation, stale availability rejection, approval binding, order replay, approval reuse rejection, and supplier/buyer lifecycle permissions.
+- SQLite tests cover migration from an earlier records schema and atomic one-time order creation across separate store instances.
+
+## Not yet implemented or not yet verified
+
+- Real supplier connectors, supplier-side inventory/price webhooks, or continuously refreshed availability.
+- Real dropshipping order forwarding to supplier systems.
+- Supplier evidence-document review, advanced supplier risk scoring, reviews, returns, refunds, and full dispute resolution.
+- Live payments, card processing, escrow, payouts, or regulated wallet custody.
+- Real carrier booking, parcel tracking, customs, and booking-provider integrations.
+- External MCP server transport and A2A adapter. The UCP document is a proposed API contract, not a deployed interoperability endpoint.
+- Full catalog taxonomy, independent catalog-item records, multi-supplier carts, RFQs/wholesale negotiation, recurring procurement, white-label storefronts, affiliate payouts, and lead marketplace.
+- Production-grade role permissions across every legacy route, monitoring/alerting, incident response, compliance review, and hosted 24/7 worker operations.
+- Live supplier coverage in any city/country must not be claimed until suppliers are actually onboarded and verified.
+
+## Operational boundary
+
+This branch is still a development branch and the pull request remains draft. The API can exercise supplier applications and demo procurement records, but a real commercial transaction still requires a verified real supplier, a signed supplier agreement, a payment provider, customer support, refund/dispute handling, and legal/compliance review. No production payment or purchase should be represented as enabled.
