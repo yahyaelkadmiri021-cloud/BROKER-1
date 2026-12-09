@@ -499,7 +499,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         });
         return send(response, 200, result.order);
       }
-      const orderReviewMatch = url.pathname.match(/^\\/api\\/v1\\/orders\\/([^/]+)\\/review$/);
+      const orderReviewMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/review$/);
       if (request.method === 'POST' && orderReviewMatch) {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const body = await readJson(request);
