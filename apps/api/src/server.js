@@ -381,7 +381,9 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
               budgetMinor: quote.totalMinor, currency: quote.currency
             }),
             quoteId: quote.id, offerId: offer.id, supplierId: supplier.id,
-            quantity: quote.quantity, approvalId
+            quantity: quote.quantity, approvalId,
+            unitPriceMinor: quote.unitPriceMinor, totalMinor: quote.totalMinor,
+            terms: quote.terms, returnPolicy: quote.returnPolicy
           };
           try {
             const result = store.createOrderFromApproval({ order, approvalId, principalId, idempotencyKey });
