@@ -519,3 +519,63 @@ test('delivery evidence review is atomic and single-use in SQLite', async (t) =>
   assert.equal(second.orders.get('review-order').deliveryReview.reason, 'Package damaged');
   assert.equal(second.orders.get('review-order').status, 'disputed');
 });
+
+
+test('order dispute evidence is append-only and admin resolution is single-use in memory', () => {
+  const store = createStore();
+  store.orders.set('dispute-memory', {
+    id: 'dispute-memory', requesterId: 'buyer-1', providerId: 'supplier-1',
+    status: 'disputed', events: []
+  });
+  const dispute = { id: 'dispute-1', status: 'open', openedBy: 'buyer-1',
+    reason: 'Damaged goods', openedAt: '2026-12-09T14:00:00.000Z', evidence: [] };
+  assert.equal(store.openOrderDispute({ orderId: 'dispute-memory', openedBy: 'buyer-1', dispute }).status, 'opened');
+  assert.equal(store.openOrderDispute({ orderId: 'dispute-memory', openedBy: 'buyer-1', dispute: { ...dispute, id: 'dispute-2' } }).status, 'dispute_already_opened');
+  assert.equal(store.addDisputeEvidence({
+    orderId: 'dispute-memory', actorId: 'buyer-1',
+    evidence: { id: 'ev-1', submittedBy: 'buyer-1', note: 'Photo evidence', submittedAt: '2026-12-09T14:01:00.000Z' }
+  }).status, 'added');
+  assert.equal(store.addDisputeEvidence({
+    orderId: 'dispute-memory', actorId: 'supplier-1',
+    evidence: { id: 'ev-2', submittedBy: 'supplier-1', note: 'Dispatch record', submittedAt: '2026-12-09T14:02:00.000Z' }
+  }).order.dispute.evidence.length, 2);
+  const resolution = { id: 'resolution-1', outcome: 'completed', reason: 'Partial refund agreed', resolvedBy: 'admin-1', resolvedAt: '2026-12-09T15:00:00.000Z' };
+  assert.equal(store.resolveOrderDispute({ orderId: 'dispute-memory', adminId: 'admin-1', resolution }).status, 'resolved');
+  assert.equal(store.orders.get('dispute-memory').status, 'completed');
+  assert.equal(store.orders.get('dispute-memory').dispute.evidence.length, 2);
+  assert.equal(store.resolveOrderDispute({ orderId: 'dispute-memory', adminId: 'admin-1', resolution }).status, 'dispute_not_open');
+});
+
+test('SQLite order disputes serialize opening, preserve both parties evidence, and resolve once', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-order-dispute-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+  first.orders.set('dispute-sqlite', {
+    id: 'dispute-sqlite', requesterId: 'buyer-1', providerId: 'supplier-1',
+    status: 'disputed', events: []
+  });
+  const dispute = { id: 'dispute-1', status: 'open', openedBy: 'buyer-1',
+    reason: 'Damaged goods', openedAt: '2026-12-09T14:00:00.000Z', evidence: [] };
+  assert.equal(first.openOrderDispute({ orderId: 'dispute-sqlite', openedBy: 'buyer-1', dispute }).status, 'opened');
+  assert.equal(second.openOrderDispute({ orderId: 'dispute-sqlite', openedBy: 'buyer-1', dispute: { ...dispute, id: 'dispute-2' } }).status, 'dispute_already_opened');
+  assert.equal(first.addDisputeEvidence({
+    orderId: 'dispute-sqlite', actorId: 'buyer-1',
+    evidence: { id: 'ev-1', submittedBy: 'buyer-1', note: 'Photo evidence', submittedAt: '2026-12-09T14:01:00.000Z' }
+  }).status, 'added');
+  assert.equal(second.addDisputeEvidence({
+    orderId: 'dispute-sqlite', actorId: 'supplier-1',
+    evidence: { id: 'ev-2', submittedBy: 'supplier-1', note: 'Dispatch record', submittedAt: '2026-12-09T14:02:00.000Z' }
+  }).status, 'added');
+  const resolution = { id: 'resolution-1', outcome: 'cancelled', reason: 'Evidence supports cancellation', resolvedBy: 'admin-1', resolvedAt: '2026-12-09T15:00:00.000Z' };
+  assert.equal(first.resolveOrderDispute({ orderId: 'dispute-sqlite', adminId: 'admin-1', resolution }).status, 'resolved');
+  assert.equal(second.resolveOrderDispute({ orderId: 'dispute-sqlite', adminId: 'admin-1', resolution }).status, 'dispute_not_open');
+  second.refresh('orders');
+  const saved = second.orders.get('dispute-sqlite');
+  assert.equal(saved.status, 'cancelled');
+  assert.equal(saved.dispute.status, 'resolved');
+  assert.deepEqual(saved.dispute.evidence.map((item) => item.id), ['ev-1', 'ev-2']);
+  assert.equal(saved.events.at(-1).type, 'order.dispute_resolved');
+});
