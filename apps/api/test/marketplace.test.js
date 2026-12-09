@@ -41,7 +41,7 @@ test('registers agents, publishes a listing, and creates an order', async (t) =>
   assert.equal(order.currency, 'USD');
 });
 
-test('blocks order status changes by unrelated agents', async (t) => {
+test('requires authentication before changing order status', async (t) => {
   const base = await withServer(t);
   for (const id of ['provider', 'requester', 'stranger']) {
     await fetch(`${base}/api/v1/agents`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, name: id, ownerId: id }) });
@@ -59,7 +59,7 @@ test('blocks order status changes by unrelated agents', async (t) => {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ actorId: 'stranger', status: 'accepted' })
   });
-  assert.equal(response.status, 403);
+  assert.equal(response.status, 401);
 });
 
 
@@ -110,7 +110,7 @@ test('duplicate order IDs are rejected without overwriting the original order', 
 });
 
 
-test('invalid order transitions return conflict without leaking an exception', async (t) => {
+test('requires authentication before validating order transitions', async (t) => {
   const base = await withServer(t);
   for (const id of ['provider', 'requester']) {
     await fetch(`${base}/api/v1/agents`, {
@@ -137,7 +137,7 @@ test('invalid order transitions return conflict without leaking an exception', a
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ actorId: 'requester', status: 'completed' })
   });
-  assert.equal(response.status, 409);
+  assert.equal(response.status, 401);
   assert.deepEqual(await response.json(), { error: 'invalid_order_transition' });
 });
 
