@@ -490,6 +490,21 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         });
         return send(response, 200, result.order);
       }
+      const disputeReadMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/disputes$/);
+      if (request.method === 'GET' && disputeReadMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        store.refresh?.('orders', 'agents', 'suppliers');
+        const order = store.orders.get(disputeReadMatch[1]);
+        if (!order || !order.dispute) return send(response, 404, { error: 'dispute_not_found' });
+        const isAdmin = request.user.role === 'admin';
+        const isRequester = store.agents.get(order.requesterId)?.ownerId === request.user.id;
+        const isProvider = store.agents.get(order.providerId)?.ownerId === request.user.id
+          || store.suppliers.get(order.providerId)?.ownerId === request.user.id;
+        if (!isAdmin && !isRequester && !isProvider) return send(response, 403, { error: 'dispute_not_accessible' });
+        return send(response, 200, { orderId: order.id, status: order.dispute.status,
+          reason: order.dispute.reason, openedBy: order.dispute.openedBy, openedAt: order.dispute.openedAt,
+          evidence: order.dispute.evidence ?? [], resolution: order.dispute.resolution ?? null });
+      }
       const disputeOpenMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/disputes$/);
       if (request.method === 'POST' && disputeOpenMatch) {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
