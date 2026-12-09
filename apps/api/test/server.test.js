@@ -258,6 +258,20 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   assert.equal(replay.id, order.id);
   assert.equal(replay.idempotentReplay, true);
 
+  const changedQuoteReplay = await fetch(base + '/api/v1/orders', {
+    method: 'POST', headers: { ...headers, 'idempotency-key': 'quote-order-0001' },
+    body: JSON.stringify({ quoteId: 'different-quote-id', approvalId: approval.id })
+  });
+  assert.equal(changedQuoteReplay.status, 409);
+  assert.equal((await changedQuoteReplay.json()).error, 'idempotency_conflict');
+
+  const changedApprovalReplay = await fetch(base + '/api/v1/orders', {
+    method: 'POST', headers: { ...headers, 'idempotency-key': 'quote-order-0001' },
+    body: JSON.stringify({ quoteId: quote.id, approvalId: 'different-approval-id' })
+  });
+  assert.equal(changedApprovalReplay.status, 409);
+  assert.equal((await changedApprovalReplay.json()).error, 'idempotency_conflict');
+
   const reusedApproval = await fetch(base + '/api/v1/orders', {
     method: 'POST', headers: { ...headers, 'idempotency-key': 'quote-order-0002' },
     body: JSON.stringify({ quoteId: quote.id, approvalId: approval.id })
