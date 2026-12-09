@@ -29,7 +29,7 @@ Legend: [ ] not verified, [x] verified complete. Planning documents alone do not
 - [x] Reviews based only on verified transactions — one immutable review per completed order, buyer ownership enforced, rating range validated, and supplier review listing exposes verified-purchase reviews without buyer/order identifiers.
 - [ ] Returns, cancellations, disputes, and refunds (simulation first).
 - [ ] Local-provider directory and city/region service coverage.
-- [ ] Supplier scorecards and abuse reporting.
+- [x] Initial owner-scoped supplier scorecard — reports quote response counts, overdue pending requests, on-time response rate, average response time, and inventory update coverage; independent inventory accuracy and abuse reporting remain outstanding.
 - [ ] Catalog import/export and supplier feeds.
 
 ## P1 — agent interoperability
