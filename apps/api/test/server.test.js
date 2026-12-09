@@ -408,12 +408,36 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   });
   assert.equal(supplierDelivered.status, 200);
 
-  const buyerCompleted = await fetch(base + '/api/v1/orders/' + order.id + '/transition', {
+  const buyerCannotBypassReview = await fetch(base + '/api/v1/orders/' + order.id + '/transition', {
     method: 'POST', headers,
     body: JSON.stringify({ actorId: 'buyer-agent', status: 'completed' })
   });
-  assert.equal(buyerCompleted.status, 200);
-  assert.equal((await buyerCompleted.json()).status, 'completed');
+  assert.equal(buyerCannotBypassReview.status, 409);
+  assert.equal((await buyerCannotBypassReview.json()).error, 'delivery_review_required');
+
+  const buyerDisputeWithoutReason = await fetch(base + '/api/v1/orders/' + order.id + '/delivery-review', {
+    method: 'POST', headers,
+    body: JSON.stringify({ actorId: 'buyer-agent', decision: 'disputed' })
+  });
+  assert.equal(buyerDisputeWithoutReason.status, 422);
+  assert.equal((await buyerDisputeWithoutReason.json()).error, 'dispute_reason_required');
+
+  const buyerReview = await fetch(base + '/api/v1/orders/' + order.id + '/delivery-review', {
+    method: 'POST', headers,
+    body: JSON.stringify({ actorId: 'buyer-agent', decision: 'accepted' })
+  });
+  assert.equal(buyerReview.status, 200);
+  const reviewedOrder = await buyerReview.json();
+  assert.equal(reviewedOrder.status, 'completed');
+  assert.equal(reviewedOrder.deliveryReview.decision, 'accepted');
+  assert.equal(reviewedOrder.deliveryReview.reviewedBy, 'buyer-agent');
+
+  const duplicateBuyerReview = await fetch(base + '/api/v1/orders/' + order.id + '/delivery-review', {
+    method: 'POST', headers,
+    body: JSON.stringify({ actorId: 'buyer-agent', decision: 'disputed', reason: 'Changed mind' })
+  });
+  assert.equal(duplicateBuyerReview.status, 409);
+  assert.equal((await duplicateBuyerReview.json()).error, 'delivery_review_already_recorded');
 
   const evidenceAfterCompletion = await fetch(base + '/api/v1/orders/' + order.id + '/delivery-evidence', {
     method: 'POST', headers: supplierHeaders,
