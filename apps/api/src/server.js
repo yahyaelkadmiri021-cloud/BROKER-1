@@ -456,6 +456,40 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         recordAudit(store, request, 'order.delivery_evidence_submitted', 'order', order.id, { evidenceId: evidence.id });
         return send(response, 201, result.order);
       }
+      const deliveryReviewMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/delivery-review$/);
+      if (request.method === 'POST' && deliveryReviewMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const body = await readJson(request);
+        const order = store.orders.get(deliveryReviewMatch[1]);
+        if (!order) return send(response, 404, { error: 'order_not_found' });
+        const actor = store.agents.get(body.actorId) ?? store.suppliers.get(body.actorId);
+        if (!actor || actor.id !== order.requesterId || actor.ownerId !== request.user.id) {
+          return send(response, 403, { error: 'requester_not_authorized' });
+        }
+        if (!['accepted', 'disputed'].includes(body.decision)) {
+          return send(response, 422, { error: 'invalid_delivery_review_decision' });
+        }
+        const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+        if (body.decision === 'disputed' && (!reason || reason.length > 2000)) {
+          return send(response, 422, { error: 'dispute_reason_required' });
+        }
+        if (body.decision === 'accepted' && reason.length > 2000) {
+          return send(response, 422, { error: 'invalid_delivery_review_reason' });
+        }
+        const review = {
+          id: randomUUID(), decision: body.decision, reason: reason || null,
+          reviewedBy: actor.id, reviewedAt: new Date().toISOString()
+        };
+        const result = store.reviewDeliveryEvidence({ orderId: order.id, requesterId: actor.id, review });
+        if (result.status === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
+        if (result.status === 'requester_mismatch') return send(response, 403, { error: 'requester_not_authorized' });
+        if (result.status === 'delivery_not_reviewable') return send(response, 409, { error: 'delivery_not_reviewable' });
+        if (result.status === 'review_already_recorded') return send(response, 409, { error: 'delivery_review_already_recorded' });
+        recordAudit(store, request, 'order.delivery_evidence_reviewed', 'order', order.id, {
+          reviewId: review.id, decision: review.decision
+        });
+        return send(response, 200, result.order);
+      }
       const orderMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/transition$/);
       if (request.method === 'POST' && orderMatch) {
         const body = await readJson(request);
@@ -465,6 +499,9 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const actor = store.agents.get(body.actorId) ?? store.suppliers.get(body.actorId);
         if (!actor || ![order.requesterId, order.providerId].includes(actor.id) || actor.ownerId !== request.user.id) return send(response, 403, { error: 'actor_not_authorized' });
         const providerActor = actor.id === order.providerId;
+        if (!providerActor && order.deliveryEvidence && !order.deliveryReview && ['completed', 'disputed'].includes(body.status)) {
+          return send(response, 409, { error: 'delivery_review_required' });
+        }
         if (providerActor && body.status === 'delivered' && !order.deliveryEvidence) {
           return send(response, 409, { error: 'delivery_evidence_required' });
         }
