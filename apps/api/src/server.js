@@ -187,7 +187,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const countryCode = url.searchParams.get('countryCode')?.toUpperCase();
         const query = (url.searchParams.get('q') ?? '').trim().toLowerCase();
         const rows = [...store.suppliers.values()].filter((supplier) =>
-          (!request.user || request.user.role === 'admin' || supplier.ownerId === request.user.id || supplier.status === 'active') &&
+          (supplier.status === 'active' || request.user?.role === 'admin' || (request.user && supplier.ownerId === request.user.id)) &&
           (!category || supplier.category.toLowerCase() === category.toLowerCase()) &&
           (!countryCode || supplier.countryCode === countryCode) &&
           (!query || (supplier.name + ' ' + supplier.description + ' ' + supplier.category).toLowerCase().includes(query))
