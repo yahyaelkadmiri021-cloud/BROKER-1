@@ -539,6 +539,16 @@ test('order dispute evidence is append-only and admin resolution is single-use i
     orderId: 'dispute-memory', actorId: 'supplier-1',
     evidence: { id: 'ev-2', submittedBy: 'supplier-1', note: 'Dispatch record', submittedAt: '2026-12-09T14:02:00.000Z' }
   }).order.dispute.evidence.length, 2);
+  for (let index = 2; index < 50; index += 1) {
+    assert.equal(store.addDisputeEvidence({
+      orderId: 'dispute-memory', actorId: 'buyer-1',
+      evidence: { id: `ev-${index + 1}`, submittedBy: 'buyer-1', note: 'Additional evidence', submittedAt: `2026-12-09T14:03:${String(index).padStart(2, '0')}.000Z` }
+    }).status, 'added');
+  }
+  assert.equal(store.addDisputeEvidence({
+    orderId: 'dispute-memory', actorId: 'buyer-1',
+    evidence: { id: 'ev-51', submittedBy: 'buyer-1', note: 'Over limit', submittedAt: '2026-12-09T14:04:00.000Z' }
+  }).status, 'evidence_limit_reached');
   const resolution = { id: 'resolution-1', outcome: 'completed', reason: 'Partial refund agreed', resolvedBy: 'admin-1', resolvedAt: '2026-12-09T15:00:00.000Z' };
   assert.equal(store.resolveOrderDispute({ orderId: 'dispute-memory', adminId: 'admin-1', resolution }).status, 'resolved');
   assert.equal(store.orders.get('dispute-memory').status, 'completed');
