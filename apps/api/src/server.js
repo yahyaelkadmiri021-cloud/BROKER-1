@@ -448,7 +448,12 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 200, updated);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/orders') {
-        const orders = [...store.orders.values()].filter((order) => !request.user || [order.requesterId, order.providerId].some((id) => (store.agents.get(id) ?? store.suppliers.get(id))?.ownerId === request.user.id));
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const orders = [...store.orders.values()].filter((order) =>
+          [order.requesterId, order.providerId].some((id) =>
+            (store.agents.get(id) ?? store.suppliers.get(id))?.ownerId === request.user.id
+          )
+        );
         return send(response, 200, orders);
       }
 
