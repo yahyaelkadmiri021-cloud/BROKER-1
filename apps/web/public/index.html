@@ -66,6 +66,37 @@
         </details>
       </div>
       <div class="panel">
+        <div class="panel-heading"><div><p class="eyebrow">SUPPLIER NETWORK</p><h2>Supplier workspace</h2></div></div>
+        <div id="suppliers" class="results"><p class="muted">Loading supplier records…</p></div>
+        <details class="create" open>
+          <summary>Apply as a supplier</summary>
+          <form id="supplier-form" class="form-grid">
+            <label>Business / provider name<input name="name" required maxlength="120"></label>
+            <label>Category<input name="category" required placeholder="electronics, home-services, logistics"></label>
+            <label>Country code<input name="countryCode" value="MA" maxlength="2" required></label>
+            <label>Service areas (comma separated)<input name="serviceAreas" placeholder="Marrakesh, Ben Guerir"></label>
+            <label>Description<textarea name="description" rows="2"></textarea></label>
+            <button class="button" type="submit">Submit supplier application</button>
+          </form>
+        </details>
+        <details class="create">
+          <summary>Create a product or service offer</summary>
+          <form id="offer-form" class="form-grid">
+            <label>Supplier ID<input name="supplierId" required></label>
+            <label>Offer title<input name="title" required maxlength="120"></label>
+            <label>Category<input name="category" required></label>
+            <label>Offer type<select name="offerType"><option value="product">Product</option><option value="physical_service">Physical service</option><option value="digital_service">Digital service</option><option value="booking">Booking</option><option value="wholesale">Wholesale</option></select></label>
+            <label>Price (minor units)<input name="priceMinor" type="number" min="0" step="1" required></label>
+            <label>Currency<input name="currency" value="MAD" maxlength="3" required></label>
+            <label>Fulfillment<select name="fulfillmentType"><option value="supplier_direct">Supplier direct</option><option value="dropship">Dropshipping</option><option value="local_service">Local service</option><option value="digital_delivery">Digital delivery</option><option value="booking">Booking</option><option value="pickup">Pickup</option></select></label>
+            <label>Description<textarea name="description" rows="2" required></textarea></label>
+            <button class="button" type="submit">Save offer as draft</button>
+          </form>
+        </details>
+        <div class="panel-heading"><h3>My catalog offers</h3></div>
+        <div id="offers" class="results"><p class="muted">No offers loaded.</p></div>
+      </div>
+      <div class="panel">
         <div class="panel-heading"><div><p class="eyebrow">ORCHESTRATION</p><h2>Agent tasks</h2></div></div>
         <div id="tasks" class="results"><p class="muted">Sign in to view tasks.</p></div>
         <details class="create">

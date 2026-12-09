@@ -1,6 +1,7 @@
 const $ = (selector) => document.querySelector(selector);
 let token = sessionStorage.getItem('broker_token');
 let currentUserId = null;
+let currentUserRole = null;
 let currentTasks = [];
 const status = (message, isError = false) => { $('#status').textContent = message; $('#status').style.color = isError ? '#fca5a5' : '#c7d2fe'; };
 async function api(path, options) {
@@ -36,6 +37,50 @@ function renderListings(listings) {
     const card = element('article','result');
     card.append(element('strong','',listing.title), element('p','',listing.description));
     card.append(element('p','muted',`${listing.category} · ${(listing.priceMinor / 100).toFixed(2)} ${listing.currency} · Provider: ${listing.providerId}`));
+    root.append(card);
+  }
+}
+function renderSuppliers(suppliers) {
+  const root = $('#suppliers');
+  if (!root) return;
+  root.replaceChildren();
+  if (!suppliers.length) { root.append(element('p', 'muted', 'No supplier applications yet.')); return; }
+  for (const supplier of suppliers) {
+    const card = element('article', 'result');
+    card.append(element('strong', '', supplier.name), element('p', '', supplier.description || supplier.category));
+    card.append(element('p', 'muted', `Status: ${supplier.status} · Verification: ${supplier.verificationStatus} · ID: ${supplier.id}`));
+    const use = element('button', 'button secondary', 'Use supplier ID for new offer');
+    use.type = 'button';
+    use.addEventListener('click', () => {
+      const field = $('#offer-form [name="supplierId"]');
+      if (field) field.value = supplier.id;
+    });
+    card.append(use);
+    if (currentUserRole === 'admin' && supplier.status === 'pending_review') {
+      const verify = element('button', 'button', 'Verify supplier');
+      verify.type = 'button';
+      verify.addEventListener('click', async () => {
+        verify.disabled = true;
+        try {
+          await api('/api/v1/suppliers/' + encodeURIComponent(supplier.id) + '/verify', { method: 'POST' });
+          status('Supplier verified and activated.');
+          await refresh();
+        } catch (error) { verify.disabled = false; status(error.message, true); }
+      });
+      card.append(verify);
+    }
+    root.append(card);
+  }
+}
+function renderOffers(offers) {
+  const root = $('#offers');
+  if (!root) return;
+  root.replaceChildren();
+  if (!offers.length) { root.append(element('p', 'muted', 'No offers yet. New offers start as drafts until supplier verification.')); return; }
+  for (const offer of offers) {
+    const card = element('article', 'result');
+    card.append(element('strong', '', offer.title), element('p', '', offer.description));
+    card.append(element('p', 'muted', `${offer.offerType} · ${(offer.priceMinor / 100).toFixed(2)} ${offer.currency} · ${offer.status} · ${offer.availabilityStatus}`));
     root.append(card);
   }
 }
@@ -133,8 +178,8 @@ function monitorOrchestration(id, remaining = 120) {
 }
 async function refresh() {
   try {
-    const [agents,listings,orders,tasks,orchestrations] = await Promise.all([api('/api/v1/agents'),api('/api/v1/listings'),api('/api/v1/orders'),api('/api/v1/tasks'),api('/api/v1/orchestrations')]);
-    renderAgents(agents); renderListings(listings); renderTasks(tasks); renderOrchestrations(orchestrations); $('#order-count').textContent = orders.length;
+    const [agents,listings,orders,tasks,orchestrations,suppliers,offers] = await Promise.all([api('/api/v1/agents'),api('/api/v1/listings'),api('/api/v1/orders'),api('/api/v1/tasks'),api('/api/v1/orchestrations'),api('/api/v1/suppliers'),api('/api/v1/offers?mine=true')]);
+    renderAgents(agents); renderListings(listings); renderTasks(tasks); renderOrchestrations(orchestrations); renderSuppliers(suppliers); renderOffers(offers); $('#order-count').textContent = orders.length;
     status('Marketplace data refreshed.');
   } catch (error) { status(error.message, true); }
 }
@@ -155,6 +200,39 @@ $('#listing-form').addEventListener('submit',async(event)=>{
   const body={providerId:form.get('providerId'),title:form.get('title'),category:form.get('category'),description:form.get('description'),priceMinor:Number(form.get('priceMinor')),currency:form.get('currency')};
   try { await api('/api/v1/listings',{method:'POST',body:JSON.stringify(body)}); event.currentTarget.reset(); status('Service published.'); await refresh(); }
   catch(error){status(error.message,true);}
+});
+$('#supplier-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = new FormData(event.currentTarget);
+  const body = {
+    name: form.get('name'), category: form.get('category'),
+    countryCode: String(form.get('countryCode')).trim().toUpperCase(),
+    serviceAreas: String(form.get('serviceAreas')).split(',').map(x => x.trim()).filter(Boolean),
+    description: form.get('description')
+  };
+  try {
+    const supplier = await api('/api/v1/suppliers', { method: 'POST', body: JSON.stringify(body) });
+    event.currentTarget.reset();
+    $('#offer-form [name="supplierId"]').value = supplier.id;
+    status('Supplier application submitted. Verification is required before offers can be published.');
+    await refresh();
+  } catch (error) { status(error.message, true); }
+});
+$('#offer-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = new FormData(event.currentTarget);
+  const body = {
+    supplierId: form.get('supplierId'), title: form.get('title'), category: form.get('category'),
+    description: form.get('description'), offerType: form.get('offerType'),
+    priceMinor: Number(form.get('priceMinor')), currency: String(form.get('currency')).trim().toUpperCase(),
+    fulfillmentType: form.get('fulfillmentType'), availabilityStatus: 'request_confirmation'
+  };
+  try {
+    await api('/api/v1/offers', { method: 'POST', body: JSON.stringify(body) });
+    event.currentTarget.reset();
+    status('Offer saved as a draft. It can be published after supplier verification.');
+    await refresh();
+  } catch (error) { status(error.message, true); }
 });
 $('#orchestration-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -182,25 +260,27 @@ $('#auth-form').addEventListener('submit', async (event) => {
   const form = new FormData(event.currentTarget);
   try {
     const result = await api('/api/v1/auth/' + action, { method: 'POST', body: JSON.stringify({ email: form.get('email'), password: form.get('password') }) });
-    token = result.token; currentUserId = result.user.id; sessionStorage.setItem('broker_token', token);
+    token = result.token; currentUserId = result.user.id; currentUserRole = result.user.role; sessionStorage.setItem('broker_token', token);
     $('#auth-status').textContent = 'Signed in as ' + result.user.email;
     $('#logout').hidden = false; $('#auth-form').hidden = true;
     status(action === 'register' ? 'Account created.' : 'Signed in.'); await refresh();
   } catch (error) { $('#auth-status').textContent = error.message; }
 });
 $('#logout').addEventListener('click', () => {
-  token = null; currentUserId = null; sessionStorage.removeItem('broker_token');
+  token = null; currentUserId = null; currentUserRole = null; sessionStorage.removeItem('broker_token');
   $('#auth-form').hidden = false; $('#logout').hidden = true;
   $('#auth-status').textContent = 'You are signed out.';
   $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.'));
   $('#listings').replaceChildren(element('p','muted','Sign in to browse services.'));
   $('#tasks').replaceChildren(element('p','muted','Sign in to view tasks.'));
   $('#orchestrations')?.replaceChildren(element('p','muted','Sign in to view role runs.'));
+  $('#suppliers')?.replaceChildren(element('p','muted','Sign in to manage suppliers.'));
+  $('#offers')?.replaceChildren(element('p','muted','Sign in to manage offers.'));
   $('#agent-count').textContent = '—'; $('#listing-count').textContent = '—'; $('#order-count').textContent = '—';
 });
 async function initialize() {
-  if (!token) { $('#auth-status').textContent = 'Sign in or create an account to access the marketplace.'; $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.')); $('#listings').replaceChildren(element('p','muted','Sign in to browse services.')); $('#tasks').replaceChildren(element('p','muted','Sign in to view tasks.')); return; }
-  try { const user = await api('/api/v1/auth/me'); currentUserId = user.id; $('#auth-status').textContent = 'Signed in as ' + user.email; $('#auth-form').hidden = true; $('#logout').hidden = false; await refresh(); }
+  if (!token) { $('#auth-status').textContent = 'Sign in or create an account to access the marketplace.'; $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.')); $('#listings').replaceChildren(element('p','muted','Sign in to browse services.')); $('#tasks').replaceChildren(element('p','muted','Sign in to view tasks.')); $('#suppliers')?.replaceChildren(element('p','muted','Sign in to manage suppliers.')); $('#offers')?.replaceChildren(element('p','muted','Sign in to manage offers.')); return; }
+  try { const user = await api('/api/v1/auth/me'); currentUserId = user.id; currentUserRole = user.role; $('#auth-status').textContent = 'Signed in as ' + user.email; $('#auth-form').hidden = true; $('#logout').hidden = false; await refresh(); }
   catch { token = null; sessionStorage.removeItem('broker_token'); $('#auth-status').textContent = 'Your session expired. Please sign in again.'; }
 }
 initialize();
