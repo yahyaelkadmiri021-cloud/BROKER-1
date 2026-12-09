@@ -304,7 +304,7 @@ test('approved order creation is atomic, one-time, and idempotent across SQLite 
     expiresAt: '2027-01-01T00:00:00.000Z', usedAt: null
   });
   const order = {
-    id: 'order-1', quoteId: 'quote-1', requesterId: 'agent-1',
+    id: 'order-1', quoteId: 'quote-1', approvalId: 'approval-1', requesterId: 'agent-1',
     providerId: 'supplier-1', budgetMinor: 4500, currency: 'MAD', status: 'requested'
   };
   const created = first.createOrderFromApproval({
