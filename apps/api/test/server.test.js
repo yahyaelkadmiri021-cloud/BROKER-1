@@ -409,6 +409,8 @@ test('procurement quotes, approvals, and orders stay scoped to the authenticated
   const otherHeaders = { authorization: 'Bearer ' + issueToken(other, secret) };
 
   assert.equal((await fetch(base + '/api/v1/quotes/private-quote')).status, 401);
+  assert.equal((await fetch(base + '/api/v1/approvals/private-approval')).status, 401);
+  assert.equal((await fetch(base + '/api/v1/orders')).status, 401);
   assert.equal((await fetch(base + '/api/v1/quotes/private-quote', { headers: ownerHeaders })).status, 200);
   const hiddenQuote = await fetch(base + '/api/v1/quotes/private-quote', { headers: otherHeaders });
   assert.equal(hiddenQuote.status, 403);
