@@ -24,7 +24,7 @@ Legend: [ ] not verified, [x] verified complete. Planning documents alone do not
 - [x] Supplier application and verification workflow — application, admin-only activation, and supplier ownership paths are covered by API tests.
 - [ ] Supplier portal: listings, inventory, prices, service coverage, order acceptance.
 - [ ] Provider response SLAs and stale-offer handling.
-- [ ] Reviews based only on verified transactions.
+- [x] Reviews based only on verified transactions — one immutable review per completed order, buyer ownership enforced, rating range validated, and supplier review listing exposes verified-purchase reviews without buyer/order identifiers.
 - [ ] Returns, cancellations, disputes, and refunds (simulation first).
 - [ ] Local-provider directory and city/region service coverage.
 - [ ] Supplier scorecards and abuse reporting.
