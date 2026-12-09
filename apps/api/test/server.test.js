@@ -299,6 +299,10 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   assert.equal(order.status, 'requested');
   assert.equal(order.budgetMinor, 10000);
   assert.equal(order.supplierId, 'supplier-1');
+  assert.equal(order.unitPriceMinor, quote.unitPriceMinor);
+  assert.equal(order.totalMinor, quote.totalMinor);
+  assert.equal(order.terms, quote.terms);
+  assert.equal(order.returnPolicy, quote.returnPolicy);
 
   store.quotes.set(quote.id, { ...quote, expiresAt: '2000-01-01T00:00:00.000Z' });
   const replayResponse = await fetch(base + '/api/v1/orders', {
