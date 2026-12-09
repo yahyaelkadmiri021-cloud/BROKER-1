@@ -193,6 +193,7 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   const { issueToken } = await import('../src/auth.js');
   const store = createStore();
   const owner = { id: 'buyer-1', email: 'buyer@example.com', role: 'member' };
+  const otherBuyer = { id: 'buyer-2', email: 'other-buyer@example.com', role: 'member' };
   const supplierOwner = { id: 'supplier-owner', email: 'supplier@example.com', role: 'member' };
   const secret = 'quote-test-secret-that-is-at-least-thirty-two';
   store.users.set(owner.id, owner);
@@ -248,6 +249,7 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   assert.equal(order.budgetMinor, 10000);
   assert.equal(order.supplierId, 'supplier-1');
 
+  store.quotes.set(quote.id, { ...quote, expiresAt: '2000-01-01T00:00:00.000Z' });
   const replayResponse = await fetch(base + '/api/v1/orders', {
     method: 'POST', headers: { ...headers, 'idempotency-key': 'quote-order-0001' },
     body: JSON.stringify({ quoteId: quote.id, approvalId: approval.id })
@@ -256,6 +258,33 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   const replay = await replayResponse.json();
   assert.equal(replay.id, order.id);
   assert.equal(replay.idempotentReplay, true);
+
+  const changedQuoteReplay = await fetch(base + '/api/v1/orders', {
+    method: 'POST', headers: { ...headers, 'idempotency-key': 'quote-order-0001' },
+    body: JSON.stringify({ quoteId: 'different-quote-id', approvalId: approval.id })
+  });
+  assert.equal(changedQuoteReplay.status, 409);
+  assert.equal((await changedQuoteReplay.json()).error, 'idempotency_conflict');
+
+  const changedApprovalReplay = await fetch(base + '/api/v1/orders', {
+    method: 'POST', headers: { ...headers, 'idempotency-key': 'quote-order-0001' },
+    body: JSON.stringify({ quoteId: quote.id, approvalId: 'different-approval-id' })
+  });
+  assert.equal(changedApprovalReplay.status, 409);
+  assert.equal((await changedApprovalReplay.json()).error, 'idempotency_conflict');
+
+  store.users.set(otherBuyer.id, otherBuyer);
+  const crossAccountReplay = await fetch(base + '/api/v1/orders', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Bearer ' + issueToken(otherBuyer, secret),
+      'idempotency-key': 'quote-order-0001'
+    },
+    body: JSON.stringify({ quoteId: quote.id, approvalId: approval.id })
+  });
+  assert.equal(crossAccountReplay.status, 403);
+  assert.equal((await crossAccountReplay.json()).error, 'quote_not_owned_by_user');
 
   const reusedApproval = await fetch(base + '/api/v1/orders', {
     method: 'POST', headers: { ...headers, 'idempotency-key': 'quote-order-0002' },
@@ -346,3 +375,54 @@ test('supplier verification is restricted to authenticated administrators', asyn
   assert.equal(supplier.status, 'active');
 });
 
+
+
+test('procurement quotes, approvals, and orders stay scoped to the authenticated owner', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const owner = { id: 'procurement-owner', email: 'owner@example.com', role: 'member' };
+  const other = { id: 'procurement-other', email: 'other@example.com', role: 'member' };
+  const secret = 'procurement-visibility-test-secret-at-least-32';
+  store.users.set(owner.id, owner);
+  store.users.set(other.id, other);
+  store.agents.set('procurement-agent', { id: 'procurement-agent', ownerId: owner.id });
+  store.suppliers.set('procurement-supplier', { id: 'procurement-supplier', ownerId: 'supplier-owner' });
+  store.quotes.set('private-quote', {
+    id: 'private-quote', principalId: owner.id, agentId: 'procurement-agent',
+    offerId: 'offer-1', supplierId: 'procurement-supplier', totalMinor: 5000,
+    currency: 'MAD', status: 'ready_for_approval', expiresAt: '2027-01-01T00:00:00.000Z'
+  });
+  store.approvals.set('private-approval', {
+    id: 'private-approval', principalId: owner.id, agentId: 'procurement-agent',
+    quoteId: 'private-quote', maxTotalMinor: 5000, currency: 'MAD', status: 'authorized'
+  });
+  store.orders.set('private-order', {
+    id: 'private-order', requesterId: 'procurement-agent',
+    providerId: 'procurement-supplier', quoteId: 'private-quote'
+  });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const ownerHeaders = { authorization: 'Bearer ' + issueToken(owner, secret) };
+  const otherHeaders = { authorization: 'Bearer ' + issueToken(other, secret) };
+
+  assert.equal((await fetch(base + '/api/v1/quotes/private-quote')).status, 401);
+  assert.equal((await fetch(base + '/api/v1/approvals/private-approval')).status, 401);
+  assert.equal((await fetch(base + '/api/v1/orders')).status, 401);
+  assert.equal((await fetch(base + '/api/v1/quotes/private-quote', { headers: ownerHeaders })).status, 200);
+  const hiddenQuote = await fetch(base + '/api/v1/quotes/private-quote', { headers: otherHeaders });
+  assert.equal(hiddenQuote.status, 403);
+
+  assert.equal((await fetch(base + '/api/v1/approvals/private-approval', { headers: ownerHeaders })).status, 200);
+  const hiddenApproval = await fetch(base + '/api/v1/approvals/private-approval', { headers: otherHeaders });
+  assert.equal(hiddenApproval.status, 403);
+
+  const ownerOrders = await fetch(base + '/api/v1/orders', { headers: ownerHeaders });
+  assert.equal(ownerOrders.status, 200);
+  assert.deepEqual((await ownerOrders.json()).map((order) => order.id), ['private-order']);
+  const otherOrders = await fetch(base + '/api/v1/orders', { headers: otherHeaders });
+  assert.equal(otherOrders.status, 200);
+  assert.deepEqual(await otherOrders.json(), []);
+});

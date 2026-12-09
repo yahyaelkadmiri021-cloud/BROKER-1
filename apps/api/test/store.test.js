@@ -304,7 +304,7 @@ test('approved order creation is atomic, one-time, and idempotent across SQLite 
     expiresAt: '2027-01-01T00:00:00.000Z', usedAt: null
   });
   const order = {
-    id: 'order-1', quoteId: 'quote-1', requesterId: 'agent-1',
+    id: 'order-1', quoteId: 'quote-1', approvalId: 'approval-1', requesterId: 'agent-1',
     providerId: 'supplier-1', budgetMinor: 4500, currency: 'MAD', status: 'requested'
   };
   const created = first.createOrderFromApproval({
@@ -321,6 +321,38 @@ test('approved order creation is atomic, one-time, and idempotent across SQLite 
   });
   assert.equal(replay.duplicate, true);
   assert.equal(replay.order.id, 'order-1');
+
+  assert.equal(first.findIdempotentOrder({
+    principalId: 'buyer-1', idempotencyKey: 'approved-order-0001',
+    quoteId: 'quote-1', approvalId: 'approval-1'
+  }).id, 'order-1');
+  assert.equal(first.findIdempotentOrder({
+    principalId: 'another-buyer', idempotencyKey: 'approved-order-0001',
+    quoteId: 'quote-1', approvalId: 'approval-1'
+  }), null);
+  assert.throws(
+    () => first.findIdempotentOrder({
+      principalId: 'buyer-1', idempotencyKey: 'approved-order-0001',
+      quoteId: 'different-quote', approvalId: 'approval-1'
+    }),
+    (error) => error.code === 'idempotency_conflict'
+  );
+  assert.throws(
+    () => first.findIdempotentOrder({
+      principalId: 'buyer-1', idempotencyKey: 'approved-order-0001',
+      quoteId: 'quote-1', approvalId: 'different-approval'
+    }),
+    (error) => error.code === 'idempotency_conflict'
+  );
+
+  assert.throws(
+    () => second.createOrderFromApproval({
+      order: { ...order, budgetMinor: 4700 }, approvalId: 'approval-1',
+      principalId: 'buyer-1', idempotencyKey: 'approved-order-0001',
+      at: '2026-12-08T12:01:30.000Z'
+    }),
+    (error) => error.code === 'idempotency_conflict'
+  );
 
   assert.throws(
     () => second.createOrderFromApproval({
