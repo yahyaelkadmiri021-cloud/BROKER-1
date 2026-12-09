@@ -579,3 +579,29 @@ test('SQLite order disputes serialize opening, preserve both parties evidence, a
   assert.deepEqual(saved.dispute.evidence.map((item) => item.id), ['ev-1', 'ev-2']);
   assert.equal(saved.events.at(-1).type, 'order.dispute_resolved');
 });
+
+test('order reviews are one-time and require a completed requester order in memory', () => {
+  const store = createStore();
+  store.orders.set('reviewable-order', { id: 'reviewable-order', requesterId: 'buyer-agent', providerId: 'supplier-1', status: 'completed', events: [] });
+  const review = { id: 'review-1', rating: 5, comment: 'Excellent', reviewedBy: 'buyer-agent', createdAt: '2026-12-09T16:00:00.000Z' };
+  assert.equal(store.submitOrderReview({ orderId: 'reviewable-order', requesterId: 'outsider', review }).status, 'requester_mismatch');
+  assert.equal(store.submitOrderReview({ orderId: 'reviewable-order', requesterId: 'buyer-agent', review }).status, 'submitted');
+  assert.equal(store.submitOrderReview({ orderId: 'reviewable-order', requesterId: 'buyer-agent', review: { ...review, id: 'review-2' } }).status, 'review_already_recorded');
+  store.orders.set('pending-order', { id: 'pending-order', requesterId: 'buyer-agent', status: 'in_progress' });
+  assert.equal(store.submitOrderReview({ orderId: 'pending-order', requesterId: 'buyer-agent', review }).status, 'order_not_completed');
+});
+
+test('SQLite order review is atomic across store instances', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-order-review-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+  first.orders.set('reviewable-order', { id: 'reviewable-order', requesterId: 'buyer-agent', providerId: 'supplier-1', status: 'completed', events: [] });
+  const review = { id: 'review-1', rating: 4, comment: 'Good', reviewedBy: 'buyer-agent', createdAt: '2026-12-09T16:00:00.000Z' };
+  assert.equal(first.submitOrderReview({ orderId: 'reviewable-order', requesterId: 'buyer-agent', review }).status, 'submitted');
+  assert.equal(second.submitOrderReview({ orderId: 'reviewable-order', requesterId: 'buyer-agent', review: { ...review, id: 'review-2' } }).status, 'review_already_recorded');
+  second.refresh('orders');
+  assert.equal(second.orders.get('reviewable-order').customerReview.id, 'review-1');
+});
