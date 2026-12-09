@@ -869,5 +869,6 @@ test('supplier scorecard reports response timing and inventory update coverage t
   assert.equal(data.inventory.offersWithInventoryUpdate, 1);
   assert.equal(data.inventory.inventoryUpdateCoverageRate, 50);
   assert.equal(data.inventory.latestInventoryUpdateAt, '2026-12-08T12:00:00.000Z');
+  assert.ok(Number.isSafeInteger(data.inventory.inventoryAgeMs) && data.inventory.inventoryAgeMs >= 0);
   assert.ok(data.limitations.some((item) => item.includes('independent stock verification')));
 });
