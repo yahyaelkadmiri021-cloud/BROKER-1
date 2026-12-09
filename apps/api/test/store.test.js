@@ -652,3 +652,48 @@ test('offer inventory updates are atomic and persistent across SQLite store inst
   assert.equal(saved.inventory.availableQuantity, 0);
   assert.equal(saved.availabilityStatus, 'unavailable');
 });
+
+
+test('order status transitions reject stale writes across SQLite store instances', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-order-transition-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+  first.orders.set('transition-order', {
+    id: 'transition-order', status: 'requested', events: []
+  });
+
+  const accepted = first.transitionOrder({
+    orderId: 'transition-order', nextStatus: 'accepted', actorId: 'supplier-1',
+    at: '2026-12-09T18:00:00.000Z'
+  });
+  assert.equal(accepted.status, 'transitioned');
+  assert.equal(accepted.order.status, 'accepted');
+
+  const staleDecline = second.transitionOrder({
+    orderId: 'transition-order', nextStatus: 'declined', actorId: 'supplier-1',
+    at: '2026-12-09T18:00:01.000Z'
+  });
+  assert.equal(staleDecline.status, 'invalid_transition');
+  second.refresh('orders');
+  assert.equal(second.orders.get('transition-order').status, 'accepted');
+  assert.equal(second.orders.get('transition-order').events.length, 1);
+});
+
+test('in-memory order status transitions use the same transition rules', () => {
+  const store = createStore();
+  store.orders.set('transition-order', {
+    id: 'transition-order', status: 'requested', events: []
+  });
+  assert.equal(store.transitionOrder({
+    orderId: 'transition-order', nextStatus: 'accepted', actorId: 'supplier-1'
+  }).status, 'transitioned');
+  assert.equal(store.transitionOrder({
+    orderId: 'transition-order', nextStatus: 'declined', actorId: 'supplier-1'
+  }).status, 'invalid_transition');
+  assert.equal(store.transitionOrder({
+    orderId: 'missing-order', nextStatus: 'accepted', actorId: 'supplier-1'
+  }).status, 'order_not_found');
+});
