@@ -226,6 +226,7 @@ export function createStore({ dbPath = null } = {}) {
       if (!order) return { status: 'order_not_found' };
       if (![order.requesterId, order.providerId].includes(actorId)) return { status: 'participant_mismatch' };
       if (!order.dispute || order.dispute.status !== 'open') return { status: 'dispute_not_open' };
+      if ((order.dispute.evidence ?? []).length >= 50) return { status: 'evidence_limit_reached' };
       const updatedDispute = { ...order.dispute, evidence: [...(order.dispute.evidence ?? []), evidence] };
       const updated = { ...order, dispute: updatedDispute, updatedAt: evidence.submittedAt,
         events: [...(order.events ?? []), { type: 'order.dispute_evidence_added', actorId, evidenceId: evidence.id, at: evidence.submittedAt }] };
@@ -550,6 +551,7 @@ export function createStore({ dbPath = null } = {}) {
       const order = JSON.parse(row.value);
       if (![order.requesterId, order.providerId].includes(actorId)) { database.exec('COMMIT'); return { status: 'participant_mismatch' }; }
       if (!order.dispute || order.dispute.status !== 'open') { database.exec('COMMIT'); return { status: 'dispute_not_open' }; }
+      if ((order.dispute.evidence ?? []).length >= 50) { database.exec('COMMIT'); return { status: 'evidence_limit_reached' }; }
       const updated = { ...order, dispute: { ...order.dispute, evidence: [...(order.dispute.evidence ?? []), evidence] },
         updatedAt: evidence.submittedAt,
         events: [...(order.events ?? []), { type: 'order.dispute_evidence_added', actorId, evidenceId: evidence.id, at: evidence.submittedAt }] };
