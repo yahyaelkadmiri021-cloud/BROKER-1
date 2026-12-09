@@ -288,6 +288,7 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   assert.equal(order.budgetMinor, 10000);
   assert.equal(order.supplierId, 'supplier-1');
 
+  store.quotes.set(quote.id, { ...quote, expiresAt: '2000-01-01T00:00:00.000Z' });
   const replayResponse = await fetch(base + '/api/v1/orders', {
     method: 'POST', headers: { ...headers, 'idempotency-key': 'quote-order-0001' },
     body: JSON.stringify({ quoteId: quote.id, approvalId: approval.id })
@@ -296,6 +297,20 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   const replay = await replayResponse.json();
   assert.equal(replay.id, order.id);
   assert.equal(replay.idempotentReplay, true);
+
+  const changedQuoteReplay = await fetch(base + '/api/v1/orders', {
+    method: 'POST', headers: { ...headers, 'idempotency-key': 'quote-order-0001' },
+    body: JSON.stringify({ quoteId: 'different-quote-id', approvalId: approval.id })
+  });
+  assert.equal(changedQuoteReplay.status, 409);
+  assert.equal((await changedQuoteReplay.json()).error, 'idempotency_conflict');
+
+  const changedApprovalReplay = await fetch(base + '/api/v1/orders', {
+    method: 'POST', headers: { ...headers, 'idempotency-key': 'quote-order-0001' },
+    body: JSON.stringify({ quoteId: quote.id, approvalId: 'different-approval-id' })
+  });
+  assert.equal(changedApprovalReplay.status, 409);
+  assert.equal((await changedApprovalReplay.json()).error, 'idempotency_conflict');
 
   const reusedApproval = await fetch(base + '/api/v1/orders', {
     method: 'POST', headers: { ...headers, 'idempotency-key': 'quote-order-0002' },
