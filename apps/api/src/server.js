@@ -271,6 +271,42 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
             });
         return send(response, 200, results);
       }
+      const offerManageMatch = url.pathname.match(/^\/api\/v1\/offers\/([^/]+)$/);
+      if (request.method === 'PATCH' && offerManageMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const offer = store.offers.get(offerManageMatch[1]);
+        if (!offer) return send(response, 404, { error: 'offer_not_found' });
+        const supplier = store.suppliers.get(offer.supplierId);
+        if (!supplier) return send(response, 409, { error: 'supplier_not_found' });
+        if (supplier.ownerId !== request.user.id) return send(response, 403, { error: 'supplier_not_owned_by_user' });
+        const body = await readJson(request);
+        const editable = new Set([
+          'title', 'description', 'category', 'offerType', 'priceMinor', 'currency',
+          'availabilityStatus', 'fulfillmentType', 'serviceAreas', 'shippingCountries',
+          'estimatedLeadTime', 'priceValidUntil', 'terms', 'returnPolicy', 'status'
+        ]);
+        const fields = Object.keys(body);
+        if (!fields.length || fields.some((field) => !editable.has(field))) {
+          return send(response, 422, { error: 'invalid_offer_update_fields' });
+        }
+        if (body.status !== undefined && !['draft', 'published', 'paused'].includes(body.status)) {
+          return send(response, 422, { error: 'invalid_offer_status' });
+        }
+        const nextStatus = body.status ?? offer.status;
+        if (nextStatus === 'published' && (supplier.verificationStatus !== 'verified' || supplier.status !== 'active')) {
+          return send(response, 409, { error: 'supplier_verification_required' });
+        }
+        const updated = {
+          ...createOffer({ ...offer, ...body, id: offer.id, supplierId: offer.supplierId, status: nextStatus, createdAt: offer.createdAt }),
+          updatedAt: new Date().toISOString()
+        };
+        store.offers.set(updated.id, updated);
+        recordAudit(store, request, 'offer.updated', 'offer', updated.id, {
+          supplierId: supplier.id, changedFields: fields.filter((field) => field !== 'status'),
+          previousStatus: offer.status, status: updated.status
+        });
+        return send(response, 200, updated);
+      }
       const offerStatusMatch = url.pathname.match(/^\/api\/v1\/offers\/([^/]+)\/publish$/);
       if (request.method === 'POST' && offerStatusMatch) {
         const offer = store.offers.get(offerStatusMatch[1]);
