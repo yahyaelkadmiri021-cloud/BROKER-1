@@ -752,3 +752,62 @@ test('supplier inventory endpoint enforces ownership, validation, and reserved q
   assert.equal(store.offers.get('stock-offer').availabilityStatus, 'unavailable');
   assert.equal(store.audit.size, 1);
 });
+
+
+test('supplier quote confirmation requests expose overdue state and accept one owner response', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const buyer = { id: 'buyer-sla', email: 'buyer-sla@example.com', role: 'member' };
+  const supplierOwner = { id: 'supplier-sla-owner', email: 'supplier-sla@example.com', role: 'member' };
+  const outsider = { id: 'supplier-sla-outsider', email: 'outsider@example.com', role: 'member' };
+  const secret = 'supplier-sla-test-secret-at-least-thirty-two';
+  for (const user of [buyer, supplierOwner, outsider]) store.users.set(user.id, user);
+  store.suppliers.set('supplier-sla', {
+    id: 'supplier-sla', ownerId: supplierOwner.id, verificationStatus: 'verified', status: 'active'
+  });
+  store.offers.set('offer-sla', {
+    id: 'offer-sla', supplierId: 'supplier-sla', title: 'Cached stock',
+    priceMinor: 1000, currency: 'MAD', availabilityStatus: 'cached', status: 'published'
+  });
+  store.agents.set('buyer-sla-agent', { id: 'buyer-sla-agent', ownerId: buyer.id });
+  store.quotes.set('quote-sla-overdue', {
+    id: 'quote-sla-overdue', supplierId: 'supplier-sla', offerId: 'offer-sla',
+    principalId: buyer.id, agentId: 'buyer-sla-agent', quantity: 2,
+    status: 'supplier_confirmation_required', createdAt: '2026-12-01T00:00:00.000Z',
+    responseDeadlineAt: '2026-12-02T00:00:00.000Z'
+  });
+  store.quotes.set('quote-sla-pending', {
+    id: 'quote-sla-pending', supplierId: 'supplier-sla', offerId: 'offer-sla',
+    principalId: buyer.id, agentId: 'buyer-sla-agent', quantity: 1,
+    status: 'supplier_confirmation_required', createdAt: new Date().toISOString(),
+    responseDeadlineAt: new Date(Date.now() + 86400000).toISOString()
+  });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const auth = (user) => ({ 'content-type': 'application/json', authorization: 'Bearer ' + issueToken(user, secret) });
+  assert.equal((await fetch(base + '/api/v1/suppliers/supplier-sla/quote-requests')).status, 401);
+  assert.equal((await fetch(base + '/api/v1/suppliers/supplier-sla/quote-requests', { headers: auth(outsider) })).status, 404);
+  const list = await fetch(base + '/api/v1/suppliers/supplier-sla/quote-requests', { headers: auth(supplierOwner) });
+  assert.equal(list.status, 200);
+  const payload = await list.json();
+  assert.equal(payload.requests.find((item) => item.id === 'quote-sla-overdue').responseStatus, 'overdue');
+  assert.equal(payload.requests.find((item) => item.id === 'quote-sla-pending').responseStatus, 'pending');
+  assert.equal((await fetch(base + '/api/v1/quotes/quote-sla-overdue/supplier-response', {
+    method: 'POST', headers: auth(outsider), body: JSON.stringify({ response: 'confirmed' })
+  })).status, 403);
+  const response = await fetch(base + '/api/v1/quotes/quote-sla-overdue/supplier-response', {
+    method: 'POST', headers: auth(supplierOwner), body: JSON.stringify({ response: 'confirmed' })
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.status, 'ready_for_approval');
+  assert.equal(result.responseStatus, 'confirmed');
+  assert.equal(result.late, true);
+  const duplicate = await fetch(base + '/api/v1/quotes/quote-sla-overdue/supplier-response', {
+    method: 'POST', headers: auth(supplierOwner), body: JSON.stringify({ response: 'declined' })
+  });
+  assert.equal(duplicate.status, 409);
+});
