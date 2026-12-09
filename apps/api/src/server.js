@@ -251,10 +251,17 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           Date.now() >= Date.parse(quote.responseDeadlineAt)
         ).length;
         const offers = [...store.offers.values()].filter((offer) => offer.supplierId === supplier.id);
-        const inventoryTrackedOffers = offers.filter((offer) => offer.inventory && offer.inventory.updatedAt);
+        const scorecardNow = Date.now();
+        const inventoryTrackedOffers = offers.filter((offer) => {
+          const updatedAt = Date.parse(offer.inventory?.updatedAt);
+          return Number.isFinite(updatedAt) && updatedAt <= scorecardNow;
+        });
         const latestInventoryUpdateAt = inventoryTrackedOffers
           .map((offer) => offer.inventory.updatedAt)
           .sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
+        const inventoryAgeMs = latestInventoryUpdateAt
+          ? scorecardNow - Date.parse(latestInventoryUpdateAt)
+          : null;
         return send(response, 200, {
           supplierId: supplier.id,
           response: {
@@ -274,7 +281,8 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
             inventoryUpdateCoverageRate: offers.length
               ? Math.round(inventoryTrackedOffers.length / offers.length * 10000) / 100
               : null,
-            latestInventoryUpdateAt
+            latestInventoryUpdateAt,
+            inventoryAgeMs
           },
           limitations: ['Inventory accuracy cannot be measured without independent stock verification.']
         });
