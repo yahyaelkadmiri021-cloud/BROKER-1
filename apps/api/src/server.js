@@ -70,7 +70,10 @@ async function readJson(request) {
   }
   return raw ? JSON.parse(raw) : {};
 }
-export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner = runTaskWithModel } = {}) {
+export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner = runTaskWithModel, supplierResponseSlaMs = Number(process.env.BROKER_SUPPLIER_RESPONSE_SLA_MS ?? 24 * 60 * 60 * 1000) } = {}) {
+  if (!Number.isSafeInteger(supplierResponseSlaMs) || supplierResponseSlaMs < 60_000 || supplierResponseSlaMs > 30 * 24 * 60 * 60 * 1000) {
+    throw new TypeError('supplierResponseSlaMs must be an integer from 60000 to 2592000000');
+  }
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
@@ -226,8 +229,14 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           return send(response, 404, { error: 'supplier_not_found' });
         }
         const supplierQuotes = [...store.quotes.values()].filter((quote) => quote.supplierId === supplier.id);
-        const respondedQuotes = supplierQuotes.filter((quote) =>
-          ['confirmed', 'declined'].includes(quote.supplierResponseStatus) && quote.supplierRespondedAt
+        const responseRequiredQuotes = supplierQuotes.filter((quote) =>
+          quote.status === 'supplier_confirmation_required' ||
+          Boolean(quote.responseDeadlineAt) ||
+          ['confirmed', 'declined'].includes(quote.supplierResponseStatus)
+        );
+        const respondedQuotes = responseRequiredQuotes.filter((quote) =>
+          ['confirmed', 'declined'].includes(quote.supplierResponseStatus) &&
+          Number.isFinite(Date.parse(quote.supplierRespondedAt))
         );
         const responseDurations = respondedQuotes
           .map((quote) => Date.parse(quote.supplierRespondedAt) - Date.parse(quote.createdAt))
@@ -236,7 +245,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           const deadline = Date.parse(quote.responseDeadlineAt);
           return Number.isFinite(deadline) && Date.parse(quote.supplierRespondedAt) <= deadline;
         }).length;
-        const overduePending = supplierQuotes.filter((quote) =>
+        const overduePending = responseRequiredQuotes.filter((quote) =>
           quote.status === 'supplier_confirmation_required' &&
           Number.isFinite(Date.parse(quote.responseDeadlineAt)) &&
           Date.now() >= Date.parse(quote.responseDeadlineAt)
@@ -249,9 +258,9 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 200, {
           supplierId: supplier.id,
           response: {
-            requestsTotal: supplierQuotes.length,
+            requestsTotal: responseRequiredQuotes.length,
             respondedCount: respondedQuotes.length,
-            pendingCount: supplierQuotes.filter((quote) => quote.status === 'supplier_confirmation_required' && !quote.supplierResponseStatus).length,
+            pendingCount: responseRequiredQuotes.filter((quote) => quote.status === 'supplier_confirmation_required' && !quote.supplierResponseStatus).length,
             overduePendingCount: overduePending,
             onTimeResponseCount: onTimeResponses,
             onTimeResponseRate: respondedQuotes.length ? Math.round(onTimeResponses / respondedQuotes.length * 10000) / 100 : null,
@@ -456,7 +465,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           quantity: body.quantity ?? 1
         });
         const quoteWithResponseDeadline = quote.status === 'supplier_confirmation_required'
-          ? { ...quote, responseDeadlineAt: new Date(Date.parse(quote.createdAt) + 24 * 60 * 60 * 1000).toISOString() }
+          ? { ...quote, responseDeadlineAt: new Date(Date.parse(quote.createdAt) + supplierResponseSlaMs).toISOString() }
           : quote;
         store.quotes.set(quote.id, quoteWithResponseDeadline);
         recordAudit(store, request, 'quote.created', 'quote', quote.id, {
