@@ -186,6 +186,37 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         recordAudit(store, request, 'supplier.verified', 'supplier', verified.id);
         return send(response, 200, verified);
       }
+      const supplierReviewsMatch = url.pathname.match(/^\/api\/v1\/suppliers\/([^/]+)\/reviews$/);
+      if (request.method === 'GET' && supplierReviewsMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const supplier = store.suppliers.get(supplierReviewsMatch[1]);
+        if (!supplier) return send(response, 404, { error: 'supplier_not_found' });
+        const canViewUnlisted = request.user.role === 'admin' || supplier.ownerId === request.user.id;
+        if (supplier.status !== 'active' && !canViewUnlisted) return send(response, 404, { error: 'supplier_not_found' });
+        const parsedLimit = Number(url.searchParams.get('limit') ?? 20);
+        const parsedOffset = Number(url.searchParams.get('offset') ?? 0);
+        if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 50
+            || !Number.isInteger(parsedOffset) || parsedOffset < 0) {
+          return send(response, 422, { error: 'invalid_pagination' });
+        }
+        const reviews = [...store.orders.values()]
+          .filter((order) => order.providerId === supplier.id && order.status === 'completed' && order.customerReview)
+          .sort((a, b) => Date.parse(b.customerReview.createdAt) - Date.parse(a.customerReview.createdAt));
+        return send(response, 200, {
+          supplierId: supplier.id,
+          ratingCount: reviews.length,
+          ratingAverage: reviews.length
+            ? Math.round((reviews.reduce((sum, order) => sum + order.customerReview.rating, 0) / reviews.length) * 100) / 100
+            : null,
+          reviews: reviews.slice(parsedOffset, parsedOffset + parsedLimit).map((order) => ({
+            rating: order.customerReview.rating,
+            comment: order.customerReview.comment,
+            createdAt: order.customerReview.createdAt,
+            verifiedPurchase: true
+          })),
+          pagination: { limit: parsedLimit, offset: parsedOffset, total: reviews.length }
+        });
+      }
       if (request.method === 'GET' && url.pathname === '/api/v1/suppliers') {
         const category = url.searchParams.get('category');
         const countryCode = url.searchParams.get('countryCode')?.toUpperCase();
