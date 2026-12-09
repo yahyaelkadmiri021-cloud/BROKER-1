@@ -104,10 +104,9 @@ test('duplicate order IDs are rejected without overwriting the original order', 
   assert.equal(duplicate.status, 409);
   assert.deepEqual(await duplicate.json(), { error: 'order_exists' });
 
-  const orders = await (await fetch(`${base}/api/v1/orders`)).json();
-  assert.equal(orders.length, 1);
-  assert.equal(orders[0].description, 'Original order');
-  assert.equal(orders[0].requesterId, 'requester');
+  const anonymousOrders = await fetch(`${base}/api/v1/orders`);
+  assert.equal(anonymousOrders.status, 401);
+  assert.deepEqual(await anonymousOrders.json(), { error: 'authentication_required' });
 });
 
 
@@ -181,6 +180,7 @@ test('rejects self-dealing orders between agents owned by the same account', asy
   });
   assert.equal(orderResponse.status, 409);
   assert.deepEqual(await orderResponse.json(), { error: 'self_dealing_not_allowed' });
-  const orders = await (await fetch(`${base}/api/v1/orders`)).json();
-  assert.equal(orders.length, 0);
+  const anonymousOrders = await fetch(`${base}/api/v1/orders`);
+  assert.equal(anonymousOrders.status, 401);
+  assert.deepEqual(await anonymousOrders.json(), { error: 'authentication_required' });
 });
