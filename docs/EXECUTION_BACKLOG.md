@@ -99,6 +99,21 @@ Security/privacy review, payment partner approval, reconciliation, refunds, moni
 ### Gate 4: scale
 Automated supplier integrations, local network coverage, wholesale, logistics, white-label, recurring procurement, and A2A.
 
+## Verified implementation slices (integration/global-commerce-v3)
+
+The following narrower acceptance slices are implemented and covered by the current unit/API tests. These do not imply that the broader P0 workstream is complete.
+
+- [x] Supplier offer validation: integer minor-unit prices, ISO currency code shape, offer/fulfillment/availability enums, and geographic fields.
+- [x] Offer discovery filters: text, category, offer type, currency, maximum price, fulfillment type, availability, service area, and shipping country.
+- [x] Offer freshness visibility: public search excludes unpublished, unavailable, and price-expired offers.
+- [x] Quote expiry and amount calculation: quantity validation, integer minor-unit totals, and a maximum 30-minute quote lifetime.
+- [x] Approval binding: quote, principal, agent, currency, spend ceiling, and quote expiry are checked.
+- [x] Procurement order placement: approval is single-use and order creation is transactionally idempotent per principal; retries must match the original request fingerprint.
+- [x] Commerce read isolation: quote and approval reads require authentication and enforce principal ownership; order listing is scoped to participating account owners.
+- [x] Supplier workflow slice: application, admin-only verification, owner-scoped draft offer creation, and owner-only publication after verification.
+
+Still incomplete within P0: full landed-cost breakdowns, quote revision snapshots, delivery evidence, full pagination/validation coverage, all-mutation idempotency, and comprehensive migration/restore drills. Keep the broader P0 checkboxes above open until those complete acceptance criteria are met.
+
 ## Current known baseline
 
 The current repository is an early MVP foundation with Node.js API, SQLite persistence, authentication, agent/listing/order/task records, durable role orchestration, background worker, and CI. It does not yet provide the full catalog/supplier/quote/approval/payment/logistics/agent-interoperability platform described in the blueprint. Do not describe the target architecture as implemented until corresponding acceptance tests pass.
