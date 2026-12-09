@@ -427,10 +427,11 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       const orderMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/transition$/);
       if (request.method === 'POST' && orderMatch) {
         const body = await readJson(request);
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const order = store.orders.get(orderMatch[1]);
         if (!order) return send(response, 404, { error: 'order_not_found' });
         const actor = store.agents.get(body.actorId) ?? store.suppliers.get(body.actorId);
-        if (!actor || ![order.requesterId, order.providerId].includes(actor.id) || (request.user && actor.ownerId !== request.user.id)) return send(response, 403, { error: 'actor_not_authorized' });
+        if (!actor || ![order.requesterId, order.providerId].includes(actor.id) || actor.ownerId !== request.user.id) return send(response, 403, { error: 'actor_not_authorized' });
         const providerActor = actor.id === order.providerId;
         const allowedStatuses = providerActor
           ? ['accepted', 'declined', 'in_progress', 'delivered', 'disputed']
