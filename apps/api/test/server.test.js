@@ -284,7 +284,7 @@ test('supplier offer management is owner-scoped and supports safe price, availab
   });
   assert.equal(paused.status, 200);
   assert.equal((await paused.json()).status, 'paused');
-  assert.deepEqual(await (await fetch(base + '/api/v1/offers')).json(), []);
+  assert.deepEqual(await (await fetch(base + '/api/v1/offers', { headers: { authorization: ownerHeaders.authorization } })).json(), []);
 
   const republished = await fetch(base + '/api/v1/offers/managed-offer', {
     method: 'PATCH', headers: ownerHeaders, body: JSON.stringify({ status: 'published' })
