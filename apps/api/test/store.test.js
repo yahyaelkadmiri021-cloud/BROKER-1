@@ -472,3 +472,50 @@ test('delivery evidence persistence is atomic and append-only in SQLite', async 
   assert.equal(second.orders.get('delivery-order').deliveryEvidence.id, 'evidence-1');
   assert.equal(second.orders.get('delivery-order').deliveryEvidence.note, 'Handed to recipient');
 });
+
+
+test('delivery evidence review is single-use and records buyer decision in memory', () => {
+  const store = createStore();
+  store.orders.set('review-order', {
+    id: 'review-order', requesterId: 'buyer-1', providerId: 'supplier-1',
+    status: 'delivered', deliveryEvidence: { id: 'evidence-1', note: 'Delivered' }, events: []
+  });
+  const review = {
+    id: 'review-1', decision: 'accepted', reviewedBy: 'buyer-1',
+    reviewedAt: '2026-12-09T13:00:00.000Z'
+  };
+  const result = store.reviewDeliveryEvidence({ orderId: 'review-order', requesterId: 'buyer-1', review });
+  assert.equal(result.status, 'reviewed');
+  assert.equal(result.order.status, 'completed');
+  assert.equal(result.order.deliveryReview.id, 'review-1');
+  assert.equal(result.order.events.at(-1).type, 'order.delivery_evidence_reviewed');
+  assert.equal(store.reviewDeliveryEvidence({
+    orderId: 'review-order', requesterId: 'buyer-1', review: { ...review, id: 'review-2', decision: 'disputed' }
+  }).status, 'review_already_recorded');
+});
+
+test('delivery evidence review is atomic and single-use in SQLite', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-delivery-review-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+  first.orders.set('review-order', {
+    id: 'review-order', requesterId: 'buyer-1', providerId: 'supplier-1',
+    status: 'delivered', deliveryEvidence: { id: 'evidence-1', note: 'Delivered' }, events: []
+  });
+  const review = {
+    id: 'review-1', decision: 'disputed', reason: 'Package damaged',
+    reviewedBy: 'buyer-1', reviewedAt: '2026-12-09T13:00:00.000Z'
+  };
+  const result = first.reviewDeliveryEvidence({ orderId: 'review-order', requesterId: 'buyer-1', review });
+  assert.equal(result.status, 'reviewed');
+  assert.equal(result.order.status, 'disputed');
+  assert.equal(second.reviewDeliveryEvidence({
+    orderId: 'review-order', requesterId: 'buyer-1', review: { ...review, id: 'review-2', decision: 'accepted' }
+  }).status, 'review_already_recorded');
+  second.refresh('orders');
+  assert.equal(second.orders.get('review-order').deliveryReview.reason, 'Package damaged');
+  assert.equal(second.orders.get('review-order').status, 'disputed');
+});
