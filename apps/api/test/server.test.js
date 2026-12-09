@@ -592,3 +592,37 @@ test('dispute access is private to participants and only admins may resolve', as
   assert.equal(adminRead.status, 200);
   assert.equal((await adminRead.json()).resolution.outcome, 'completed');
 });
+
+test('order review API enforces authentication, ownership, completion, rating bounds, and supplier aggregates', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const buyer = { id: 'buyer-owner', email: 'buyer@example.com', role: 'member' };
+  const outsider = { id: 'outsider-owner', email: 'outsider@example.com', role: 'member' };
+  const secret = 'order-review-test-secret-long-enough-32';
+  store.users.set(buyer.id, buyer);
+  store.users.set(outsider.id, outsider);
+  store.agents.set('buyer-agent', { id: 'buyer-agent', ownerId: buyer.id });
+  store.agents.set('other-agent', { id: 'other-agent', ownerId: outsider.id });
+  store.suppliers.set('rated-supplier', { id: 'rated-supplier', ownerId: 'supplier-owner', name: 'Rated Supplier', category: 'goods', status: 'active', verificationStatus: 'verified' });
+  store.orders.set('completed-order', { id: 'completed-order', requesterId: 'buyer-agent', providerId: 'rated-supplier', status: 'completed', events: [] });
+  store.orders.set('pending-order', { id: 'pending-order', requesterId: 'buyer-agent', providerId: 'rated-supplier', status: 'in_progress', events: [] });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const buyerHeaders = { 'content-type': 'application/json', authorization: 'Bearer ' + issueToken(buyer, secret) };
+  const outsiderHeaders = { 'content-type': 'application/json', authorization: 'Bearer ' + issueToken(outsider, secret) };
+  assert.equal((await fetch(base + '/api/v1/orders/completed-order/review', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rating: 5 }) })).status, 401);
+  assert.equal((await fetch(base + '/api/v1/orders/completed-order/review', { method: 'POST', headers: outsiderHeaders, body: JSON.stringify({ rating: 5 }) })).status, 403);
+  assert.equal((await fetch(base + '/api/v1/orders/pending-order/review', { method: 'POST', headers: buyerHeaders, body: JSON.stringify({ rating: 5 }) })).status, 409);
+  assert.equal((await fetch(base + '/api/v1/orders/completed-order/review', { method: 'POST', headers: buyerHeaders, body: JSON.stringify({ rating: 6 }) })).status, 422);
+  const submitted = await fetch(base + '/api/v1/orders/completed-order/review', { method: 'POST', headers: buyerHeaders, body: JSON.stringify({ rating: 5, comment: 'Excellent delivery' }) });
+  assert.equal(submitted.status, 201);
+  assert.equal((await submitted.json()).rating, 5);
+  assert.equal((await fetch(base + '/api/v1/orders/completed-order/review', { method: 'POST', headers: buyerHeaders, body: JSON.stringify({ rating: 4 }) })).status, 409);
+  const suppliers = await fetch(base + '/api/v1/suppliers');
+  const supplier = (await suppliers.json()).find((item) => item.id === 'rated-supplier');
+  assert.equal(supplier.ratingAverage, 5);
+  assert.equal(supplier.ratingCount, 1);
+});
