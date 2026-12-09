@@ -259,6 +259,18 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   const base = `http://127.0.0.1:${server.address().port}`;
   const headers = { 'content-type': 'application/json', authorization: 'Bearer ' + issueToken(owner, secret) };
 
+  store.agents.set('supplier-owned-agent', {
+    id: 'supplier-owned-agent', ownerId: supplierOwner.id,
+    name: 'Supplier Agent', status: 'active', capabilities: ['procurement']
+  });
+  const selfDealQuote = await fetch(base + '/api/v1/quotes', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + issueToken(supplierOwner, secret) },
+    body: JSON.stringify({ offerId: 'offer-live', agentId: 'supplier-owned-agent', quantity: 1 })
+  });
+  assert.equal(selfDealQuote.status, 409);
+  assert.equal((await selfDealQuote.json()).error, 'self_dealing_not_allowed');
+
   const quoteResponse = await fetch(base + '/api/v1/quotes', {
     method: 'POST', headers,
     body: JSON.stringify({ offerId: 'offer-live', agentId: 'buyer-agent', quantity: 4 })
