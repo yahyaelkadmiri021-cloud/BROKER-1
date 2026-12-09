@@ -271,6 +271,38 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
             });
         return send(response, 200, results);
       }
+      const offerInventoryMatch = url.pathname.match(/^\\/api\\/v1\\/offers\\/([^/]+)\\/inventory$/);
+      if (request.method === 'PATCH' && offerInventoryMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const offer = store.offers.get(offerInventoryMatch[1]);
+        if (!offer) return send(response, 404, { error: 'offer_not_found' });
+        const supplier = store.suppliers.get(offer.supplierId);
+        if (!supplier) return send(response, 409, { error: 'supplier_not_found' });
+        if (supplier.ownerId !== request.user.id) return send(response, 403, { error: 'supplier_not_owned_by_user' });
+        const body = await readJson(request);
+        const fields = Object.keys(body);
+        if (!fields.length || fields.some((field) => !['quantityOnHand', 'reorderThreshold'].includes(field))
+            || !Number.isSafeInteger(body.quantityOnHand) || body.quantityOnHand < 0
+            || (body.reorderThreshold !== undefined && (!Number.isSafeInteger(body.reorderThreshold) || body.reorderThreshold < 0))) {
+          return send(response, 422, { error: 'invalid_inventory_update' });
+        }
+        const result = store.updateOfferInventory({
+          offerId: offer.id,
+          inventory: {
+            quantityOnHand: body.quantityOnHand,
+            ...(body.reorderThreshold === undefined ? {} : { reorderThreshold: body.reorderThreshold }),
+            updatedBy: request.user.id
+          }
+        });
+        if (result.status === 'below_reserved_quantity') return send(response, 409, { error: 'quantity_below_reserved' });
+        if (result.status !== 'updated') return send(response, 404, { error: 'offer_not_found' });
+        recordAudit(store, request, 'offer.inventory_updated', 'offer', offer.id, {
+          quantityOnHand: result.offer.inventory.quantityOnHand,
+          availableQuantity: result.offer.inventory.availableQuantity,
+          reorderThreshold: result.offer.inventory.reorderThreshold
+        });
+        return send(response, 200, result.offer.inventory);
+      }
       const offerManageMatch = url.pathname.match(/^\/api\/v1\/offers\/([^/]+)$/);
       if (request.method === 'PATCH' && offerManageMatch) {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
