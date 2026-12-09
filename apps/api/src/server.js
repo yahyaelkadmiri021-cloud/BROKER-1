@@ -217,6 +217,59 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           pagination: { limit: parsedLimit, offset: parsedOffset, total: reviews.length }
         });
       }
+      const supplierScorecardMatch = url.pathname.match(/^\/api\/v1\/suppliers\/([^/]+)\/scorecard$/);
+      if (request.method === 'GET' && supplierScorecardMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const supplier = store.suppliers.get(supplierScorecardMatch[1]);
+        if (!supplier) return send(response, 404, { error: 'supplier_not_found' });
+        if (supplier.ownerId !== request.user.id && request.user.role !== 'admin') {
+          return send(response, 404, { error: 'supplier_not_found' });
+        }
+        const supplierQuotes = [...store.quotes.values()].filter((quote) => quote.supplierId === supplier.id);
+        const respondedQuotes = supplierQuotes.filter((quote) =>
+          ['confirmed', 'declined'].includes(quote.supplierResponseStatus) && quote.supplierRespondedAt
+        );
+        const responseDurations = respondedQuotes
+          .map((quote) => Date.parse(quote.supplierRespondedAt) - Date.parse(quote.createdAt))
+          .filter((duration) => Number.isFinite(duration) && duration >= 0);
+        const onTimeResponses = respondedQuotes.filter((quote) => {
+          const deadline = Date.parse(quote.responseDeadlineAt);
+          return Number.isFinite(deadline) && Date.parse(quote.supplierRespondedAt) <= deadline;
+        }).length;
+        const overduePending = supplierQuotes.filter((quote) =>
+          quote.status === 'supplier_confirmation_required' &&
+          Number.isFinite(Date.parse(quote.responseDeadlineAt)) &&
+          Date.now() >= Date.parse(quote.responseDeadlineAt)
+        ).length;
+        const offers = [...store.offers.values()].filter((offer) => offer.supplierId === supplier.id);
+        const inventoryTrackedOffers = offers.filter((offer) => offer.inventory && offer.inventory.updatedAt);
+        const latestInventoryUpdateAt = inventoryTrackedOffers
+          .map((offer) => offer.inventory.updatedAt)
+          .sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
+        return send(response, 200, {
+          supplierId: supplier.id,
+          response: {
+            requestsTotal: supplierQuotes.length,
+            respondedCount: respondedQuotes.length,
+            pendingCount: supplierQuotes.filter((quote) => quote.status === 'supplier_confirmation_required' && !quote.supplierResponseStatus).length,
+            overduePendingCount: overduePending,
+            onTimeResponseCount: onTimeResponses,
+            onTimeResponseRate: respondedQuotes.length ? Math.round(onTimeResponses / respondedQuotes.length * 10000) / 100 : null,
+            averageResponseTimeMs: responseDurations.length
+              ? Math.round(responseDurations.reduce((sum, duration) => sum + duration, 0) / responseDurations.length)
+              : null
+          },
+          inventory: {
+            offersTotal: offers.length,
+            offersWithInventoryUpdate: inventoryTrackedOffers.length,
+            inventoryUpdateCoverageRate: offers.length
+              ? Math.round(inventoryTrackedOffers.length / offers.length * 10000) / 100
+              : null,
+            latestInventoryUpdateAt
+          },
+          limitations: ['Inventory accuracy cannot be measured without independent stock verification.']
+        });
+      }
       if (request.method === 'GET' && url.pathname === '/api/v1/suppliers') {
         const category = url.searchParams.get('category');
         const countryCode = url.searchParams.get('countryCode')?.toUpperCase();
