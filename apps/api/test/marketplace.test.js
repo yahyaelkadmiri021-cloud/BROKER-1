@@ -138,7 +138,7 @@ test('requires authentication before validating order transitions', async (t) =>
     body: JSON.stringify({ actorId: 'requester', status: 'completed' })
   });
   assert.equal(response.status, 401);
-  assert.deepEqual(await response.json(), { error: 'invalid_order_transition' });
+  assert.deepEqual(await response.json(), { error: 'authentication_required' });
 });
 
 
