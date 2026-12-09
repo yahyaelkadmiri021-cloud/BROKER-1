@@ -172,6 +172,21 @@ export function createStore({ dbPath = null } = {}) {
       memory.orders.set(orderId, updated);
       return { status: 'attached', order: updated };
     };
+    memory.reviewDeliveryEvidence = ({ orderId, requesterId, review }) => {
+      const order = memory.orders.get(orderId);
+      if (!order) return { status: 'order_not_found' };
+      if (order.requesterId !== requesterId) return { status: 'requester_mismatch' };
+      if (order.status !== 'delivered' || !order.deliveryEvidence) return { status: 'delivery_not_reviewable' };
+      if (order.deliveryReview) return { status: 'review_already_recorded' };
+      const nextStatus = review.decision === 'accepted' ? 'completed' : 'disputed';
+      const event = { type: 'order.delivery_evidence_reviewed', from: order.status, to: nextStatus, actorId: requesterId, at: review.reviewedAt };
+      const updated = {
+        ...order, status: nextStatus, deliveryReview: review, updatedAt: review.reviewedAt,
+        events: [...(order.events ?? []), event]
+      };
+      memory.orders.set(orderId, updated);
+      return { status: 'reviewed', order: updated };
+    };
     memory.findIdempotentOrder = ({ principalId, idempotencyKey, quoteId, approvalId }) => {
       if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
         const error = new Error('a valid idempotency key is required'); error.code = 'invalid_idempotency_key'; throw error;
@@ -314,6 +329,31 @@ export function createStore({ dbPath = null } = {}) {
       database.exec('COMMIT');
       store.orders.set(orderId, updated);
       return { status: 'attached', order: updated };
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
+  store.reviewDeliveryEvidence = ({ orderId, requesterId, review }) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
+      if (!row) { database.exec('COMMIT'); return { status: 'order_not_found' }; }
+      const order = JSON.parse(row.value);
+      if (order.requesterId !== requesterId) { database.exec('COMMIT'); return { status: 'requester_mismatch' }; }
+      if (order.status !== 'delivered' || !order.deliveryEvidence) { database.exec('COMMIT'); return { status: 'delivery_not_reviewable' }; }
+      if (order.deliveryReview) { database.exec('COMMIT'); return { status: 'review_already_recorded' }; }
+      const nextStatus = review.decision === 'accepted' ? 'completed' : 'disputed';
+      const event = { type: 'order.delivery_evidence_reviewed', from: order.status, to: nextStatus, actorId: requesterId, at: review.reviewedAt };
+      const updated = {
+        ...order, status: nextStatus, deliveryReview: review, updatedAt: review.reviewedAt,
+        events: [...(order.events ?? []), event]
+      };
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
+        .run(JSON.stringify(updated), review.reviewedAt, orderId);
+      database.exec('COMMIT');
+      store.orders.set(orderId, updated);
+      return { status: 'reviewed', order: updated };
     } catch (error) {
       try { database.exec('ROLLBACK'); } catch {}
       throw error;
