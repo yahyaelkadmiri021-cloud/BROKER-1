@@ -303,7 +303,8 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       if (request.method === 'GET' && quoteMatch) {
         const quote = store.quotes.get(quoteMatch[1]);
         if (!quote) return send(response, 404, { error: 'quote_not_found' });
-        if (request.user && quote.principalId !== request.user.id) return send(response, 403, { error: 'quote_not_owned_by_user' });
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        if (quote.principalId !== request.user.id) return send(response, 403, { error: 'quote_not_owned_by_user' });
         return send(response, 200, quote);
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/approvals') {
@@ -330,7 +331,8 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       if (request.method === 'GET' && approvalMatch) {
         const approval = store.approvals.get(approvalMatch[1]);
         if (!approval) return send(response, 404, { error: 'approval_not_found' });
-        if (request.user && approval.principalId !== request.user.id) return send(response, 403, { error: 'approval_not_owned_by_user' });
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        if (approval.principalId !== request.user.id) return send(response, 403, { error: 'approval_not_owned_by_user' });
         return send(response, 200, approval);
       }
 
