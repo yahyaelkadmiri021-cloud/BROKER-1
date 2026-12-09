@@ -221,3 +221,43 @@ test('audit log requires authentication and scopes member access while administr
   assert.equal(adminResponse.status, 200);
   assert.deepEqual(new Set((await adminResponse.json()).map((event) => event.id)), new Set(['member-event', 'admin-event']));
 });
+
+
+test('quote and approval reads always require authentication and enforce owner isolation', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const owner = { id: 'quote-owner', email: 'quote-owner@example.com', role: 'member' };
+  const other = { id: 'quote-other', email: 'quote-other@example.com', role: 'member' };
+  const secret = 'quote-read-access-test-secret-with-at-least-32-characters';
+  store.users.set(owner.id, owner);
+  store.users.set(other.id, other);
+  store.quotes.set('private-quote', {
+    id: 'private-quote', principalId: owner.id, agentId: 'owner-agent',
+    totalMinor: 4200, currency: 'MAD', status: 'ready_for_approval'
+  });
+  store.approvals.set('private-approval', {
+    id: 'private-approval', principalId: owner.id, quoteId: 'private-quote',
+    maxTotalMinor: 5000, currency: 'MAD', status: 'authorized'
+  });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  for (const path of ['/api/v1/quotes/private-quote', '/api/v1/approvals/private-approval']) {
+    const anonymous = await fetch(base + path);
+    assert.equal(anonymous.status, 401);
+
+    const crossAccount = await fetch(base + path, {
+      headers: { authorization: 'Bearer ' + issueToken(other, secret) }
+    });
+    assert.equal(crossAccount.status, 403);
+
+    const ownerRead = await fetch(base + path, {
+      headers: { authorization: 'Bearer ' + issueToken(owner, secret) }
+    });
+    assert.equal(ownerRead.status, 200);
+  }
+});
