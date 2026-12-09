@@ -193,6 +193,7 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   const { issueToken } = await import('../src/auth.js');
   const store = createStore();
   const owner = { id: 'buyer-1', email: 'buyer@example.com', role: 'member' };
+  const otherBuyer = { id: 'buyer-2', email: 'other-buyer@example.com', role: 'member' };
   const supplierOwner = { id: 'supplier-owner', email: 'supplier@example.com', role: 'member' };
   const secret = 'quote-test-secret-that-is-at-least-thirty-two';
   store.users.set(owner.id, owner);
@@ -271,6 +272,19 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   });
   assert.equal(changedApprovalReplay.status, 409);
   assert.equal((await changedApprovalReplay.json()).error, 'idempotency_conflict');
+
+  store.users.set(otherBuyer.id, otherBuyer);
+  const crossAccountReplay = await fetch(base + '/api/v1/orders', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Bearer ' + issueToken(otherBuyer, secret),
+      'idempotency-key': 'quote-order-0001'
+    },
+    body: JSON.stringify({ quoteId: quote.id, approvalId: approval.id })
+  });
+  assert.equal(crossAccountReplay.status, 403);
+  assert.equal((await crossAccountReplay.json()).error, 'quote_not_owned_by_user');
 
   const reusedApproval = await fetch(base + '/api/v1/orders', {
     method: 'POST', headers: { ...headers, 'idempotency-key': 'quote-order-0002' },
