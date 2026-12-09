@@ -162,6 +162,16 @@ export function createStore({ dbPath = null } = {}) {
       memory.idempotencyKeys.set(key, { resourceId: order.id, requestHash, createdAt: at });
       return { duplicate: false, order };
     };
+    memory.attachDeliveryEvidence = ({ orderId, providerId, evidence }) => {
+      const order = memory.orders.get(orderId);
+      if (!order) return { status: 'order_not_found' };
+      if (order.providerId !== providerId) return { status: 'provider_mismatch' };
+      if (order.status !== 'in_progress') return { status: 'order_not_in_progress' };
+      if (order.deliveryEvidence) return { status: 'evidence_already_submitted' };
+      const updated = { ...order, deliveryEvidence: evidence, updatedAt: evidence.submittedAt };
+      memory.orders.set(orderId, updated);
+      return { status: 'attached', order: updated };
+    };
     memory.findIdempotentOrder = ({ principalId, idempotencyKey, quoteId, approvalId }) => {
       if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
         const error = new Error('a valid idempotency key is required'); error.code = 'invalid_idempotency_key'; throw error;
@@ -288,6 +298,26 @@ export function createStore({ dbPath = null } = {}) {
     if (result.changes === 0) return false;
     store[collection].set(id, value);
     return true;
+  };
+  store.attachDeliveryEvidence = ({ orderId, providerId, evidence }) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
+      if (!row) { database.exec('COMMIT'); return { status: 'order_not_found' }; }
+      const order = JSON.parse(row.value);
+      if (order.providerId !== providerId) { database.exec('COMMIT'); return { status: 'provider_mismatch' }; }
+      if (order.status !== 'in_progress') { database.exec('COMMIT'); return { status: 'order_not_in_progress' }; }
+      if (order.deliveryEvidence) { database.exec('COMMIT'); return { status: 'evidence_already_submitted' }; }
+      const updated = { ...order, deliveryEvidence: evidence, updatedAt: evidence.submittedAt };
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
+        .run(JSON.stringify(updated), evidence.submittedAt, orderId);
+      database.exec('COMMIT');
+      store.orders.set(orderId, updated);
+      return { status: 'attached', order: updated };
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
   };
   store.insertUserIfEmailAbsent = (user) => {
     database.exec('BEGIN IMMEDIATE');
