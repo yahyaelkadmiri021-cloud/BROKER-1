@@ -605,3 +605,50 @@ test('SQLite order review is atomic across store instances', async (t) => {
   second.refresh('orders');
   assert.equal(second.orders.get('reviewable-order').customerReview.id, 'review-1');
 });
+
+test('offer inventory updates preserve reserved stock and recover availability in memory', () => {
+  const store = createStore();
+  store.offers.set('stock-offer', {
+    id: 'stock-offer', supplierId: 'supplier-1', availabilityStatus: 'supplier_confirmed',
+    inventory: { quantityOnHand: 8, reservedQuantity: 3, reorderThreshold: 2 }
+  });
+  const reduced = store.updateOfferInventory({
+    offerId: 'stock-offer', inventory: { quantityOnHand: 3, reorderThreshold: 1, updatedBy: 'owner-1' }
+  });
+  assert.equal(reduced.status, 'updated');
+  assert.equal(reduced.offer.inventory.availableQuantity, 0);
+  assert.equal(reduced.offer.availabilityStatus, 'unavailable');
+  assert.equal(store.updateOfferInventory({
+    offerId: 'stock-offer', inventory: { quantityOnHand: 2, updatedBy: 'owner-1' }
+  }).status, 'below_reserved_quantity');
+  const replenished = store.updateOfferInventory({
+    offerId: 'stock-offer', inventory: { quantityOnHand: 9, updatedBy: 'owner-1' }
+  });
+  assert.equal(replenished.offer.inventory.availableQuantity, 6);
+  assert.equal(replenished.offer.availabilityStatus, 'request_confirmation');
+  assert.equal(replenished.offer.inventoryEvents.length, 2);
+});
+
+test('offer inventory updates are atomic and persistent across SQLite store instances', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-offer-inventory-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+  first.offers.set('stock-offer', {
+    id: 'stock-offer', supplierId: 'supplier-1', availabilityStatus: 'supplier_confirmed',
+    inventory: { quantityOnHand: 10, reservedQuantity: 4, reorderThreshold: 2 }
+  });
+  assert.equal(first.updateOfferInventory({
+    offerId: 'stock-offer', inventory: { quantityOnHand: 4, updatedBy: 'owner-1' }
+  }).status, 'updated');
+  assert.equal(second.updateOfferInventory({
+    offerId: 'stock-offer', inventory: { quantityOnHand: 3, updatedBy: 'owner-1' }
+  }).status, 'below_reserved_quantity');
+  second.refresh('offers');
+  const saved = second.offers.get('stock-offer');
+  assert.equal(saved.inventory.quantityOnHand, 4);
+  assert.equal(saved.inventory.availableQuantity, 0);
+  assert.equal(saved.availabilityStatus, 'unavailable');
+});
