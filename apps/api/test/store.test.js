@@ -322,6 +322,29 @@ test('approved order creation is atomic, one-time, and idempotent across SQLite 
   assert.equal(replay.duplicate, true);
   assert.equal(replay.order.id, 'order-1');
 
+  assert.equal(first.findIdempotentOrder({
+    principalId: 'buyer-1', idempotencyKey: 'approved-order-0001',
+    quoteId: 'quote-1', approvalId: 'approval-1'
+  }).id, 'order-1');
+  assert.equal(first.findIdempotentOrder({
+    principalId: 'another-buyer', idempotencyKey: 'approved-order-0001',
+    quoteId: 'quote-1', approvalId: 'approval-1'
+  }), null);
+  assert.throws(
+    () => first.findIdempotentOrder({
+      principalId: 'buyer-1', idempotencyKey: 'approved-order-0001',
+      quoteId: 'different-quote', approvalId: 'approval-1'
+    }),
+    (error) => error.code === 'idempotency_conflict'
+  );
+  assert.throws(
+    () => first.findIdempotentOrder({
+      principalId: 'buyer-1', idempotencyKey: 'approved-order-0001',
+      quoteId: 'quote-1', approvalId: 'different-approval'
+    }),
+    (error) => error.code === 'idempotency_conflict'
+  );
+
   assert.throws(
     () => second.createOrderFromApproval({
       order: { ...order, budgetMinor: 4700 }, approvalId: 'approval-1',
