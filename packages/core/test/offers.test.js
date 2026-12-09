@@ -30,11 +30,14 @@ test('searches only published offers and applies commerce filters', () => {
   const offers = [
     createOffer(base),
     createOffer({ ...base, id: 'offer-2', title: 'Online logo design', category: 'design', offerType: 'digital_service', fulfillmentType: 'digital_delivery', serviceAreas: [], priceMinor: 10000 }),
-    createOffer({ ...base, id: 'offer-3', status: 'paused' })
+    createOffer({ ...base, id: 'offer-3', status: 'paused' }),
+    createOffer({ ...base, id: 'offer-expired', priceValidUntil: '2020-01-01T00:00:00.000Z' }),
+    createOffer({ ...base, id: 'offer-unavailable', availabilityStatus: 'unavailable' })
   ];
   assert.deepEqual(searchOffers(offers, { serviceArea: 'marrakesh', maxPriceMinor: 30000 }).map((x) => x.id), ['offer-1']);
   assert.deepEqual(searchOffers(offers, { offerType: 'digital_service', currency: 'MAD' }).map((x) => x.id), ['offer-2']);
   assert.equal(searchOffers(offers, { query: 'electrician' }).length, 1);
+  assert.deepEqual(searchOffers(offers).map((x) => x.id).sort(), ['offer-1', 'offer-2']);
 });
 
 test('rejects an invalid max price filter rather than silently returning misleading results', () => {
