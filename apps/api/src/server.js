@@ -816,6 +816,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (result.status === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
         if (result.status === 'participant_mismatch') return send(response, 403, { error: 'actor_not_authorized' });
         if (result.status === 'dispute_not_open') return send(response, 409, { error: 'dispute_not_open' });
+        if (result.status === 'evidence_limit_reached') return send(response, 409, { error: 'dispute_evidence_limit_reached', maxEvidence: 50 });
         recordAudit(store, request, 'order.dispute_evidence_added', 'order', order.id, { evidenceId: evidence.id });
         return send(response, 201, result.order);
       }
