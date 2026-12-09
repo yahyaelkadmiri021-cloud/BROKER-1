@@ -228,6 +228,72 @@ test('only an owner can publish offers after supplier verification', async (t) =
   assert.equal((await visible.json()).length, 1);
 });
 
+test('supplier offer management is owner-scoped and supports safe price, availability, and pause updates', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const secret = 'supplier-offer-management-secret-32-characters';
+  const owner = { id: 'supplier-owner', email: 'owner@example.com', role: 'member' };
+  const outsider = { id: 'supplier-outsider', email: 'outsider@example.com', role: 'member' };
+  store.users.set(owner.id, owner);
+  store.users.set(outsider.id, outsider);
+  store.suppliers.set('managed-supplier', {
+    id: 'managed-supplier', ownerId: owner.id, name: 'Managed Supplier', category: 'goods',
+    verificationStatus: 'verified', status: 'active'
+  });
+  store.offers.set('managed-offer', {
+    id: 'managed-offer', supplierId: 'managed-supplier', title: 'Copper cable',
+    description: 'Electrical cable', category: 'electrical', offerType: 'product',
+    priceMinor: 12000, currency: 'MAD', availabilityStatus: 'supplier_confirmed',
+    fulfillmentType: 'supplier_direct', serviceAreas: [], shippingCountries: ['MA'],
+    priceValidUntil: '2027-01-01T00:00:00.000Z', terms: '', returnPolicy: '',
+    status: 'published', createdAt: '2026-12-01T00:00:00.000Z'
+  });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const ownerHeaders = { 'content-type': 'application/json', authorization: 'Bearer ' + issueToken(owner, secret) };
+  const outsiderHeaders = { 'content-type': 'application/json', authorization: 'Bearer ' + issueToken(outsider, secret) };
+
+  assert.equal((await fetch(base + '/api/v1/offers/managed-offer', {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ priceMinor: 15000 })
+  })).status, 401);
+  assert.equal((await fetch(base + '/api/v1/offers/managed-offer', {
+    method: 'PATCH', headers: outsiderHeaders, body: JSON.stringify({ priceMinor: 15000 })
+  })).status, 403);
+  assert.equal((await fetch(base + '/api/v1/offers/managed-offer', {
+    method: 'PATCH', headers: ownerHeaders, body: JSON.stringify({ priceMinor: -1 })
+  })).status, 422);
+  assert.equal((await fetch(base + '/api/v1/offers/managed-offer', {
+    method: 'PATCH', headers: ownerHeaders, body: JSON.stringify({ supplierId: 'other-supplier' })
+  })).status, 422);
+
+  const updated = await fetch(base + '/api/v1/offers/managed-offer', {
+    method: 'PATCH', headers: ownerHeaders,
+    body: JSON.stringify({ priceMinor: 15000, availabilityStatus: 'supplier_confirmed', priceValidUntil: '2027-02-01T00:00:00.000Z' })
+  });
+  assert.equal(updated.status, 200);
+  const updatedOffer = await updated.json();
+  assert.equal(updatedOffer.priceMinor, 15000);
+  assert.equal(updatedOffer.supplierId, 'managed-supplier');
+  assert.equal(updatedOffer.status, 'published');
+
+  const paused = await fetch(base + '/api/v1/offers/managed-offer', {
+    method: 'PATCH', headers: ownerHeaders, body: JSON.stringify({ status: 'paused' })
+  });
+  assert.equal(paused.status, 200);
+  assert.equal((await paused.json()).status, 'paused');
+  assert.deepEqual(await (await fetch(base + '/api/v1/offers')).json(), []);
+
+  const republished = await fetch(base + '/api/v1/offers/managed-offer', {
+    method: 'PATCH', headers: ownerHeaders, body: JSON.stringify({ status: 'published' })
+  });
+  assert.equal(republished.status, 200);
+  assert.equal((await republished.json()).status, 'published');
+  assert.equal(store.audit.size >= 3, true);
+});
+
 test('creates supplier-backed quotes and approval tokens bound to the principal and agent', async (t) => {
   const { createStore } = await import('../src/store.js');
   const { issueToken } = await import('../src/auth.js');
