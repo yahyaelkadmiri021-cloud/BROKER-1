@@ -19,8 +19,11 @@
 - [x] Add baseline browser security headers and same-origin Content Security Policy.
 - [x] Add per-account and per-IP quotas for orchestration runs and task claims.
 - [x] Limit API request bodies and avoid exposing unexpected internal exceptions.
-- [ ] Complete role-based permissions, pagination, email verification/recovery, broader abuse detection, and stronger validation.
-- [ ] Complete delivery evidence, reviews, and dispute workflows.
+- [x] Add supplier onboarding, administrator verification, owner-scoped draft offers, and published supplier catalog search.
+- [x] Add expiring procurement quotes, principal-bound spending approvals, and atomic idempotent order creation.
+- [x] Add supplier acceptance/fulfillment transitions, buyer completion, append-only delivery evidence, buyer review, and initial dispute opening/evidence/resolution workflows.
+- [ ] Complete production-grade role-based permissions, pagination, email verification/recovery, broader abuse detection, and stronger validation.
+- [ ] Complete full returns/refunds and end-to-end dispute operations, including real-world payment and logistics integration.
 - [ ] Complete tenant-isolation and security review for every endpoint.
 
 ## Phase 2 — Agent network
