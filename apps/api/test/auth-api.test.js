@@ -278,3 +278,41 @@ test('order listing requires authentication even when optional-auth mode is conf
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error, 'authentication_required');
 });
+
+
+test('order listing returns only orders involving the authenticated account', async (t) => {
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const secret = 'order-list-owner-test-secret-with-at-least-32-characters';
+  const owner = { id: 'order-owner', email: 'owner@example.test', role: 'member' };
+  const other = { id: 'order-other', email: 'other@example.test', role: 'member' };
+  store.users.set(owner.id, owner);
+  store.users.set(other.id, other);
+  store.agents.set('owner-buyer-agent', { id: 'owner-buyer-agent', ownerId: owner.id });
+  store.suppliers.set('other-supplier', { id: 'other-supplier', ownerId: other.id });
+  store.orders.set('owner-order', {
+    id: 'owner-order', requesterId: 'owner-buyer-agent', providerId: 'other-supplier',
+    description: 'Owner order', status: 'requested'
+  });
+  store.orders.set('other-order', {
+    id: 'other-order', requesterId: 'other-buyer-agent', providerId: 'other-supplier',
+    description: 'Other order', status: 'requested'
+  });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const url = `http://127.0.0.1:${server.address().port}/api/v1/orders`;
+
+  const ownerResponse = await fetch(url, {
+    headers: { authorization: 'Bearer ' + issueToken(owner, secret) }
+  });
+  assert.equal(ownerResponse.status, 200);
+  assert.deepEqual((await ownerResponse.json()).map((order) => order.id), ['owner-order']);
+
+  const otherResponse = await fetch(url, {
+    headers: { authorization: 'Bearer ' + issueToken(other, secret) }
+  });
+  assert.equal(otherResponse.status, 200);
+  assert.deepEqual((await otherResponse.json()).map((order) => order.id), ['owner-order']);
+});
