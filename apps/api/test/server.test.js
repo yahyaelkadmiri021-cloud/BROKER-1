@@ -541,3 +541,54 @@ test('supplier verification is restricted to authenticated administrators', asyn
   assert.deepEqual((await adminSuppliers.json()).map((item) => item.id), ['supplier-pending']);
 });
 
+
+
+test('dispute access is private to participants and only admins may resolve', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const secret = 'dispute-admin-test-secret-with-more-than-32';
+  const buyer = { id: 'buyer-user', email: 'buyer@example.com', role: 'member' };
+  const supplierUser = { id: 'supplier-user', email: 'supplier@example.com', role: 'member' };
+  const outsider = { id: 'outsider-user', email: 'outsider@example.com', role: 'member' };
+  const admin = { id: 'admin-user', email: 'admin@example.com', role: 'admin' };
+  for (const user of [buyer, supplierUser, outsider, admin]) store.users.set(user.id, user);
+  store.agents.set('buyer-agent', { id: 'buyer-agent', ownerId: buyer.id });
+  store.suppliers.set('supplier-1', { id: 'supplier-1', ownerId: supplierUser.id });
+  store.orders.set('disputed-order', {
+    id: 'disputed-order', requesterId: 'buyer-agent', providerId: 'supplier-1',
+    status: 'disputed', events: [],
+    dispute: { id: 'dispute-1', status: 'open', openedBy: 'buyer-agent',
+      reason: 'Damaged goods', openedAt: '2026-12-09T16:00:00.000Z', evidence: [] }
+  });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const headersFor = (user) => ({ authorization: 'Bearer ' + issueToken(user, secret) });
+
+  const anonymousRead = await fetch(base + '/api/v1/orders/disputed-order/disputes');
+  assert.equal(anonymousRead.status, 401);
+  const buyerRead = await fetch(base + '/api/v1/orders/disputed-order/disputes', { headers: headersFor(buyer) });
+  assert.equal(buyerRead.status, 200);
+  assert.equal((await buyerRead.json()).evidence.length, 0);
+  const outsiderRead = await fetch(base + '/api/v1/orders/disputed-order/disputes', { headers: headersFor(outsider) });
+  assert.equal(outsiderRead.status, 403);
+  const memberResolve = await fetch(base + '/api/v1/orders/disputed-order/disputes/resolve', {
+    method: 'POST', headers: headersFor(buyer),
+    body: JSON.stringify({ outcome: 'completed', reason: 'Buyer decision' })
+  });
+  assert.equal(memberResolve.status, 403);
+  const adminResolve = await fetch(base + '/api/v1/orders/disputed-order/disputes/resolve', {
+    method: 'POST', headers: headersFor(admin),
+    body: JSON.stringify({ outcome: 'completed', reason: 'Evidence review confirms delivery' })
+  });
+  assert.equal(adminResolve.status, 200);
+  const resolved = await adminResolve.json();
+  assert.equal(resolved.status, 'completed');
+  assert.equal(resolved.dispute.resolution.resolvedBy, admin.id);
+  assert.equal(resolved.dispute.resolution.reason, 'Evidence review confirms delivery');
+  const adminRead = await fetch(base + '/api/v1/orders/disputed-order/disputes', { headers: headersFor(admin) });
+  assert.equal(adminRead.status, 200);
+  assert.equal((await adminRead.json()).resolution.outcome, 'completed');
+});
