@@ -562,6 +562,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const actor = store.agents.get(body.actorId) ?? store.suppliers.get(body.actorId);
         if (!actor || ![order.requesterId, order.providerId].includes(actor.id) || actor.ownerId !== request.user.id) return send(response, 403, { error: 'actor_not_authorized' });
         const providerActor = actor.id === order.providerId;
+        if (order.dispute?.status === 'open') return send(response, 409, { error: 'dispute_resolution_required' });
         if (!providerActor && order.deliveryEvidence && !order.deliveryReview && ['completed', 'disputed'].includes(body.status)) {
           return send(response, 409, { error: 'delivery_review_required' });
         }
