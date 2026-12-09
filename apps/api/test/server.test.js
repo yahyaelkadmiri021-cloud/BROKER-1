@@ -811,3 +811,52 @@ test('supplier quote confirmation requests expose overdue state and accept one o
   });
   assert.equal(duplicate.status, 409);
 });
+
+
+test('supplier scorecard reports response timing and inventory update coverage to owner only', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const owner = { id: 'score-owner', email: 'score-owner@example.com', role: 'member' };
+  const outsider = { id: 'score-outsider', email: 'score-outsider@example.com', role: 'member' };
+  const secret = 'supplier-scorecard-test-secret-at-least-32';
+  store.users.set(owner.id, owner);
+  store.users.set(outsider.id, outsider);
+  store.suppliers.set('score-supplier', { id: 'score-supplier', ownerId: owner.id, status: 'active' });
+  store.offers.set('score-offer-1', {
+    id: 'score-offer-1', supplierId: 'score-supplier',
+    inventory: { quantityOnHand: 8, reservedQuantity: 2, availableQuantity: 6, updatedAt: '2026-12-08T12:00:00.000Z' }
+  });
+  store.offers.set('score-offer-2', { id: 'score-offer-2', supplierId: 'score-supplier' });
+  store.quotes.set('score-quote-ontime', {
+    id: 'score-quote-ontime', supplierId: 'score-supplier',
+    status: 'ready_for_approval', createdAt: '2026-12-08T10:00:00.000Z',
+    responseDeadlineAt: '2026-12-09T10:00:00.000Z',
+    supplierResponseStatus: 'confirmed', supplierRespondedAt: '2026-12-08T11:00:00.000Z'
+  });
+  store.quotes.set('score-quote-overdue', {
+    id: 'score-quote-overdue', supplierId: 'score-supplier',
+    status: 'supplier_confirmation_required', createdAt: '2026-12-01T10:00:00.000Z',
+    responseDeadlineAt: '2026-12-02T10:00:00.000Z'
+  });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const headers = (user) => ({ authorization: 'Bearer ' + issueToken(user, secret) });
+  assert.equal((await fetch(base + '/api/v1/suppliers/score-supplier/scorecard')).status, 401);
+  assert.equal((await fetch(base + '/api/v1/suppliers/score-supplier/scorecard', { headers: headers(outsider) })).status, 404);
+  const response = await fetch(base + '/api/v1/suppliers/score-supplier/scorecard', { headers: headers(owner) });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.response.requestsTotal, 2);
+  assert.equal(data.response.respondedCount, 1);
+  assert.equal(data.response.overduePendingCount, 1);
+  assert.equal(data.response.onTimeResponseRate, 100);
+  assert.equal(data.response.averageResponseTimeMs, 60 * 60 * 1000);
+  assert.equal(data.inventory.offersTotal, 2);
+  assert.equal(data.inventory.offersWithInventoryUpdate, 1);
+  assert.equal(data.inventory.inventoryUpdateCoverageRate, 50);
+  assert.equal(data.inventory.latestInventoryUpdateAt, '2026-12-08T12:00:00.000Z');
+  assert.ok(data.limitations.some((item) => item.includes('independent stock verification')));
+});
