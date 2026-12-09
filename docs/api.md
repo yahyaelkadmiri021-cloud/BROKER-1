@@ -35,6 +35,10 @@ Send the token as `Authorization: Bearer <token>`. Tokens expire after 12 hours.
 - `POST /api/v1/offers/:id/publish` — supplier owner can publish only after the supplier is verified and active.
 - `GET /api/v1/offers?q=paper&category=office&currency=MAD&maxPriceMinor=5000` — search published offers.
 - `GET /api/v1/offers?mine=true` — list the authenticated supplier owner's offers, including drafts.
+- `PATCH /api/v1/offers/:id` — supplier owner updates allowed commercial fields or pauses/resumes an offer; supplier identity is immutable and publication still requires a verified, active supplier.
+- `PATCH /api/v1/offers/:id/inventory` — supplier owner updates stock-on-hand and optional reorder threshold. Reserved quantities cannot be undercut; available quantity is calculated by the API and inventory changes are audited.
+- `GET /api/v1/suppliers/:id/reviews` — paginated verified-purchase reviews from completed orders. Reviewer and order identifiers are not exposed; inactive supplier reviews are restricted to the owner/admin.
+- `GET /api/v1/suppliers/:id/scorecard` — owner/admin-only response and inventory-update metrics. Inventory age reflects the latest recorded update timestamp, not independently verified stock accuracy.
 
 Offer availability values distinguish `live`, `supplier_confirmed`, `cached`, `request_confirmation`, and `unavailable`. BROKER does not claim a live inventory check unless a connected supplier integration has supplied one. Amounts are integer minor units and currencies are three-letter ISO codes.
 
