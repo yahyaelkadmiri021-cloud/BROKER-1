@@ -63,7 +63,7 @@ A supplier must be verified and active to publish offers. A quote expires and is
 - `GET /api/v1/orders` — list orders where the current account owns the requester or provider agent.
 - `POST /api/v1/orders/:id/transition` — change order status. Required: `actorId`, `status`; actor must be a participant owned by the current account.
 
-Allowed order transitions are defined in `packages/core/src/orders.js`.
+Allowed order transitions are defined in `packages/core/src/orders.js`. A provider may submit one delivery-evidence record while an order is in progress; the requester must accept or dispute it before completion. Disputes support participant-only evidence submissions (maximum 50 records per dispute) and administrator-only resolution. Evidence is user-submitted information, not independent proof of delivery.
 
 ## Role orchestration
 - `POST /api/v1/orchestrations` — queue a durable CEO, Engineering, and Network Manager workflow. Body: `prompt` (1–8000 characters). Returns HTTP `202` with the queued run. In authenticated mode, the owner is derived from the signed-in account.
