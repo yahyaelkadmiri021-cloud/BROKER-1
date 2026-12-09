@@ -621,7 +621,7 @@ test('order review API enforces authentication, ownership, completion, rating bo
   assert.equal(submitted.status, 201);
   assert.equal((await submitted.json()).rating, 5);
   assert.equal((await fetch(base + '/api/v1/orders/completed-order/review', { method: 'POST', headers: buyerHeaders, body: JSON.stringify({ rating: 4 }) })).status, 409);
-  const suppliers = await fetch(base + '/api/v1/suppliers');
+  const suppliers = await fetch(base + '/api/v1/suppliers', { headers: { authorization: buyerHeaders.authorization } });
   const supplier = (await suppliers.json()).find((item) => item.id === 'rated-supplier');
   assert.equal(supplier.ratingAverage, 5);
   assert.equal(supplier.ratingCount, 1);
