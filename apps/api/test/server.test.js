@@ -343,6 +343,12 @@ test('supplier verification is restricted to authenticated administrators', asyn
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
   const base = `http://127.0.0.1:${server.address().port}`;
 
+  const memberSuppliers = await fetch(base + '/api/v1/suppliers', {
+    headers: { authorization: 'Bearer ' + issueToken(member, secret) }
+  });
+  assert.equal(memberSuppliers.status, 200);
+  assert.deepEqual(await memberSuppliers.json(), []);
+
   const forbidden = await fetch(base + '/api/v1/suppliers/supplier-pending/verify', {
     method: 'POST', headers: { authorization: 'Bearer ' + issueToken(member, secret) }
   });
@@ -355,5 +361,9 @@ test('supplier verification is restricted to authenticated administrators', asyn
   const supplier = await verified.json();
   assert.equal(supplier.verificationStatus, 'verified');
   assert.equal(supplier.status, 'active');
+  const adminSuppliers = await fetch(base + '/api/v1/suppliers', {
+    headers: { authorization: 'Bearer ' + issueToken(admin, secret) }
+  });
+  assert.deepEqual((await adminSuppliers.json()).map((item) => item.id), ['supplier-pending']);
 });
 
