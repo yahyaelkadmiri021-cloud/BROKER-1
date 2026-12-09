@@ -363,6 +363,38 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   });
   assert.equal(supplierProgress.status, 200);
 
+  const evidenceUnauthenticated = await fetch(base + '/api/v1/orders/' + order.id + '/delivery-evidence', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ actorId: 'supplier-1', note: 'Delivered safely' })
+  });
+  assert.equal(evidenceUnauthenticated.status, 401);
+
+  const invalidEvidence = await fetch(base + '/api/v1/orders/' + order.id + '/delivery-evidence', {
+    method: 'POST', headers: supplierHeaders,
+    body: JSON.stringify({ actorId: 'supplier-1', note: '   ' })
+  });
+  assert.equal(invalidEvidence.status, 422);
+
+  const evidenceResponse = await fetch(base + '/api/v1/orders/' + order.id + '/delivery-evidence', {
+    method: 'POST', headers: supplierHeaders,
+    body: JSON.stringify({
+      actorId: 'supplier-1', note: 'Package handed to recipient',
+      reference: 'TRACK-123', deliveredAt: '2026-12-09T12:00:00.000Z'
+    })
+  });
+  assert.equal(evidenceResponse.status, 201);
+  const evidenceOrder = await evidenceResponse.json();
+  assert.equal(evidenceOrder.deliveryEvidence.note, 'Package handed to recipient');
+  assert.equal(evidenceOrder.deliveryEvidence.reference, 'TRACK-123');
+  assert.equal(evidenceOrder.deliveryEvidence.submittedBy, 'supplier-1');
+
+  const duplicateEvidence = await fetch(base + '/api/v1/orders/' + order.id + '/delivery-evidence', {
+    method: 'POST', headers: supplierHeaders,
+    body: JSON.stringify({ actorId: 'supplier-1', note: 'Attempted overwrite' })
+  });
+  assert.equal(duplicateEvidence.status, 409);
+  assert.equal((await duplicateEvidence.json()).error, 'delivery_evidence_already_submitted');
+
   const supplierDelivered = await fetch(base + '/api/v1/orders/' + order.id + '/transition', {
     method: 'POST', headers: supplierHeaders,
     body: JSON.stringify({ actorId: 'supplier-1', status: 'delivered' })
@@ -375,6 +407,13 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   });
   assert.equal(buyerCompleted.status, 200);
   assert.equal((await buyerCompleted.json()).status, 'completed');
+
+  const evidenceAfterCompletion = await fetch(base + '/api/v1/orders/' + order.id + '/delivery-evidence', {
+    method: 'POST', headers: supplierHeaders,
+    body: JSON.stringify({ actorId: 'supplier-1', note: 'Late evidence' })
+  });
+  assert.equal(evidenceAfterCompletion.status, 409);
+  assert.equal((await evidenceAfterCompletion.json()).error, 'order_not_in_progress');
 
   const cachedQuoteResponse = await fetch(base + '/api/v1/quotes', {
     method: 'POST', headers,
