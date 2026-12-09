@@ -40,6 +40,9 @@ Offer availability values distinguish `live`, `supplier_confirmed`, `cached`, `r
 
 ## Procurement quotes and approvals
 - `POST /api/v1/quotes` — create a time-limited quote. Required: `offerId`, `agentId`; optional: `quantity`. The offer must be published and its supplier verified/active. The agent must belong to the principal. Quotes with cached or unconfirmed availability are marked `supplier_confirmation_required` and cannot be approved.
+- `GET /api/v1/suppliers/:id/quote-requests` — supplier owner/admin view of pending, overdue, and answered confirmation requests. `POST /api/v1/quotes/:id/supplier-response` — supplier owner/admin records one `confirmed` or `declined` response; duplicate responses are rejected.
+
+Supplier confirmation deadlines are stored on each quote at creation. Configure `BROKER_SUPPLIER_RESPONSE_SLA_MS` (default `86400000`, 24 hours; valid range 60,000–2,592,000,000 ms). Changing the setting affects new quotes only; existing deadlines remain unchanged. This API reports overdue requests but does not send automatic notifications.
 - `GET /api/v1/quotes/:id` — read an owner-scoped quote.
 - `POST /api/v1/approvals` — authorize a quote. Required: `quoteId`, `maxTotalMinor`, `currency`. Approval binds the principal, agent, quote, spend ceiling, and expiry. It is not a payment.
 - `GET /api/v1/approvals/:id` — read an owner-scoped approval.
