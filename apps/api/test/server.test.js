@@ -118,6 +118,31 @@ test('validation errors remain client errors with a safe message', async (t) => 
 });
 
 
+
+test('registration audit event is attributed to the newly created account', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const store = createStore();
+  const secret = 'registration-audit-test-secret-at-least-32-characters';
+  const server = createApiServer({ store, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/auth/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'new-member@example.com', password: 'correct-horse-battery-123' })
+  });
+  assert.equal(response.status, 201);
+  const payload = await response.json();
+  const event = [...store.audit.values()].find((item) => item.action === 'account.registered');
+  assert.ok(event);
+  assert.equal(event.userId, payload.user.id);
+  assert.equal(event.entityId, payload.user.id);
+  assert.equal(payload.user.role, 'member');
+});
+
+
 test('health endpoint reports worker availability without exposing worker identifiers', async (t) => {
   const { createStore } = await import('../src/store.js');
   const store = createStore();
