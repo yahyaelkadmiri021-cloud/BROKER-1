@@ -22,7 +22,7 @@ Legend: [ ] not verified, [x] verified complete. Planning documents alone do not
 ## P1 — trust and supplier operations
 
 - [x] Supplier application and verification workflow — application, admin-only activation, and supplier ownership paths are covered by API tests.
-- [ ] Supplier portal: listings, inventory, prices, service coverage, order acceptance.
+- [ ] Supplier portal: listings, inventory, prices, service coverage, order acceptance.\n- [x] Owner-scoped offer management slice — authenticated supplier owner can edit validated commercial fields and pause/resume publication; immutable supplier identity and verification gate are enforced.
 - [ ] Provider response SLAs and stale-offer handling.
 - [x] Reviews based only on verified transactions — one immutable review per completed order, buyer ownership enforced, rating range validated, and supplier review listing exposes verified-purchase reviews without buyer/order identifiers.
 - [ ] Returns, cancellations, disputes, and refunds (simulation first).
