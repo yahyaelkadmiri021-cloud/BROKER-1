@@ -363,6 +363,13 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   });
   assert.equal(supplierProgress.status, 200);
 
+  const deliveredWithoutEvidence = await fetch(base + '/api/v1/orders/' + order.id + '/transition', {
+    method: 'POST', headers: supplierHeaders,
+    body: JSON.stringify({ actorId: 'supplier-1', status: 'delivered' })
+  });
+  assert.equal(deliveredWithoutEvidence.status, 409);
+  assert.equal((await deliveredWithoutEvidence.json()).error, 'delivery_evidence_required');
+
   const evidenceUnauthenticated = await fetch(base + '/api/v1/orders/' + order.id + '/delivery-evidence', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ actorId: 'supplier-1', note: 'Delivered safely' })
