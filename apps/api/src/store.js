@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
-import { transitionTask } from '../../../packages/core/src/index.js';
+import { transitionTask, transitionOrder } from '../../../packages/core/src/index.js';
 
 const collections = ['agents', 'listings', 'orders', 'tasks', 'users', 'audit', 'suppliers', 'offers', 'quotes', 'approvals'];
 
@@ -161,6 +161,18 @@ export function createStore({ dbPath = null } = {}) {
       memory.approvals.set(approvalId, { ...approval, status: 'used', usedAt: at });
       memory.idempotencyKeys.set(key, { resourceId: order.id, requestHash, createdAt: at });
       return { duplicate: false, order };
+    };
+    memory.transitionOrder = ({ orderId, nextStatus, actorId, at = new Date().toISOString() }) => {
+      const order = memory.orders.get(orderId);
+      if (!order) return { status: 'order_not_found' };
+      try {
+        const updated = transitionOrder(order, nextStatus, { actorId, at });
+        memory.orders.set(orderId, updated);
+        return { status: 'transitioned', order: updated };
+      } catch (error) {
+        if (error.message?.startsWith('Invalid order transition:')) return { status: 'invalid_transition' };
+        throw error;
+      }
     };
     memory.attachDeliveryEvidence = ({ orderId, providerId, evidence }) => {
       const order = memory.orders.get(orderId);
@@ -416,6 +428,32 @@ export function createStore({ dbPath = null } = {}) {
       database.exec('COMMIT');
       store.offers.set(offerId, updated);
       return { status: 'updated', offer: updated };
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
+  store.transitionOrder = ({ orderId, nextStatus, actorId, at = new Date().toISOString() }) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
+      if (!row) { database.exec('COMMIT'); return { status: 'order_not_found' }; }
+      const order = JSON.parse(row.value);
+      let updated;
+      try {
+        updated = transitionOrder(order, nextStatus, { actorId, at });
+      } catch (error) {
+        if (error.message?.startsWith('Invalid order transition:')) {
+          database.exec('COMMIT');
+          return { status: 'invalid_transition' };
+        }
+        throw error;
+      }
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
+        .run(JSON.stringify(updated), at, orderId);
+      database.exec('COMMIT');
+      store.orders.set(orderId, updated);
+      return { status: 'transitioned', order: updated };
     } catch (error) {
       try { database.exec('ROLLBACK'); } catch {}
       throw error;
