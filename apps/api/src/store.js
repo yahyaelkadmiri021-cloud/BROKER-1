@@ -187,6 +187,17 @@ export function createStore({ dbPath = null } = {}) {
       memory.orders.set(orderId, updated);
       return { status: 'reviewed', order: updated };
     };
+    memory.submitOrderReview = ({ orderId, requesterId, review }) => {
+      const order = memory.orders.get(orderId);
+      if (!order) return { status: 'order_not_found' };
+      if (order.requesterId !== requesterId) return { status: 'requester_mismatch' };
+      if (order.status !== 'completed') return { status: 'order_not_completed' };
+      if (order.customerReview) return { status: 'review_already_recorded' };
+      const updated = { ...order, customerReview: review, updatedAt: review.createdAt,
+        events: [...(order.events ?? []), { type: 'order.review_submitted', actorId: requesterId, reviewId: review.id, at: review.createdAt }] };
+      memory.orders.set(orderId, updated);
+      return { status: 'submitted', order: updated };
+    };
     memory.openOrderDispute = ({ orderId, openedBy, dispute }) => {
       const order = memory.orders.get(orderId);
       if (!order) return { status: 'order_not_found' };
@@ -386,6 +397,27 @@ export function createStore({ dbPath = null } = {}) {
       database.exec('COMMIT');
       store.orders.set(orderId, updated);
       return { status: 'reviewed', order: updated };
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
+  store.submitOrderReview = ({ orderId, requesterId, review }) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
+      if (!row) { database.exec('COMMIT'); return { status: 'order_not_found' }; }
+      const order = JSON.parse(row.value);
+      if (order.requesterId !== requesterId) { database.exec('COMMIT'); return { status: 'requester_mismatch' }; }
+      if (order.status !== 'completed') { database.exec('COMMIT'); return { status: 'order_not_completed' }; }
+      if (order.customerReview) { database.exec('COMMIT'); return { status: 'review_already_recorded' }; }
+      const updated = { ...order, customerReview: review, updatedAt: review.createdAt,
+        events: [...(order.events ?? []), { type: 'order.review_submitted', actorId: requesterId, reviewId: review.id, at: review.createdAt }] };
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
+        .run(JSON.stringify(updated), review.createdAt, orderId);
+      database.exec('COMMIT');
+      store.orders.set(orderId, updated);
+      return { status: 'submitted', order: updated };
     } catch (error) {
       try { database.exec('ROLLBACK'); } catch {}
       throw error;
