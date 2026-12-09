@@ -813,6 +813,12 @@ test('supplier quote confirmation requests expose overdue state and accept one o
 });
 
 
+test('supplier response SLA configuration rejects unsafe values', () => {
+  assert.throws(() => createApiServer({ supplierResponseSlaMs: 59_999 }), /supplierResponseSlaMs/);
+  assert.throws(() => createApiServer({ supplierResponseSlaMs: 30 * 24 * 60 * 60 * 1000 + 1 }), /supplierResponseSlaMs/);
+  assert.throws(() => createApiServer({ supplierResponseSlaMs: 1.5 }), /supplierResponseSlaMs/);
+});
+
 test('supplier scorecard reports response timing and inventory update coverage to owner only', async (t) => {
   const { createStore } = await import('../src/store.js');
   const { issueToken } = await import('../src/auth.js');
@@ -838,6 +844,10 @@ test('supplier scorecard reports response timing and inventory update coverage t
     id: 'score-quote-overdue', supplierId: 'score-supplier',
     status: 'supplier_confirmation_required', createdAt: '2026-12-01T10:00:00.000Z',
     responseDeadlineAt: '2026-12-02T10:00:00.000Z'
+  });
+  store.quotes.set('score-quote-no-response-required', {
+    id: 'score-quote-no-response-required', supplierId: 'score-supplier',
+    status: 'ready_for_approval', createdAt: '2026-12-08T09:00:00.000Z'
   });
   const server = createApiServer({ store, requireAuth: true, authSecret: secret });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
