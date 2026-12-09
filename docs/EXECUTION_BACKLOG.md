@@ -8,7 +8,7 @@ Legend: [ ] not verified, [x] verified complete. Planning documents alone do not
 
 - [ ] Catalog item and supplier offer domain models with strict validation.
 - [ ] Supplier profiles, onboarding status, verification evidence, and service areas.
-- [ ] Supplier ownership and tenant isolation tests.
+- [x] Supplier ownership and tenant isolation tests — verified by API ownership and cross-account visibility tests.
 - [ ] Offer search filters: query, category, location, type, currency, price, fulfillment, availability freshness.
 - [ ] Quote lifecycle with expiry and full landed-cost components.
 - [ ] Approval objects bound to quote revision, price ceiling, principal, agent, and expiry.
@@ -21,7 +21,7 @@ Legend: [ ] not verified, [x] verified complete. Planning documents alone do not
 
 ## P1 — trust and supplier operations
 
-- [ ] Supplier application and verification workflow.
+- [x] Supplier application and verification workflow — application, admin-only activation, and supplier ownership paths are covered by API tests.
 - [ ] Supplier portal: listings, inventory, prices, service coverage, order acceptance.
 - [ ] Provider response SLAs and stale-offer handling.
 - [ ] Reviews based only on verified transactions.
