@@ -490,6 +490,69 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         });
         return send(response, 200, result.order);
       }
+      const disputeOpenMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/disputes$/);
+      if (request.method === 'POST' && disputeOpenMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const body = await readJson(request);
+        const order = store.orders.get(disputeOpenMatch[1]);
+        if (!order) return send(response, 404, { error: 'order_not_found' });
+        const actor = store.agents.get(body.actorId) ?? store.suppliers.get(body.actorId);
+        if (!actor || ![order.requesterId, order.providerId].includes(actor.id) || actor.ownerId !== request.user.id) {
+          return send(response, 403, { error: 'actor_not_authorized' });
+        }
+        const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+        if (!reason || reason.length > 2000) return send(response, 422, { error: 'invalid_dispute_reason' });
+        const openedAt = new Date().toISOString();
+        const dispute = { id: randomUUID(), status: 'open', openedBy: actor.id, reason, openedAt, evidence: [] };
+        const result = store.openOrderDispute({ orderId: order.id, openedBy: actor.id, dispute });
+        if (result.status === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
+        if (result.status === 'order_not_disputed') return send(response, 409, { error: 'order_must_be_disputed' });
+        if (result.status === 'participant_mismatch') return send(response, 403, { error: 'actor_not_authorized' });
+        if (result.status === 'dispute_already_opened') return send(response, 409, { error: 'dispute_already_opened' });
+        recordAudit(store, request, 'order.dispute_opened', 'order', order.id, { disputeId: dispute.id });
+        return send(response, 201, result.order);
+      }
+      const disputeEvidenceMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/disputes\/evidence$/);
+      if (request.method === 'POST' && disputeEvidenceMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const body = await readJson(request);
+        const order = store.orders.get(disputeEvidenceMatch[1]);
+        if (!order) return send(response, 404, { error: 'order_not_found' });
+        const actor = store.agents.get(body.actorId) ?? store.suppliers.get(body.actorId);
+        if (!actor || ![order.requesterId, order.providerId].includes(actor.id) || actor.ownerId !== request.user.id) {
+          return send(response, 403, { error: 'actor_not_authorized' });
+        }
+        const note = typeof body.note === 'string' ? body.note.trim() : '';
+        const reference = body.reference === undefined ? null : body.reference;
+        if (!note || note.length > 2000 ||
+            (reference !== null && (typeof reference !== 'string' || !reference.trim() || reference.length > 500))) {
+          return send(response, 422, { error: 'invalid_dispute_evidence' });
+        }
+        const submittedAt = new Date().toISOString();
+        const evidence = { id: randomUUID(), submittedBy: actor.id, note, reference: reference?.trim() ?? null, submittedAt };
+        const result = store.addDisputeEvidence({ orderId: order.id, actorId: actor.id, evidence });
+        if (result.status === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
+        if (result.status === 'participant_mismatch') return send(response, 403, { error: 'actor_not_authorized' });
+        if (result.status === 'dispute_not_open') return send(response, 409, { error: 'dispute_not_open' });
+        recordAudit(store, request, 'order.dispute_evidence_added', 'order', order.id, { evidenceId: evidence.id });
+        return send(response, 201, result.order);
+      }
+      const disputeResolveMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/disputes\/resolve$/);
+      if (request.method === 'POST' && disputeResolveMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        if (request.user.role !== 'admin') return send(response, 403, { error: 'admin_required' });
+        const body = await readJson(request);
+        const outcome = body.outcome;
+        if (!['completed', 'cancelled'].includes(outcome)) return send(response, 422, { error: 'invalid_dispute_outcome' });
+        const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+        if (!reason || reason.length > 2000) return send(response, 422, { error: 'resolution_reason_required' });
+        const resolution = { id: randomUUID(), outcome, reason, resolvedBy: request.user.id, resolvedAt: new Date().toISOString() };
+        const result = store.resolveOrderDispute({ orderId: disputeResolveMatch[1], adminId: request.user.id, resolution });
+        if (result.status === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
+        if (result.status === 'dispute_not_open') return send(response, 409, { error: 'dispute_not_open' });
+        recordAudit(store, request, 'order.dispute_resolved', 'order', disputeResolveMatch[1], { resolutionId: resolution.id, outcome });
+        return send(response, 200, result.order);
+      }
       const orderMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/transition$/);
       if (request.method === 'POST' && orderMatch) {
         const body = await readJson(request);
