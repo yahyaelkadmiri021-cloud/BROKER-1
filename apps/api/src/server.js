@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask, createOffer, searchOffers, createQuote, createApproval } from '../../../packages/core/src/index.js';
+import { createAgent, findAgents, createListing, searchListings, createOrder, calculateCommission, createTask, assignTask, transitionTask, createOffer, searchOffers, createQuote, createApproval } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
 import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken } from './auth.js';
 import { runTaskWithModel } from './model-client.js';
@@ -855,16 +855,12 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           ? ['accepted', 'declined', 'in_progress', 'delivered', 'disputed']
           : ['cancelled', 'completed', 'disputed'];
         if (!allowedStatuses.includes(body.status)) return send(response, 403, { error: 'actor_cannot_set_order_status' });
-        let updated;
-        try {
-          updated = transitionOrder(order, body.status, { actorId: actor.id });
-        } catch (error) {
-          if (error.message?.startsWith('Invalid order transition:')) {
-            return send(response, 409, { error: 'invalid_order_transition' });
-          }
-          throw error;
-        }
-        store.orders.set(updated.id, updated);
+        const result = store.transitionOrder({
+          orderId: order.id, nextStatus: body.status, actorId: actor.id
+        });
+        if (result.status === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
+        if (result.status === 'invalid_transition') return send(response, 409, { error: 'invalid_order_transition' });
+        const updated = result.order;
         recordAudit(store, request, 'order.status_changed', 'order', updated.id, { status: updated.status });
         return send(response, 200, updated);
       }
