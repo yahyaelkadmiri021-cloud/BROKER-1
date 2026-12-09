@@ -196,7 +196,16 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           (!countryCode || supplier.countryCode === countryCode) &&
           (!query || (supplier.name + ' ' + supplier.description + ' ' + supplier.category).toLowerCase().includes(query))
         );
-        return send(response, 200, rows.map(({ ownerId, ...supplier }) => supplier));
+        return send(response, 200, rows.map(({ ownerId, ...supplier }) => {
+          const ratings = [...store.orders.values()]
+            .filter((order) => order.providerId === supplier.id && order.status === 'completed' && order.customerReview)
+            .map((order) => order.customerReview.rating);
+          return {
+            ...supplier,
+            ratingAverage: ratings.length ? Math.round((ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length) * 100) / 100 : null,
+            ratingCount: ratings.length
+          };
+        }));
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/offers') {
         const body = await readJson(request);
@@ -489,6 +498,27 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           reviewId: review.id, decision: review.decision
         });
         return send(response, 200, result.order);
+      }
+      const orderReviewMatch = url.pathname.match(/^\\/api\\/v1\\/orders\\/([^/]+)\\/review$/);
+      if (request.method === 'POST' && orderReviewMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const body = await readJson(request);
+        const order = store.orders.get(orderReviewMatch[1]);
+        if (!order) return send(response, 404, { error: 'order_not_found' });
+        const requester = store.agents.get(order.requesterId) ?? store.suppliers.get(order.requesterId);
+        if (!requester || requester.ownerId !== request.user.id) return send(response, 403, { error: 'requester_not_authorized' });
+        if (!Number.isInteger(body.rating) || body.rating < 1 || body.rating > 5) return send(response, 422, { error: 'invalid_rating' });
+        const comment = body.comment === undefined ? '' : body.comment;
+        if (typeof comment !== 'string' || comment.trim().length > 2000) return send(response, 422, { error: 'invalid_review_comment' });
+        const review = { id: randomUUID(), rating: body.rating, comment: comment.trim(),
+          reviewedBy: order.requesterId, createdAt: new Date().toISOString() };
+        const result = store.submitOrderReview({ orderId: order.id, requesterId: order.requesterId, review });
+        if (result.status === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
+        if (result.status === 'requester_mismatch') return send(response, 403, { error: 'requester_not_authorized' });
+        if (result.status === 'order_not_completed') return send(response, 409, { error: 'order_not_completed' });
+        if (result.status === 'review_already_recorded') return send(response, 409, { error: 'review_already_recorded' });
+        recordAudit(store, request, 'order.review_submitted', 'order', order.id, { reviewId: review.id, rating: review.rating, providerId: order.providerId });
+        return send(response, 201, result.order.customerReview);
       }
       const disputeReadMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/disputes$/);
       if (request.method === 'GET' && disputeReadMatch) {
