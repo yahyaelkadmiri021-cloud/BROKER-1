@@ -288,6 +288,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const principalId = request.user?.id ?? (typeof body.principalId === 'string' ? body.principalId : '');
         if (!principalId) return send(response, 400, { error: 'principal_required' });
         if (request.user && agent.ownerId !== request.user.id) return send(response, 403, { error: 'agent_not_owned_by_user' });
+        if (supplier.ownerId === principalId) return send(response, 409, { error: 'self_dealing_not_allowed' });
         if (agent.ownerId && agent.ownerId !== principalId) return send(response, 403, { error: 'agent_principal_mismatch' });
         const quote = createQuote({
           id: randomUUID(), offer, principalId, agentId: agent.id,
