@@ -397,3 +397,29 @@ test('expired approval cannot create a procurement order in SQLite', async (t) =
   assert.equal(store.approvals.get('approval-expired').status, 'authorized');
 });
 
+test('expired approval cannot create a procurement order in the in-memory store', () => {
+  const store = createStore();
+  store.approvals.set('approval-memory-expired', {
+    id: 'approval-memory-expired', quoteId: 'quote-memory-expired',
+    principalId: 'buyer-memory-expired', status: 'authorized',
+    maxTotalMinor: 5000, currency: 'MAD',
+    expiresAt: '2026-12-08T11:59:59.000Z', usedAt: null
+  });
+  const order = {
+    id: 'order-memory-expired', quoteId: 'quote-memory-expired',
+    requesterId: 'agent-memory-expired', providerId: 'supplier-memory-expired',
+    budgetMinor: 4500, currency: 'MAD', status: 'requested'
+  };
+
+  assert.throws(
+    () => store.createOrderFromApproval({
+      order, approvalId: 'approval-memory-expired',
+      principalId: 'buyer-memory-expired',
+      idempotencyKey: 'memory-expired-approval-0001',
+      at: '2026-12-08T12:00:00.000Z'
+    }),
+    (error) => error.code === 'approval_expired'
+  );
+  assert.equal(store.orders.has('order-memory-expired'), false);
+  assert.equal(store.approvals.get('approval-memory-expired').status, 'authorized');
+});
