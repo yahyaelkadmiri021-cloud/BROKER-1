@@ -424,6 +424,38 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         recordAudit(store, request, 'order.created', 'order', order.id, { listingId: order.listingId, requesterId: order.requesterId, providerId: order.providerId });
         return send(response, 201, order);
       }
+      const deliveryEvidenceMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/delivery-evidence$/);
+      if (request.method === 'POST' && deliveryEvidenceMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const body = await readJson(request);
+        const order = store.orders.get(deliveryEvidenceMatch[1]);
+        if (!order) return send(response, 404, { error: 'order_not_found' });
+        const actor = store.agents.get(body.actorId) ?? store.suppliers.get(body.actorId);
+        if (!actor || actor.id !== order.providerId || actor.ownerId !== request.user.id) {
+          return send(response, 403, { error: 'provider_not_authorized' });
+        }
+        const note = typeof body.note === 'string' ? body.note.trim() : '';
+        const reference = body.reference === undefined ? null : body.reference;
+        const deliveredAt = body.deliveredAt === undefined ? new Date().toISOString() : body.deliveredAt;
+        if (!note || note.length > 2000 ||
+            (reference !== null && (typeof reference !== 'string' || !reference.trim() || reference.length > 120)) ||
+            typeof deliveredAt !== 'string' || !Number.isFinite(Date.parse(deliveredAt)) ||
+            new Date(deliveredAt).toISOString() !== deliveredAt) {
+          return send(response, 422, { error: 'invalid_delivery_evidence' });
+        }
+        const evidence = {
+          id: randomUUID(), submittedBy: actor.id, note,
+          reference: reference?.trim() ?? null, deliveredAt,
+          submittedAt: new Date().toISOString()
+        };
+        const result = store.attachDeliveryEvidence({ orderId: order.id, providerId: actor.id, evidence });
+        if (result.status === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
+        if (result.status === 'provider_mismatch') return send(response, 403, { error: 'provider_not_authorized' });
+        if (result.status === 'order_not_in_progress') return send(response, 409, { error: 'order_not_in_progress' });
+        if (result.status === 'evidence_already_submitted') return send(response, 409, { error: 'delivery_evidence_already_submitted' });
+        recordAudit(store, request, 'order.delivery_evidence_submitted', 'order', order.id, { evidenceId: evidence.id });
+        return send(response, 201, result.order);
+      }
       const orderMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/transition$/);
       if (request.method === 'POST' && orderMatch) {
         const body = await readJson(request);
