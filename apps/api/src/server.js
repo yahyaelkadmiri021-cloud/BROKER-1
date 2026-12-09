@@ -402,12 +402,80 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           id: randomUUID(), offer, principalId, agentId: agent.id,
           quantity: body.quantity ?? 1
         });
-        store.quotes.set(quote.id, quote);
+        const quoteWithResponseDeadline = quote.status === 'supplier_confirmation_required'
+          ? { ...quote, responseDeadlineAt: new Date(Date.parse(quote.createdAt) + 24 * 60 * 60 * 1000).toISOString() }
+          : quote;
+        store.quotes.set(quote.id, quoteWithResponseDeadline);
         recordAudit(store, request, 'quote.created', 'quote', quote.id, {
           offerId: quote.offerId, quantity: quote.quantity, totalMinor: quote.totalMinor, status: quote.status
         });
-        return send(response, 201, quote);
+        return send(response, 201, quoteWithResponseDeadline);
       }
+      const supplierQuoteRequestsMatch = url.pathname.match(/^\/api\/v1\/suppliers\/([^/]+)\/quote-requests$/);
+      if (request.method === 'GET' && supplierQuoteRequestsMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const supplier = store.suppliers.get(supplierQuoteRequestsMatch[1]);
+        if (!supplier) return send(response, 404, { error: 'supplier_not_found' });
+        if (supplier.ownerId !== request.user.id && request.user.role !== 'admin') {
+          return send(response, 404, { error: 'supplier_not_found' });
+        }
+        const now = Date.now();
+        const requests = [...store.quotes.values()]
+          .filter((quote) => quote.supplierId === supplier.id && (
+            quote.status === 'supplier_confirmation_required' ||
+            quote.supplierResponseStatus === 'confirmed' ||
+            quote.supplierResponseStatus === 'declined'
+          ))
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+          .map((quote) => {
+            const deadline = quote.responseDeadlineAt ? Date.parse(quote.responseDeadlineAt) : NaN;
+            const overdue = quote.status === 'supplier_confirmation_required' && Number.isFinite(deadline) && now >= deadline;
+            return {
+              id: quote.id, offerId: quote.offerId, quantity: quote.quantity,
+              createdAt: quote.createdAt, responseDeadlineAt: quote.responseDeadlineAt ?? null,
+              responseStatus: quote.supplierResponseStatus ?? (overdue ? 'overdue' : 'pending'),
+              respondedAt: quote.supplierRespondedAt ?? null, overdue
+            };
+          });
+        return send(response, 200, { supplierId: supplier.id, requests });
+      }
+      const supplierQuoteResponseMatch = url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)\/supplier-response$/);
+      if (request.method === 'POST' && supplierQuoteResponseMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const quote = store.quotes.get(supplierQuoteResponseMatch[1]);
+        if (!quote) return send(response, 404, { error: 'quote_not_found' });
+        const supplier = store.suppliers.get(quote.supplierId);
+        if (!supplier) return send(response, 404, { error: 'supplier_not_found' });
+        if (supplier.ownerId !== request.user.id && request.user.role !== 'admin') {
+          return send(response, 403, { error: 'supplier_not_owned_by_user' });
+        }
+        if (quote.status !== 'supplier_confirmation_required' || quote.supplierResponseStatus) {
+          return send(response, 409, { error: 'supplier_response_not_pending' });
+        }
+        const body = await readJson(request);
+        if (!['confirmed', 'declined'].includes(body.response)) {
+          return send(response, 422, { error: 'invalid_supplier_response' });
+        }
+        const respondedAt = new Date().toISOString();
+        const deadline = quote.responseDeadlineAt ? Date.parse(quote.responseDeadlineAt) : NaN;
+        const updated = {
+          ...quote,
+          status: body.response === 'confirmed' ? 'ready_for_approval' : 'supplier_declined',
+          supplierResponseStatus: body.response,
+          supplierRespondedAt: respondedAt,
+          supplierResponseLate: Number.isFinite(deadline) && Date.parse(respondedAt) >= deadline
+        };
+        store.quotes.set(updated.id, updated);
+        recordAudit(store, request, 'quote.supplier_responded', 'quote', updated.id, {
+          supplierId: supplier.id, response: body.response, late: updated.supplierResponseLate
+        });
+        return send(response, 200, {
+          quoteId: updated.id, status: updated.status,
+          responseStatus: updated.supplierResponseStatus,
+          respondedAt: updated.supplierRespondedAt, late: updated.supplierResponseLate
+        });
+      }
+
       const quoteMatch = url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)$/);
       if (request.method === 'GET' && quoteMatch) {
         const quote = store.quotes.get(quoteMatch[1]);
