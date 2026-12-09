@@ -261,3 +261,20 @@ test('quote and approval reads always require authentication and enforce owner i
     assert.equal(ownerRead.status, 200);
   }
 });
+
+
+test('order listing requires authentication even when optional-auth mode is configured', async (t) => {
+  const store = createStore();
+  store.orders.set('private-order', {
+    id: 'private-order', requesterId: 'buyer-agent', providerId: 'supplier-1',
+    status: 'requested', budgetMinor: 5000, currency: 'MAD'
+  });
+  const server = createApiServer({ store, requireAuth: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/orders`);
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, 'authentication_required');
+});
