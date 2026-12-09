@@ -370,3 +370,30 @@ test('approved order creation is atomic, one-time, and idempotent across SQLite 
   assert.equal(second.approvals.get('approval-1').status, 'used');
 });
 
+test('expired approval cannot create a procurement order in SQLite', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-expired-approval-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const store = createStore({ dbPath: join(directory, 'broker.sqlite') });
+  t.after(() => store.close());
+  store.approvals.set('approval-expired', {
+    id: 'approval-expired', quoteId: 'quote-expired', principalId: 'buyer-expired',
+    status: 'authorized', maxTotalMinor: 5000, currency: 'MAD',
+    expiresAt: '2026-12-08T11:59:59.000Z', usedAt: null
+  });
+  const order = {
+    id: 'order-expired', quoteId: 'quote-expired', requesterId: 'agent-expired',
+    providerId: 'supplier-expired', budgetMinor: 4500, currency: 'MAD', status: 'requested'
+  };
+
+  assert.throws(
+    () => store.createOrderFromApproval({
+      order, approvalId: 'approval-expired', principalId: 'buyer-expired',
+      idempotencyKey: 'expired-approval-0001', at: '2026-12-08T12:00:00.000Z'
+    }),
+    (error) => error.code === 'approval_expired'
+  );
+  store.refresh('orders', 'approvals');
+  assert.equal(store.orders.has('order-expired'), false);
+  assert.equal(store.approvals.get('approval-expired').status, 'authorized');
+});
+
