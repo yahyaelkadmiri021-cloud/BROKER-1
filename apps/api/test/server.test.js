@@ -125,6 +125,17 @@ test('supplier onboarding creates private supplier records and draft offers', as
   assert.equal(supplier.verificationStatus, 'unverified');
   assert.equal(supplier.status, 'pending_review');
 
+  const publicSuppliers = await fetch(base + '/api/v1/suppliers');
+  assert.equal(publicSuppliers.status, 200);
+  assert.deepEqual(await publicSuppliers.json(), []);
+
+  store.suppliers.set('supplier-public', {
+    id: 'supplier-public', ownerId: 'another-owner', name: 'Verified Public Supplier',
+    category: 'home-services', verificationStatus: 'verified', status: 'active'
+  });
+  const publicAfterVerification = await fetch(base + '/api/v1/suppliers');
+  assert.deepEqual((await publicAfterVerification.json()).map((item) => item.id), ['supplier-public']);
+
   const offerResponse = await fetch(base + '/api/v1/offers', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
