@@ -463,6 +463,13 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   assert.equal(withBothSides.dispute.evidence.length, 2);
   assert.equal(withBothSides.dispute.evidence[0].id, withBuyerEvidence.dispute.evidence[0].id);
 
+  const buyerCannotSelfResolveOpenDispute = await fetch(base + '/api/v1/orders/' + order.id + '/transition', {
+    method: 'POST', headers,
+    body: JSON.stringify({ actorId: 'buyer-agent', status: 'completed' })
+  });
+  assert.equal(buyerCannotSelfResolveOpenDispute.status, 409);
+  assert.equal((await buyerCannotSelfResolveOpenDispute.json()).error, 'dispute_resolution_required');
+
   const duplicateBuyerReview = await fetch(base + '/api/v1/orders/' + order.id + '/delivery-review', {
     method: 'POST', headers,
     body: JSON.stringify({ actorId: 'buyer-agent', decision: 'disputed', reason: 'Changed mind' })
