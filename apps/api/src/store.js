@@ -260,6 +260,32 @@ export function createStore({ dbPath = null } = {}) {
       current.requestCount += 1;
       return { allowed: true, remaining: limit - current.requestCount, resetAt: current.windowStartedAt + windowMs };
     };
+    memory.updateOfferInventory = ({ offerId, inventory, at = new Date().toISOString() }) => {
+      const offer = memory.offers.get(offerId);
+      if (!offer) return { status: 'offer_not_found' };
+      const current = offer.inventory ?? { quantityOnHand: 0, reservedQuantity: 0, reorderThreshold: 0 };
+      if (inventory.quantityOnHand < current.reservedQuantity) return { status: 'below_reserved_quantity' };
+      const nextInventory = {
+        ...current, ...inventory, reservedQuantity: current.reservedQuantity,
+        availableQuantity: inventory.quantityOnHand - current.reservedQuantity,
+        updatedAt: at
+      };
+      const updated = {
+        ...offer,
+        inventory: nextInventory,
+        availabilityStatus: nextInventory.availableQuantity === 0
+          ? 'unavailable'
+          : (offer.availabilityStatus === 'unavailable' ? 'request_confirmation' : offer.availabilityStatus),
+        updatedAt: at,
+        inventoryEvents: [...(offer.inventoryEvents ?? []), {
+          quantityOnHand: nextInventory.quantityOnHand,
+          previousQuantityOnHand: current.quantityOnHand,
+          actorId: inventory.updatedBy, at
+        }]
+      };
+      memory.offers.set(offerId, updated);
+      return { status: 'updated', offer: updated };
+    };
     return memory;
   }
   const path = resolve(dbPath);
@@ -356,6 +382,44 @@ export function createStore({ dbPath = null } = {}) {
     if (result.changes === 0) return false;
     store[collection].set(id, value);
     return true;
+  };
+  store.updateOfferInventory = ({ offerId, inventory, at = new Date().toISOString() }) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'offers' AND id = ?").get(offerId);
+      if (!row) { database.exec('COMMIT'); return { status: 'offer_not_found' }; }
+      const offer = JSON.parse(row.value);
+      const current = offer.inventory ?? { quantityOnHand: 0, reservedQuantity: 0, reorderThreshold: 0 };
+      if (inventory.quantityOnHand < current.reservedQuantity) {
+        database.exec('COMMIT'); return { status: 'below_reserved_quantity' };
+      }
+      const nextInventory = {
+        ...current, ...inventory, reservedQuantity: current.reservedQuantity,
+        availableQuantity: inventory.quantityOnHand - current.reservedQuantity,
+        updatedAt: at
+      };
+      const updated = {
+        ...offer,
+        inventory: nextInventory,
+        availabilityStatus: nextInventory.availableQuantity === 0
+          ? 'unavailable'
+          : (offer.availabilityStatus === 'unavailable' ? 'request_confirmation' : offer.availabilityStatus),
+        updatedAt: at,
+        inventoryEvents: [...(offer.inventoryEvents ?? []), {
+          quantityOnHand: nextInventory.quantityOnHand,
+          previousQuantityOnHand: current.quantityOnHand,
+          actorId: inventory.updatedBy, at
+        }]
+      };
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'offers' AND id = ?")
+        .run(JSON.stringify(updated), at, offerId);
+      database.exec('COMMIT');
+      store.offers.set(offerId, updated);
+      return { status: 'updated', offer: updated };
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
   };
   store.attachDeliveryEvidence = ({ orderId, providerId, evidence }) => {
     database.exec('BEGIN IMMEDIATE');
