@@ -709,3 +709,46 @@ test('order review API enforces authentication, ownership, completion, rating bo
   });
   assert.equal(invalidPage.status, 422);
 });
+
+test('supplier inventory endpoint enforces ownership, validation, and reserved quantity floor', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const secret = 'supplier-inventory-management-secret-32';
+  const owner = { id: 'stock-owner', email: 'stock-owner@example.com', role: 'member' };
+  const outsider = { id: 'stock-outsider', email: 'stock-outsider@example.com', role: 'member' };
+  store.users.set(owner.id, owner);
+  store.users.set(outsider.id, outsider);
+  store.suppliers.set('stock-supplier', {
+    id: 'stock-supplier', ownerId: owner.id, name: 'Stock Supplier', category: 'goods',
+    verificationStatus: 'verified', status: 'active'
+  });
+  store.offers.set('stock-offer', {
+    id: 'stock-offer', supplierId: 'stock-supplier', title: 'Fasteners',
+    description: 'Box of fasteners', category: 'hardware', offerType: 'product',
+    priceMinor: 1000, currency: 'MAD', availabilityStatus: 'supplier_confirmed',
+    fulfillmentType: 'supplier_direct', serviceAreas: [], shippingCountries: ['MA'],
+    status: 'published', inventory: { quantityOnHand: 8, reservedQuantity: 3, reorderThreshold: 2 }
+  });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const ownerHeaders = { 'content-type': 'application/json', authorization: 'Bearer ' + issueToken(owner, secret) };
+  const outsiderHeaders = { 'content-type': 'application/json', authorization: 'Bearer ' + issueToken(outsider, secret) };
+  const path = base + '/api/v1/offers/stock-offer/inventory';
+
+  assert.equal((await fetch(path, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ quantityOnHand: 12 }) })).status, 401);
+  assert.equal((await fetch(path, { method: 'PATCH', headers: outsiderHeaders, body: JSON.stringify({ quantityOnHand: 12 }) })).status, 403);
+  assert.equal((await fetch(path, { method: 'PATCH', headers: ownerHeaders, body: JSON.stringify({ quantityOnHand: -1 }) })).status, 422);
+  assert.equal((await fetch(path, { method: 'PATCH', headers: ownerHeaders, body: JSON.stringify({ quantityOnHand: 2 }) })).status, 409);
+  const updated = await fetch(path, {
+    method: 'PATCH', headers: ownerHeaders,
+    body: JSON.stringify({ quantityOnHand: 3, reorderThreshold: 1 })
+  });
+  assert.equal(updated.status, 200);
+  const inventory = await updated.json();
+  assert.equal(inventory.availableQuantity, 0);
+  assert.equal(store.offers.get('stock-offer').availabilityStatus, 'unavailable');
+  assert.equal(store.audit.size, 1);
+});
