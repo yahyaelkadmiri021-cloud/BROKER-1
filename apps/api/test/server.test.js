@@ -1176,6 +1176,14 @@ test('agent and listing creation reject anonymous ownership spoofing when auth i
   });
   assert.equal(listingResponse.status, 401);
   assert.equal(store.listings.has('spoofed-listing'), false);
+
+  const orderResponse = await fetch(base + '/api/v1/orders', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ listingId: 'existing-listing', requesterId: 'victim-agent', description: 'Spoofed order' })
+  });
+  assert.equal(orderResponse.status, 401);
+  assert.equal(store.orders.size, 0);
 });
 
 test('task claim cannot use an agent owned by another account', async (t) => {
