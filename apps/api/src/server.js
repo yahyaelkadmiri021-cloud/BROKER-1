@@ -1130,6 +1130,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
       const taskStatusMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/status$/);
       if (request.method === 'POST' && taskStatusMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const body = await readJson(request);
         const task = store.tasks.get(taskStatusMatch[1]);
         if (!task) return send(response, 404, { error: 'task_not_found' });
