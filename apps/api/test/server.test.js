@@ -1473,3 +1473,41 @@ test('commission accrual recovery endpoint is admin-only and idempotent', async 
   assert.equal(store.ledger.size, 1);
   assert.ok([...store.audit.values()].some((event) => event.action === 'commission_ledger.accrual_retried' && event.userId === admin.id));
 });
+
+
+test('supplier and offer creation reject anonymous ownerId spoofing even when optional auth is configured', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const store = createStore();
+  store.users.set('victim-owner', { id: 'victim-owner', email: 'victim@example.com', role: 'member' });
+  store.suppliers.set('victim-supplier', {
+    id: 'victim-supplier', ownerId: 'victim-owner', name: 'Victim Supplier',
+    category: 'goods', verificationStatus: 'verified', status: 'active'
+  });
+  const server = createApiServer({ store, requireAuth: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const headers = { 'content-type': 'application/json' };
+
+  const supplier = await fetch(base + '/api/v1/suppliers', {
+    method: 'POST', headers,
+    body: JSON.stringify({ ownerId: 'victim-owner', name: 'Attacker Supplier', category: 'goods' })
+  });
+  assert.equal(supplier.status, 401);
+  assert.deepEqual(await supplier.json(), { error: 'authentication_required' });
+
+  const offer = await fetch(base + '/api/v1/offers', {
+    method: 'POST', headers,
+    body: JSON.stringify({
+      supplierId: 'victim-supplier', title: 'Injected offer',
+      description: 'Unauthorized offer', category: 'goods', offerType: 'product',
+      priceMinor: 100, currency: 'MAD', availabilityStatus: 'supplier_confirmed',
+      fulfillmentType: 'supplier_direct', serviceAreas: [], shippingCountries: [], status: 'draft'
+    })
+  });
+  assert.equal(offer.status, 401);
+  assert.deepEqual(await offer.json(), { error: 'authentication_required' });
+  assert.equal(store.suppliers.size, 1);
+  assert.equal(store.offers.size, 0);
+});
