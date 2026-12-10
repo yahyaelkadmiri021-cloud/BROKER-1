@@ -116,6 +116,17 @@ The following narrower acceptance slices are implemented and covered by the curr
 
 Still incomplete within P0: full landed-cost breakdowns, quote revision snapshots, delivery evidence, full pagination/validation coverage, all-mutation idempotency, and comprehensive migration/restore drills. Keep the broader P0 checkboxes above open until those complete acceptance criteria are met.
 
+## Additional verified implementation slices (integration/global-commerce-v3)
+
+- [x] Inventory reservation lifecycle: atomic reserve/release/fulfill transitions, stale-stock revalidation, and oversell guards, including completed dispute outcomes.
+- [x] Commission accrual slice: server-configured platform/referral basis-point rates, idempotent completed-order accrual, and admin recovery for missing accruals.
+- [x] Append-only commission ledger controls: immutable entries, admin-only ledger reads, balanced idempotent adjustments, and read-only reconciliation with duplicate/missing/orphan detection. This is not a complete accounting ledger and does not move money.
+- [x] SQLite backup and restore verification: backup integrity checks and restore tests preserving marketplace records, orders, quotes, approvals, commission accruals, adjustments, and reconciliation totals.
+- [x] Durable orchestration acceptance slice: sequential role execution, transient retry/resume, owner isolation, separate-worker persistence, lease fencing, cancellation, and authenticated rate limits.
+- [x] CI validation on commit 53404d23c39f7ef49669a1b885204bf0e88cdcb8: push and pull-request workflows passed, including per-file test execution, Compose validation, and Docker image build.
+
+These verified slices do not complete the broader finance, autonomous operations, supplier integration, or global launch workstreams.
+
 ## Current known baseline
 
 The current repository is an early MVP foundation with Node.js API, SQLite persistence, authentication, agent/listing/order/task records, durable role orchestration, background worker, and CI. It does not yet provide the full catalog/supplier/quote/approval/payment/logistics/agent-interoperability platform described in the blueprint. Do not describe the target architecture as implemented until corresponding acceptance tests pass.
