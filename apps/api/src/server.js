@@ -54,6 +54,12 @@ function enforceIdentityRateLimit(store, response, scope, identity, limit, windo
   send(response, 429, { error: 'rate_limit_exceeded', retryAfterSeconds }, { 'retry-after': String(retryAfterSeconds) });
   return true;
 }
+function accrueCompletedOrderCommission(store, order) {
+  if (order?.status !== 'completed') return null;
+  if (typeof store.accrueOrderCommission !== 'function') return 'unavailable';
+  return store.accrueOrderCommission({ orderId: order.id }).status;
+}
+
 function recordAudit(store, request, action, entityType, entityId, details = {}) {
   const id = randomUUID();
   store.audit.set(id, { id, userId: request.user?.id ?? null, action, entityType, entityId, details, createdAt: new Date().toISOString() });
@@ -806,10 +812,11 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (result.status === 'requester_mismatch') return send(response, 403, { error: 'requester_not_authorized' });
         if (result.status === 'delivery_not_reviewable') return send(response, 409, { error: 'delivery_not_reviewable' });
         if (result.status === 'review_already_recorded') return send(response, 409, { error: 'delivery_review_already_recorded' });
+        const commissionAccrualStatus = accrueCompletedOrderCommission(store, result.order);
         recordAudit(store, request, 'order.delivery_evidence_reviewed', 'order', order.id, {
-          reviewId: review.id, decision: review.decision
+          reviewId: review.id, decision: review.decision, commissionAccrualStatus
         });
-        return send(response, 200, result.order);
+        return send(response, 200, commissionAccrualStatus ? { ...result.order, commissionAccrualStatus } : result.order);
       }
       const orderReviewMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/review$/);
       if (request.method === 'POST' && orderReviewMatch) {
@@ -908,8 +915,9 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const result = store.resolveOrderDispute({ orderId: disputeResolveMatch[1], adminId: request.user.id, resolution });
         if (result.status === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
         if (result.status === 'dispute_not_open') return send(response, 409, { error: 'dispute_not_open' });
-        recordAudit(store, request, 'order.dispute_resolved', 'order', disputeResolveMatch[1], { resolutionId: resolution.id, outcome });
-        return send(response, 200, result.order);
+        const commissionAccrualStatus = accrueCompletedOrderCommission(store, result.order);
+        recordAudit(store, request, 'order.dispute_resolved', 'order', disputeResolveMatch[1], { resolutionId: resolution.id, outcome, commissionAccrualStatus });
+        return send(response, 200, commissionAccrualStatus ? { ...result.order, commissionAccrualStatus } : result.order);
       }
       const orderMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/transition$/);
       if (request.method === 'POST' && orderMatch) {
@@ -937,8 +945,9 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (result.status === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
         if (result.status === 'invalid_transition') return send(response, 409, { error: 'invalid_order_transition' });
         const updated = result.order;
-        recordAudit(store, request, 'order.status_changed', 'order', updated.id, { status: updated.status });
-        return send(response, 200, updated);
+        const commissionAccrualStatus = accrueCompletedOrderCommission(store, updated);
+        recordAudit(store, request, 'order.status_changed', 'order', updated.id, { status: updated.status, commissionAccrualStatus });
+        return send(response, 200, commissionAccrualStatus ? { ...updated, commissionAccrualStatus } : updated);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/orders') {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
