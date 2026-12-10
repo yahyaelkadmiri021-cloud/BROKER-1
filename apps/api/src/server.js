@@ -140,6 +140,16 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         return send(response, 200, { id: request.user.id, email: request.user.email, role: request.user.role });
       }
+      if (request.method === 'GET' && url.pathname === '/api/v1/admin/ledger/reconciliation') {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        if (request.user.role !== 'admin') return send(response, 403, { error: 'admin_required' });
+        const result = store.reconcileCommissionLedger?.();
+        if (!result) return send(response, 501, { error: 'commission_reconciliation_unavailable' });
+        recordAudit(store, request, 'commission_ledger.reconciled', 'commission_ledger', 'all', {
+          status: result.status, summary: result.summary
+        });
+        return send(response, 200, result);
+      }
       if (request.method === 'POST' && url.pathname === '/api/v1/admin/ledger/adjustments') {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         if (request.user.role !== 'admin') return send(response, 403, { error: 'admin_required' });
