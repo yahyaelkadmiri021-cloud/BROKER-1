@@ -1036,6 +1036,9 @@ test('commission adjustments are balanced, append-only, non-negative and idempot
     referralBeneficiaryId: 'partner'
   });
   const accrual = store.accrueOrderCommission({ orderId: 'adjustment-order' }).entry;
+  assert.throws(() => store.ledger.set(accrual.id, { ...accrual, platformFeeMinor: 0 }), /ledger is append-only/);
+  assert.throws(() => store.ledger.delete(accrual.id), /ledger is append-only/);
+  assert.throws(() => store.ledger.clear(), /ledger is append-only/);
   const request = {
     orderId: 'adjustment-order', idempotencyKey: 'adjustment-key-001',
     platformFeeDeltaMinor: 100, referralFeeDeltaMinor: 0,
@@ -1072,7 +1075,10 @@ test('SQLite commission adjustments are atomic and idempotent across store insta
     currency: 'USD', requesterId: 'buyer', providerId: 'supplier',
     referralBeneficiaryId: 'partner'
   });
-  first.accrueOrderCommission({ orderId: 'sqlite-adjustment-order' });
+  const accrual = first.accrueOrderCommission({ orderId: 'sqlite-adjustment-order' }).entry;
+  assert.throws(() => first.ledger.set(accrual.id, { ...accrual, platformFeeMinor: 0 }), /ledger is append-only/);
+  assert.throws(() => first.ledger.delete(accrual.id), /ledger is append-only/);
+  assert.throws(() => first.ledger.clear(), /ledger is append-only/);
   const request = {
     orderId: 'sqlite-adjustment-order', idempotencyKey: 'sqlite-adjust-key-01',
     platformFeeDeltaMinor: 50, referralFeeDeltaMinor: 0,
