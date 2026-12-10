@@ -1320,3 +1320,35 @@ test('commission adjustments require admin, balance entries and enforce idempote
   });
   assert.equal(unbalanced.status, 422);
 });
+
+
+test('commission reconciliation endpoint is admin-only and records a read audit event', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const admin = { id: 'reconcile-admin', email: 'reconcile-admin@example.com', role: 'admin' };
+  const member = { id: 'reconcile-member', email: 'reconcile-member@example.com', role: 'member' };
+  store.users.set(admin.id, admin);
+  store.users.set(member.id, member);
+  store.orders.set('reconcile-api-order', {
+    id: 'reconcile-api-order', status: 'completed', budgetMinor: 10000,
+    currency: 'MAD', requesterId: 'buyer', providerId: 'supplier'
+  });
+  store.accrueOrderCommission({ orderId: 'reconcile-api-order' });
+  const secret = 'commission-reconciliation-admin-test-secret-32';
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const url = `http://127.0.0.1:${server.address().port}/api/v1/admin/ledger/reconciliation`;
+  const headers = (user) => ({ authorization: 'Bearer ' + issueToken(user, secret) });
+  assert.equal((await fetch(url)).status, 401);
+  assert.equal((await fetch(url, { headers: headers(member) })).status, 403);
+  const response = await fetch(url, { headers: headers(admin) });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.status, 'reconciled');
+  assert.equal(result.summary.accrualCount, 1);
+  assert.equal(result.summary.issueCount, 0);
+  assert.ok([...store.audit.values()].some((event) => event.action === 'commission_ledger.reconciled' && event.userId === admin.id));
+});
