@@ -156,7 +156,8 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         } catch {
           return send(response, 400, { error: 'invalid_order_id_encoding' });
         }
-        if (!orderId || /[\\/\\\\\\u0000-\\u001f\\u007f]/.test(orderId)) {
+        if (!orderId || orderId.includes('/') || orderId.includes(String.fromCharCode(92)) ||
+            [...orderId].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) {
           return send(response, 400, { error: 'invalid_order_id' });
         }
         const order = store.orders.get(orderId);
