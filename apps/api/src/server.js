@@ -625,6 +625,15 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
             (currentOffer.priceValidUntil && Date.parse(currentOffer.priceValidUntil) <= Date.now())) {
           return send(response, 409, { error: 'offer_terms_changed_since_quote' });
         }
+        if (currentOffer.inventory) {
+          const onHand = currentOffer.inventory.quantityOnHand;
+          const reserved = currentOffer.inventory.reservedQuantity ?? 0;
+          const available = currentOffer.inventory.availableQuantity ?? (onHand - reserved);
+          if (!Number.isSafeInteger(onHand) || !Number.isSafeInteger(reserved) ||
+              !Number.isSafeInteger(available) || available < quote.quantity) {
+            return send(response, 409, { error: 'offer_inventory_changed_since_quote' });
+          }
+        }
         const agent = store.agents.get(quote.agentId);
         if (!agent || agent.ownerId !== principalId) return send(response, 403, { error: 'agent_not_owned_by_principal' });
         const approval = createApproval({
