@@ -108,25 +108,31 @@ function reconcileCommissionLedger(orders, ledger) {
     const related = adjustments.filter((entry) => entry.orderId === accrual.orderId);
     if (accrualsByOrder.get(accrual.orderId)?.[0]?.id !== accrual.id) continue;
     const balance = {
-      platformFeeMinor: accrual.platformFeeMinor,
-      referralFeeMinor: accrual.referralFeeMinor,
-      providerNetMinor: accrual.providerNetMinor
+      platformFeeMinor: BigInt(Number.isSafeInteger(accrual.platformFeeMinor) ? accrual.platformFeeMinor : 0),
+      referralFeeMinor: BigInt(Number.isSafeInteger(accrual.referralFeeMinor) ? accrual.referralFeeMinor : 0),
+      providerNetMinor: BigInt(Number.isSafeInteger(accrual.providerNetMinor) ? accrual.providerNetMinor : 0)
     };
     for (const adjustment of related) {
+      const deltas = [adjustment.platformFeeDeltaMinor, adjustment.referralFeeDeltaMinor, adjustment.providerNetDeltaMinor];
+      const validDeltas = deltas.every(Number.isSafeInteger);
       if (adjustment.relatedEntryId !== accrual.id || adjustment.currency !== accrual.currency ||
-          ![adjustment.platformFeeDeltaMinor, adjustment.referralFeeDeltaMinor, adjustment.providerNetDeltaMinor].every(Number.isSafeInteger) ||
-          BigInt(adjustment.platformFeeDeltaMinor) + BigInt(adjustment.referralFeeDeltaMinor) + BigInt(adjustment.providerNetDeltaMinor) !== 0n) {
+          !validDeltas || (validDeltas && deltas.reduce((sum, value) => sum + BigInt(value), 0n) !== 0n)) {
         addIssue('invalid_adjustment_entry', order.id, adjustment.id);
       }
-      balance.platformFeeMinor += adjustment.platformFeeDeltaMinor;
-      balance.referralFeeMinor += adjustment.referralFeeDeltaMinor;
-      balance.providerNetMinor += adjustment.providerNetDeltaMinor;
+      if (validDeltas) {
+        balance.platformFeeMinor += BigInt(adjustment.platformFeeDeltaMinor);
+        balance.referralFeeMinor += BigInt(adjustment.referralFeeDeltaMinor);
+        balance.providerNetMinor += BigInt(adjustment.providerNetDeltaMinor);
+      }
     }
-    if (Object.values(balance).some((value) => !Number.isSafeInteger(value) || value < 0)) {
+    if (Object.values(balance).some((value) => value < 0n || value > BigInt(Number.MAX_SAFE_INTEGER))) {
       addIssue('adjusted_balance_invalid', order.id, accrual.id);
     }
     if (typeof accrual.currency === 'string') {
-      const item = totals.get(accrual.currency) ?? { currency: accrual.currency, platformFeeMinor: 0, referralFeeMinor: 0, providerNetMinor: 0, orderCount: 0 };
+      const item = totals.get(accrual.currency) ?? {
+        currency: accrual.currency, platformFeeMinor: 0n, referralFeeMinor: 0n,
+        providerNetMinor: 0n, orderCount: 0
+      };
       item.platformFeeMinor += balance.platformFeeMinor;
       item.referralFeeMinor += balance.referralFeeMinor;
       item.providerNetMinor += balance.providerNetMinor;
@@ -146,7 +152,21 @@ function reconcileCommissionLedger(orders, ledger) {
       adjustmentCount: adjustments.length,
       issueCount: issues.length
     },
-    totals: [...totals.values()],
+    totals: [...totals.values()].map((item) => {
+      const safeTotal = (value) => value <= BigInt(Number.MAX_SAFE_INTEGER) && value >= BigInt(Number.MIN_SAFE_INTEGER)
+        ? Number(value) : value.toString();
+      const values = [item.platformFeeMinor, item.referralFeeMinor, item.providerNetMinor];
+      if (values.some((value) => value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER))) {
+        addIssue('aggregate_total_unsafe', null);
+      }
+      return {
+        currency: item.currency,
+        platformFeeMinor: safeTotal(item.platformFeeMinor),
+        referralFeeMinor: safeTotal(item.referralFeeMinor),
+        providerNetMinor: safeTotal(item.providerNetMinor),
+        orderCount: item.orderCount
+      };
+    }),
     issues
   };
 }
