@@ -628,8 +628,9 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (currentOffer.inventory) {
           const onHand = currentOffer.inventory.quantityOnHand;
           const reserved = currentOffer.inventory.reservedQuantity ?? 0;
-          const available = currentOffer.inventory.availableQuantity ?? (onHand - reserved);
-          if (!Number.isSafeInteger(onHand) || !Number.isSafeInteger(reserved) ||
+          const available = onHand - reserved;
+          if (!Number.isSafeInteger(onHand) || onHand < 0 ||
+              !Number.isSafeInteger(reserved) || reserved < 0 || reserved > onHand ||
               !Number.isSafeInteger(available) || available < quote.quantity) {
             return send(response, 409, { error: 'offer_inventory_changed_since_quote' });
           }
