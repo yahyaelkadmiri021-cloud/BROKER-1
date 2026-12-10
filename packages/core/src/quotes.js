@@ -9,16 +9,32 @@ export function createQuote({
     if (typeof value !== 'string' || !value.trim()) throw new TypeError(name + ' is required');
   }
   if (!offer || offer.status !== 'published') throw new TypeError('a published offer is required');
+  for (const [name, value] of Object.entries({ offerId: offer.id, supplierId: offer.supplierId })) {
+    if (typeof value !== 'string' || !value.trim()) throw new TypeError(`offer ${name} is required`);
+  }
+  if (!Number.isSafeInteger(offer.priceMinor) || offer.priceMinor < 0) {
+    throw new TypeError('offer priceMinor must be a non-negative safe integer');
+  }
+  if (typeof offer.currency !== 'string' || !/^[A-Z]{3}$/.test(offer.currency)) {
+    throw new TypeError('offer currency must be a three-letter uppercase ISO code');
+  }
+  if (!['live', 'supplier_confirmed', 'cached', 'request_confirmation', 'unavailable'].includes(offer.availabilityStatus)) {
+    throw new TypeError('offer availabilityStatus is invalid');
+  }
   if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) throw new TypeError('quantity must be an integer from 1 to 10000');
   if (!Number.isSafeInteger(ttlMs) || ttlMs < 1000 || ttlMs > MAX_QUOTE_TTL_MS) throw new TypeError('quote ttl must be between 1 second and 30 minutes');
   const createdAt = new Date(now);
   if (!Number.isFinite(createdAt.getTime())) throw new TypeError('now must be a valid date');
-  if (offer.priceValidUntil && Date.parse(offer.priceValidUntil) <= createdAt.getTime()) throw new TypeError('offer price has expired');
+  const priceExpiry = offer.priceValidUntil == null ? null : Date.parse(offer.priceValidUntil);
+  if (offer.priceValidUntil != null && !Number.isFinite(priceExpiry)) {
+    throw new TypeError('offer priceValidUntil must be a valid date or null');
+  }
+  if (priceExpiry !== null && priceExpiry <= createdAt.getTime()) throw new TypeError('offer price has expired');
   const totalMinor = offer.priceMinor * quantity;
   if (!Number.isSafeInteger(totalMinor)) throw new TypeError('quote total exceeds the safe integer range');
   const expiresAt = new Date(Math.min(
     createdAt.getTime() + ttlMs,
-    offer.priceValidUntil ? Date.parse(offer.priceValidUntil) : Number.MAX_SAFE_INTEGER
+    priceExpiry ?? Number.MAX_SAFE_INTEGER
   )).toISOString();
   const status = ['live', 'supplier_confirmed'].includes(offer.availabilityStatus)
     ? 'ready_for_approval'
