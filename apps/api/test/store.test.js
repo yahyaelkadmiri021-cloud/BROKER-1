@@ -1193,3 +1193,22 @@ test('commission reconciliation preserves exact aggregate totals beyond safe int
   assert.equal(result.status, 'review_required');
   assert.equal(result.totals[0].platformFeeMinor, '18014398509481982');
 });
+
+
+test('commission adjustments reject balances that overflow safe minor-unit integers', () => {
+  const store = createStore({ commissionRates: { platformRateBps: 10000, referralRateBps: 0 } });
+  store.orders.set('max-safe-adjustment-order', {
+    id: 'max-safe-adjustment-order', status: 'completed',
+    budgetMinor: Number.MAX_SAFE_INTEGER, currency: 'USD',
+    requesterId: 'buyer', providerId: 'supplier'
+  });
+  const accrual = store.accrueOrderCommission({ orderId: 'max-safe-adjustment-order' }).entry;
+  assert.equal(accrual.platformFeeMinor, Number.MAX_SAFE_INTEGER);
+  const result = store.appendCommissionAdjustment({
+    orderId: 'max-safe-adjustment-order', idempotencyKey: 'overflow-adjust-01',
+    platformFeeDeltaMinor: 1, referralFeeDeltaMinor: 0, providerNetDeltaMinor: -1,
+    reason: 'Reject balance beyond safe integer range', adminId: 'finance-admin'
+  });
+  assert.equal(result.status, 'adjustment_would_make_balance_negative');
+  assert.equal(store.ledger.size, 1);
+});
