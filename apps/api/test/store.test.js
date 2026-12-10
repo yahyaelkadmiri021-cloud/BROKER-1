@@ -1147,3 +1147,26 @@ test('commission ledger reconciliation reads fresh SQLite records', async (t) =>
     providerNetMinor: 18000, orderCount: 1
   }]);
 });
+
+
+test('commission reconciliation flags duplicate accruals and orphan adjustments', () => {
+  const store = createStore({ commissionRates: { platformRateBps: 1000, referralRateBps: 0 } });
+  store.orders.set('duplicate-accrual-order', {
+    id: 'duplicate-accrual-order', status: 'completed', budgetMinor: 10000,
+    currency: 'USD', requesterId: 'buyer', providerId: 'supplier'
+  });
+  const accrual = store.accrueOrderCommission({ orderId: 'duplicate-accrual-order' }).entry;
+  store.ledger.set('commission:duplicate-copy', {
+    ...accrual, id: 'commission:duplicate-copy'
+  });
+  store.ledger.set('commission-adjustment:orphan-0001', {
+    id: 'commission-adjustment:orphan-0001', type: 'commission_adjustment',
+    orderId: 'missing-order', relatedEntryId: 'commission:missing-order',
+    currency: 'USD', platformFeeDeltaMinor: 10, referralFeeDeltaMinor: 0,
+    providerNetDeltaMinor: -10, createdAt: new Date().toISOString()
+  });
+  const result = store.reconcileCommissionLedger();
+  assert.ok(result.issues.some((issue) => issue.code === 'duplicate_accrual' && issue.orderId === 'duplicate-accrual-order'));
+  assert.ok(result.issues.some((issue) => issue.code === 'orphan_adjustment' && issue.orderId === 'missing-order'));
+  assert.equal(result.status, 'review_required');
+});
