@@ -36,10 +36,10 @@ function applyInventoryReservationTransition(order, nextStatus, actorId, at, off
     error.code = 'inventory_reservation_inconsistent';
     throw error;
   }
-  if (!['cancelled', 'declined', 'delivered'].includes(nextStatus)) {
+  if (!['cancelled', 'declined', 'delivered', 'completed'].includes(nextStatus)) {
     return { order, offer: null };
   }
-  const fulfilled = nextStatus === 'delivered';
+  const fulfilled = nextStatus === 'delivered' || nextStatus === 'completed';
   const nextOnHand = onHand - (fulfilled ? quantity : 0);
   const nextReserved = reserved - quantity;
   const nextAvailable = nextOnHand - nextReserved;
