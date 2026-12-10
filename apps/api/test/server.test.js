@@ -1235,7 +1235,7 @@ test('orchestration runs are private to their authenticated owner for listing, r
   const memberB = { id: 'orchestration-member-b', email: 'orchestration-b@example.com', role: 'member' };
   store.users.set(memberA.id, memberA);
   store.users.set(memberB.id, memberB);
-  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  const server = createApiServer({ store, requireAuth: false, authSecret: secret });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
   t.after(() => store.close?.());
@@ -1252,6 +1252,14 @@ test('orchestration runs are private to their authenticated owner for listing, r
   assert.equal(created.status, 202);
   const run = await created.json();
   assert.equal(run.ownerId, memberA.id);
+
+  assert.equal((await fetch(base + '/orchestrations')).status, 401);
+  assert.equal((await fetch(base + '/orchestrations/' + run.id)).status, 401);
+  assert.equal((await fetch(base + '/orchestrations/' + run.id + '/cancel', { method: 'POST' })).status, 401);
+  assert.equal((await fetch(base + '/orchestrations', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ prompt: 'Anonymous attempt', ownerId: memberB.id })
+  })).status, 401);
 
   const ownerRuns = await fetch(base + '/orchestrations', { headers: headersFor(memberA) });
   assert.deepEqual((await ownerRuns.json()).map((item) => item.id), [run.id]);
