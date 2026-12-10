@@ -146,6 +146,27 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         return send(response, 200, { id: request.user.id, email: request.user.email, role: request.user.role });
       }
+      const commissionAccrualRetryMatch = url.pathname.match(/^\\/api\\/v1\\/admin\\/ledger\\/accruals\\/([^/]+)$/);
+      if (request.method === 'POST' && commissionAccrualRetryMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        if (request.user.role !== 'admin') return send(response, 403, { error: 'admin_required' });
+        const orderId = decodeURIComponent(commissionAccrualRetryMatch[1]);
+        const order = store.orders.get(orderId);
+        if (!order) return send(response, 404, { error: 'order_not_found' });
+        if (order.status !== 'completed') return send(response, 409, { error: 'order_not_completed' });
+        const result = store.accrueOrderCommission?.({ orderId });
+        if (!result) return send(response, 501, { error: 'commission_accrual_unavailable' });
+        if (result.status === 'invalid_order_amount' || result.status === 'referral_beneficiary_required') {
+          return send(response, 422, { error: result.status });
+        }
+        if (!['accrued', 'already_accrued'].includes(result.status)) {
+          return send(response, 409, { error: result.status });
+        }
+        recordAudit(store, request, 'commission_ledger.accrual_retried', 'order', orderId, {
+          status: result.status, entryId: result.entry?.id ?? null
+        });
+        return send(response, result.status === 'accrued' ? 201 : 200, result);
+      }
       if (request.method === 'GET' && url.pathname === '/api/v1/admin/ledger/reconciliation') {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         if (request.user.role !== 'admin') return send(response, 403, { error: 'admin_required' });
