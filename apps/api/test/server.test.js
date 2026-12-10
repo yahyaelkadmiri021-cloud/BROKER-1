@@ -357,9 +357,11 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   const store = createStore();
   const owner = { id: 'buyer-1', email: 'buyer@example.com', role: 'member' };
   const supplierOwner = { id: 'supplier-owner', email: 'supplier@example.com', role: 'member' };
+  const admin = { id: 'admin-1', email: 'admin@example.com', role: 'admin' };
   const secret = 'quote-test-secret-that-is-at-least-thirty-two';
   store.users.set(owner.id, owner);
   store.users.set(supplierOwner.id, supplierOwner);
+  store.users.set(admin.id, admin);
   store.agents.set('buyer-agent', { id: 'buyer-agent', ownerId: owner.id, name: 'Buyer Agent', status: 'active', capabilities: ['procurement'] });
   store.suppliers.set('supplier-1', {
     id: 'supplier-1', ownerId: 'supplier-owner', name: 'Verified Shop',
@@ -635,6 +637,41 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   });
   assert.equal(evidenceAfterCompletion.status, 409);
   assert.equal((await evidenceAfterCompletion.json()).error, 'order_not_in_progress');
+  const memberCannotResolveDispute = await fetch(base + '/api/v1/orders/' + order.id + '/disputes/resolve', {
+    method: 'POST', headers,
+    body: JSON.stringify({ outcome: 'completed', reason: 'Member attempt' })
+  });
+  assert.equal(memberCannotResolveDispute.status, 403);
+  assert.equal((await memberCannotResolveDispute.json()).error, 'admin_required');
+
+  const adminHeaders = {
+    'content-type': 'application/json',
+    authorization: 'Bearer ' + issueToken(admin, secret)
+  };
+  const invalidAdminResolution = await fetch(base + '/api/v1/orders/' + order.id + '/disputes/resolve', {
+    method: 'POST', headers: adminHeaders,
+    body: JSON.stringify({ outcome: 'refunded', reason: 'Invalid outcome' })
+  });
+  assert.equal(invalidAdminResolution.status, 422);
+  assert.equal((await invalidAdminResolution.json()).error, 'invalid_dispute_outcome');
+
+  const adminResolution = await fetch(base + '/api/v1/orders/' + order.id + '/disputes/resolve', {
+    method: 'POST', headers: adminHeaders,
+    body: JSON.stringify({ outcome: 'completed', reason: 'Evidence reviewed; completion approved' })
+  });
+  assert.equal(adminResolution.status, 200);
+  const resolvedOrder = await adminResolution.json();
+  assert.equal(resolvedOrder.status, 'completed');
+  assert.equal(resolvedOrder.dispute.status, 'resolved');
+  assert.equal(resolvedOrder.dispute.resolution.resolvedBy, admin.id);
+
+  const duplicateAdminResolution = await fetch(base + '/api/v1/orders/' + order.id + '/disputes/resolve', {
+    method: 'POST', headers: adminHeaders,
+    body: JSON.stringify({ outcome: 'completed', reason: 'Duplicate attempt' })
+  });
+  assert.equal(duplicateAdminResolution.status, 409);
+  assert.equal((await duplicateAdminResolution.json()).error, 'dispute_not_open');
+
 
   const cachedQuoteResponse = await fetch(base + '/api/v1/quotes', {
     method: 'POST', headers,
