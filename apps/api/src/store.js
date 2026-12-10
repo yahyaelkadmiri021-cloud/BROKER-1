@@ -6,6 +6,19 @@ import { transitionTask, transitionOrder, calculateCommission } from '../../../p
 
 const collections = ['agents', 'listings', 'orders', 'tasks', 'users', 'audit', 'suppliers', 'offers', 'quotes', 'approvals', 'ledger'];
 
+function validateInventoryUpdate(inventory, current) {
+  if (!inventory || typeof inventory !== 'object' ||
+      !Number.isSafeInteger(inventory.quantityOnHand) || inventory.quantityOnHand < 0 ||
+      (inventory.reorderThreshold !== undefined &&
+        (!Number.isSafeInteger(inventory.reorderThreshold) || inventory.reorderThreshold < 0))) {
+    return 'invalid_inventory_update';
+  }
+  const reserved = current.reservedQuantity ?? 0;
+  if (!Number.isSafeInteger(reserved) || reserved < 0) return 'invalid_inventory_state';
+  if (inventory.quantityOnHand < reserved) return 'below_reserved_quantity';
+  return null;
+}
+
 function applyInventoryReservationTransition(order, nextStatus, actorId, at, offer) {
   const reservation = order.inventoryReservation;
   if (!reservation || reservation.status !== 'reserved' || !offer?.inventory) {
@@ -630,10 +643,12 @@ export function createStore({
       const offer = memory.offers.get(offerId);
       if (!offer) return { status: 'offer_not_found' };
       const current = offer.inventory ?? { quantityOnHand: 0, reservedQuantity: 0, reorderThreshold: 0 };
-      if (inventory.quantityOnHand < current.reservedQuantity) return { status: 'below_reserved_quantity' };
+      const validation = validateInventoryUpdate(inventory, current);
+      if (validation) return { status: validation };
+      const reservedQuantity = current.reservedQuantity ?? 0;
       const nextInventory = {
-        ...current, ...inventory, reservedQuantity: current.reservedQuantity,
-        availableQuantity: inventory.quantityOnHand - current.reservedQuantity,
+        ...current, ...inventory, reservedQuantity,
+        availableQuantity: inventory.quantityOnHand - reservedQuantity,
         updatedAt: at
       };
       const updated = {
@@ -873,12 +888,12 @@ export function createStore({
       if (!row) { database.exec('COMMIT'); return { status: 'offer_not_found' }; }
       const offer = JSON.parse(row.value);
       const current = offer.inventory ?? { quantityOnHand: 0, reservedQuantity: 0, reorderThreshold: 0 };
-      if (inventory.quantityOnHand < current.reservedQuantity) {
-        database.exec('COMMIT'); return { status: 'below_reserved_quantity' };
-      }
+      const validation = validateInventoryUpdate(inventory, current);
+      if (validation) { database.exec('COMMIT'); return { status: validation }; }
+      const reservedQuantity = current.reservedQuantity ?? 0;
       const nextInventory = {
-        ...current, ...inventory, reservedQuantity: current.reservedQuantity,
-        availableQuantity: inventory.quantityOnHand - current.reservedQuantity,
+        ...current, ...inventory, reservedQuantity,
+        availableQuantity: inventory.quantityOnHand - reservedQuantity,
         updatedAt: at
       };
       const updated = {
