@@ -764,11 +764,12 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
             throw error;
           }
         }
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const listing = store.listings.get(body.listingId);
         if (!listing) return send(response, 404, { error: 'listing_not_found' });
         const requester = store.agents.get(body.requesterId);
         if (!requester) return send(response, 400, { error: 'unknown_requester' });
-        if (request.user && requester.ownerId !== request.user.id) return send(response, 403, { error: 'requester_not_owned_by_user' });
+        if (requester.ownerId !== request.user.id) return send(response, 403, { error: 'requester_not_owned_by_user' });
         const provider = store.agents.get(listing.providerId);
         if (requester.ownerId && provider?.ownerId && requester.ownerId === provider.ownerId) {
           return send(response, 409, { error: 'self_dealing_not_allowed' });
