@@ -1150,3 +1150,39 @@ test('orchestration runs are private to their authenticated owner for listing, r
   assert.equal(otherCancel.status, 404);
   assert.equal(store.tasks.get(run.id).status, statusBeforeUnauthorizedCancel);
 });
+
+test('authenticated supplier onboarding binds ownership to the verified session principal', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const secret = 'supplier-onboarding-owner-binding-secret-32';
+  const owner = { id: 'supplier-onboarding-owner', email: 'owner@example.com', role: 'member' };
+  const victim = { id: 'supplier-onboarding-victim', email: 'victim@example.com', role: 'member' };
+  store.users.set(owner.id, owner);
+  store.users.set(victim.id, victim);
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const url = `http://127.0.0.1:${server.address().port}/api/v1/suppliers`;
+  const headers = (user) => ({
+    'content-type': 'application/json',
+    authorization: 'Bearer ' + issueToken(user, secret)
+  });
+
+  const spoofed = await fetch(url, {
+    method: 'POST', headers: headers(owner),
+    body: JSON.stringify({ ownerId: victim.id, name: 'Spoofed Supplier', category: 'goods' })
+  });
+  assert.equal(spoofed.status, 403);
+  assert.equal((await spoofed.json()).error, 'supplier_owner_mismatch');
+  assert.equal([...store.suppliers.values()].some((supplier) => supplier.name === 'Spoofed Supplier'), false);
+
+  const created = await fetch(url, {
+    method: 'POST', headers: headers(owner),
+    body: JSON.stringify({ name: 'Session Owned Supplier', category: 'goods' })
+  });
+  assert.equal(created.status, 201);
+  const supplier = await created.json();
+  assert.equal(supplier.ownerId, owner.id);
+  assert.notEqual(supplier.ownerId, victim.id);
+});
