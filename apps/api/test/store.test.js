@@ -754,3 +754,39 @@ test('procurement approvals and idempotency keys are isolated by authenticated p
   assert.equal(buyerB.orders.has('order-buyer-a'), true);
   assert.equal(buyerB.approvals.get('approval-buyer-a').status, 'used');
 });
+
+test('supplier quote responses are atomic and accepted only once across SQLite store instances', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-supplier-quote-response-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+  first.quotes.set('supplier-quote-once', {
+    id: 'supplier-quote-once', supplierId: 'supplier-owner-1',
+    status: 'supplier_confirmation_required',
+    responseDeadlineAt: '2027-01-01T00:00:00.000Z'
+  });
+
+  const accepted = first.respondToSupplierQuote({
+    quoteId: 'supplier-quote-once', supplierId: 'supplier-owner-1',
+    response: 'confirmed', respondedAt: '2026-12-10T12:00:00.000Z'
+  });
+  assert.equal(accepted.status, 'responded');
+  assert.equal(accepted.quote.status, 'ready_for_approval');
+  assert.equal(accepted.quote.supplierResponseStatus, 'confirmed');
+  assert.equal(accepted.quote.supplierResponseLate, false);
+
+  const replay = second.respondToSupplierQuote({
+    quoteId: 'supplier-quote-once', supplierId: 'supplier-owner-1',
+    response: 'declined', respondedAt: '2026-12-10T12:01:00.000Z'
+  });
+  assert.equal(replay.status, 'supplier_response_not_pending');
+  second.refresh('quotes');
+  assert.equal(second.quotes.get('supplier-quote-once').supplierResponseStatus, 'confirmed');
+  assert.equal(second.quotes.get('supplier-quote-once').status, 'ready_for_approval');
+  assert.equal(second.respondToSupplierQuote({
+    quoteId: 'supplier-quote-once', supplierId: 'another-supplier',
+    response: 'declined'
+  }).status, 'supplier_mismatch');
+});
