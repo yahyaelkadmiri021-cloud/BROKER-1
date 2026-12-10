@@ -1079,6 +1079,8 @@ test('SQLite commission adjustments are atomic and idempotent across store insta
   assert.throws(() => first.ledger.set(accrual.id, { ...accrual, platformFeeMinor: 0 }), /ledger is append-only/);
   assert.throws(() => first.ledger.delete(accrual.id), /ledger is append-only/);
   assert.throws(() => first.ledger.clear(), /ledger is append-only/);
+  assert.throws(() => second.ledger.delete(accrual.id), /ledger is append-only/);
+  assert.throws(() => second.ledger.clear(), /ledger is append-only/);
   const request = {
     orderId: 'sqlite-adjustment-order', idempotencyKey: 'sqlite-adjust-key-01',
     platformFeeDeltaMinor: 50, referralFeeDeltaMinor: 0,
