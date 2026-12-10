@@ -457,6 +457,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 200, searchListings([...store.listings.values()], { query: url.searchParams.get('q') ?? undefined, category: url.searchParams.get('category') ?? undefined, maxPriceMinor: max === null ? undefined : Number(max) }));
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/quotes') {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const body = await readJson(request);
         const offer = store.offers.get(body.offerId);
         if (!offer || offer.status !== 'published') return send(response, 404, { error: 'published_offer_not_found' });
@@ -558,6 +559,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 200, quote);
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/approvals') {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const body = await readJson(request);
         const quote = store.quotes.get(body.quoteId);
         if (!quote) return send(response, 404, { error: 'quote_not_found' });
@@ -587,6 +589,22 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
 
       if (request.method === 'POST' && url.pathname === '/api/v1/orders') {
+        if (url.pathname === '/api/v1/orders' && !request.user) {
+          const body = await readJson(request);
+          if (body.quoteId) return send(response, 401, { error: 'authentication_required' });
+          // Legacy listing orders retain their existing compatibility path.
+          const listing = store.listings.get(body.listingId);
+          if (!listing) return send(response, 404, { error: 'listing_not_found' });
+          const requester = store.agents.get(body.requesterId);
+          if (!requester) return send(response, 400, { error: 'unknown_requester' });
+          const provider = store.agents.get(listing.providerId);
+          if (requester.ownerId && provider?.ownerId && requester.ownerId === provider.ownerId) return send(response, 409, { error: 'self_dealing_not_allowed' });
+          const order = createOrder({ ...body, id: body.id ?? randomUUID(), providerId: listing.providerId, budgetMinor: listing.priceMinor, currency: listing.currency });
+          const inserted = store.insertUnique ? store.insertUnique('orders', order.id, order) : !store.orders.has(order.id) && (store.orders.set(order.id, order), true);
+          if (!inserted) return send(response, 409, { error: 'order_exists' });
+          recordAudit(store, request, 'order.created', 'order', order.id, { listingId: order.listingId, requesterId: order.requesterId, providerId: order.providerId });
+          return send(response, 201, order);
+        }
         const body = await readJson(request);
         if (body.quoteId) {
           const principalId = request.user?.id ?? (typeof body.principalId === 'string' ? body.principalId : '');
