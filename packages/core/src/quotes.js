@@ -21,6 +21,7 @@ export function createQuote({
   if (!['live', 'supplier_confirmed', 'cached', 'request_confirmation', 'unavailable'].includes(offer.availabilityStatus)) {
     throw new TypeError('offer availabilityStatus is invalid');
   }
+  if (offer.availabilityStatus === 'unavailable') throw new TypeError('cannot quote an unavailable offer');
   if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) throw new TypeError('quantity must be an integer from 1 to 10000');
   if (!Number.isSafeInteger(ttlMs) || ttlMs < 1000 || ttlMs > MAX_QUOTE_TTL_MS) throw new TypeError('quote ttl must be between 1 second and 30 minutes');
   const createdAt = new Date(now);
