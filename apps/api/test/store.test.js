@@ -790,3 +790,60 @@ test('supplier quote responses are atomic and accepted only once across SQLite s
     response: 'declined'
   }).status, 'supplier_mismatch');
 });
+
+
+test('approved orders reserve tracked offer inventory atomically and idempotent retries do not reserve twice', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-inventory-reservation-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+
+  first.offers.set('stocked-offer', {
+    id: 'stocked-offer', supplierId: 'supplier-stock', status: 'published',
+    inventory: { quantityOnHand: 5, reservedQuantity: 0, availableQuantity: 5 }
+  });
+  for (const [id, principalId, quoteId] of [
+    ['stock-approval-a', 'stock-buyer-a', 'stock-quote-a'],
+    ['stock-approval-b', 'stock-buyer-b', 'stock-quote-b']
+  ]) {
+    first.approvals.set(id, {
+      id, quoteId, principalId, status: 'authorized',
+      maxTotalMinor: 10000, currency: 'MAD', expiresAt: '2027-01-01T00:00:00.000Z'
+    });
+  }
+  const orderA = {
+    id: 'stock-order-a', quoteId: 'stock-quote-a', offerId: 'stocked-offer',
+    requesterId: 'stock-agent-a', providerId: 'supplier-stock', supplierId: 'supplier-stock',
+    quantity: 4, budgetMinor: 4000, currency: 'MAD', status: 'requested'
+  };
+  const created = first.createOrderFromApproval({
+    order: orderA, approvalId: 'stock-approval-a', principalId: 'stock-buyer-a',
+    idempotencyKey: 'stock-reservation-a'
+  });
+  assert.equal(created.duplicate, false);
+  assert.equal(created.order.inventoryReservation.quantity, 4);
+
+  const replay = second.createOrderFromApproval({
+    order: { ...orderA, id: 'stock-order-a-replay' },
+    approvalId: 'stock-approval-a', principalId: 'stock-buyer-a',
+    idempotencyKey: 'stock-reservation-a'
+  });
+  assert.equal(replay.duplicate, true);
+  assert.equal(replay.order.id, 'stock-order-a');
+
+  const orderB = { ...orderA, id: 'stock-order-b', quoteId: 'stock-quote-b', quantity: 2 };
+  assert.throws(() => second.createOrderFromApproval({
+    order: orderB, approvalId: 'stock-approval-b', principalId: 'stock-buyer-b',
+    idempotencyKey: 'stock-reservation-b'
+  }), (error) => error.code === 'insufficient_inventory');
+
+  second.refresh('offers', 'orders', 'approvals');
+  const savedOffer = second.offers.get('stocked-offer');
+  assert.equal(savedOffer.inventory.quantityOnHand, 5);
+  assert.equal(savedOffer.inventory.reservedQuantity, 4);
+  assert.equal(savedOffer.inventory.availableQuantity, 1);
+  assert.equal(second.orders.has('stock-order-b'), false);
+  assert.equal(second.approvals.get('stock-approval-b').status, 'authorized');
+});
