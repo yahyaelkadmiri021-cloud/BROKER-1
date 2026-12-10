@@ -1222,3 +1222,43 @@ test('procurement quotes, approvals, and quote-backed orders always require an a
   assert.equal(store.approvals.size, 0);
   assert.equal(store.orders.size, 0);
 });
+
+
+
+test('commission ledger is restricted to administrators and paginated', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const admin = { id: 'ledger-admin', email: 'ledger-admin@example.com', role: 'admin' };
+  const member = { id: 'ledger-member', email: 'ledger-member@example.com', role: 'member' };
+  store.users.set(admin.id, admin);
+  store.users.set(member.id, member);
+  for (const [id, createdAt] of [
+    ['commission-newest', '2026-12-10T12:00:00.000Z'],
+    ['commission-older', '2026-12-09T12:00:00.000Z']
+  ]) store.ledger.set(id, {
+    id, type: 'order_commission_accrual', orderId: id, currency: 'MAD',
+    platformFeeMinor: 100, referralFeeMinor: 0, providerNetMinor: 900,
+    status: 'accrued_unpaid', createdAt
+  });
+  const secret = 'commission-ledger-admin-test-secret-32-characters';
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const base = `http://127.0.0.1:${server.address().port}/api/v1/admin/ledger`;
+  const headers = (user) => ({ authorization: 'Bearer ' + issueToken(user, secret) });
+
+  assert.equal((await fetch(base)).status, 401);
+  const forbidden = await fetch(base, { headers: headers(member) });
+  assert.equal(forbidden.status, 403);
+  assert.deepEqual(await forbidden.json(), { error: 'admin_required' });
+
+  const page = await fetch(base + '?limit=1&offset=0', { headers: headers(admin) });
+  assert.equal(page.status, 200);
+  const payload = await page.json();
+  assert.deepEqual(payload.entries.map((entry) => entry.id), ['commission-newest']);
+  assert.deepEqual(payload.pagination, { limit: 1, offset: 0, total: 2 });
+
+  assert.equal((await fetch(base + '?limit=101', { headers: headers(admin) })).status, 422);
+});
