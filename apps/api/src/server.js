@@ -523,23 +523,18 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (supplier.ownerId !== request.user.id && request.user.role !== 'admin') {
           return send(response, 403, { error: 'supplier_not_owned_by_user' });
         }
-        if (quote.status !== 'supplier_confirmation_required' || quote.supplierResponseStatus) {
-          return send(response, 409, { error: 'supplier_response_not_pending' });
-        }
         const body = await readJson(request);
         if (!['confirmed', 'declined'].includes(body.response)) {
           return send(response, 422, { error: 'invalid_supplier_response' });
         }
-        const respondedAt = new Date().toISOString();
-        const deadline = quote.responseDeadlineAt ? Date.parse(quote.responseDeadlineAt) : NaN;
-        const updated = {
-          ...quote,
-          status: body.response === 'confirmed' ? 'ready_for_approval' : 'supplier_declined',
-          supplierResponseStatus: body.response,
-          supplierRespondedAt: respondedAt,
-          supplierResponseLate: Number.isFinite(deadline) && Date.parse(respondedAt) >= deadline
-        };
-        store.quotes.set(updated.id, updated);
+        const result = store.respondToSupplierQuote({
+          quoteId: quote.id, supplierId: supplier.id, response: body.response
+        });
+        if (result.status === 'supplier_response_not_pending') {
+          return send(response, 409, { error: 'supplier_response_not_pending' });
+        }
+        if (result.status !== 'responded') return send(response, 404, { error: 'quote_not_found' });
+        const updated = result.quote;
         recordAudit(store, request, 'quote.supplier_responded', 'quote', updated.id, {
           supplierId: supplier.id, response: body.response, late: updated.supplierResponseLate
         });
