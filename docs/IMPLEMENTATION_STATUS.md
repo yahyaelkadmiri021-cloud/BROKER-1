@@ -14,6 +14,7 @@ Last verified code slice: supplier catalog, quote, approval, and approved-order 
 - Offer publication is blocked until the supplier is verified and active.
 - Expiring quotes bind an offer, supplier, principal, agent, quantity, currency, and total.
 - Quote creation independently validates source offer identity, safe integer price, currency shape, availability status, and price-expiry timestamps before calculating a quote.
+- Quote creation rejects offers explicitly marked unavailable; cached or request-confirmation availability remains gated for supplier confirmation before approval.
 - Cached or request-confirmation availability cannot be approved as if it were confirmed.
 - Spending approvals bind the quote, principal, agent, currency, maximum total, and expiry.
 - Procurement order creation requires an approval and an `Idempotency-Key`.
