@@ -1065,3 +1065,43 @@ test('authenticated agent creation binds ownership to the token, never the reque
   assert.equal(store.agents.get(body.id).endpoint, body.endpoint);
   assert.equal(store.agents.get(body.id).ownerId === attacker.id, false);
 });
+
+
+test('task claim cannot use an agent owned by another account', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const secret = 'task-claim-owner-test-secret-at-least-32-characters';
+  const memberA = { id: 'claim-member-a', email: 'claim-a@example.com', role: 'member' };
+  const memberB = { id: 'claim-member-b', email: 'claim-b@example.com', role: 'member' };
+  store.users.set(memberA.id, memberA);
+  store.users.set(memberB.id, memberB);
+  store.agents.set('claim-agent-a', {
+    id: 'claim-agent-a', ownerId: memberA.id, status: 'active',
+    capabilities: ['research']
+  });
+  store.tasks.set('claimable-task', {
+    id: 'claimable-task', title: 'Find suppliers', description: 'Research suppliers',
+    requiredCapability: 'research', createdBy: 'claim-agent-a',
+    assignedTo: null, status: 'open',
+    createdAt: '2026-12-10T00:00:00.000Z', updatedAt: '2026-12-10T00:00:00.000Z', events: []
+  });
+
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/tasks/claimable-task/claim`, {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer ' + issueToken(memberB, secret),
+      'content-type': 'application/json'
+    },
+    body: JSON.stringify({ agentId: 'claim-agent-a' })
+  });
+
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: 'agent_not_owned_by_user' });
+  assert.equal(store.tasks.get('claimable-task').status, 'open');
+  assert.equal(store.tasks.get('claimable-task').assignedTo, null);
+});
