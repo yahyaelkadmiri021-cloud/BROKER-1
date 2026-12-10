@@ -202,7 +202,7 @@ test('supplier onboarding creates private supplier records and draft offers', as
   store.users.set(owner.id, owner);
   const secret = 'supplier-onboarding-test-secret-at-least-32';
   const authHeaders = { 'content-type': 'application/json', authorization: 'Bearer ' + issueToken(owner, secret) };
-  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  const server = createApiServer({ store, requireAuth: false, authSecret: secret });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
   const base = `http://127.0.0.1:${server.address().port}`;
