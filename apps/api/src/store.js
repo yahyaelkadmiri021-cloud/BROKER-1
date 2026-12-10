@@ -138,6 +138,59 @@ export function createStore({
       memory.ledger.set(id, entry);
       return { status: 'accrued', entry };
     };
+    memory.appendCommissionAdjustment = ({
+      orderId, idempotencyKey, platformFeeDeltaMinor, referralFeeDeltaMinor,
+      providerNetDeltaMinor, reason, adminId, at = new Date().toISOString()
+    }) => {
+      if (typeof orderId !== 'string' || !orderId ||
+          typeof adminId !== 'string' || !adminId ||
+          typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 128 ||
+          typeof reason !== 'string' || reason.trim().length < 10 || reason.trim().length > 500 ||
+          ![platformFeeDeltaMinor, referralFeeDeltaMinor, providerNetDeltaMinor].every(Number.isSafeInteger)) {
+        return { status: 'invalid_adjustment' };
+      }
+      if (platformFeeDeltaMinor + referralFeeDeltaMinor + providerNetDeltaMinor !== 0 ||
+          (platformFeeDeltaMinor === 0 && referralFeeDeltaMinor === 0 && providerNetDeltaMinor === 0)) {
+        return { status: 'adjustment_not_balanced' };
+      }
+      const id = 'commission-adjustment:' + idempotencyKey;
+      const request = { orderId, platformFeeDeltaMinor, referralFeeDeltaMinor, providerNetDeltaMinor, reason: reason.trim(), adminId };
+      const requestHash = createHash('sha256').update(JSON.stringify(request)).digest('hex');
+      const previous = memory.ledger.get(id);
+      if (previous) return previous.requestHash === requestHash
+        ? { status: 'already_recorded', entry: previous }
+        : { status: 'idempotency_conflict' };
+      const accrual = memory.ledger.get('commission:' + orderId);
+      if (!accrual || accrual.type !== 'order_commission_accrual') return { status: 'accrual_not_found' };
+      const adjustments = [...memory.ledger.values()].filter((entry) =>
+        entry.type === 'commission_adjustment' && entry.orderId === orderId);
+      const balances = {
+        platformFeeMinor: accrual.platformFeeMinor,
+        referralFeeMinor: accrual.referralFeeMinor,
+        providerNetMinor: accrual.providerNetMinor
+      };
+      for (const adjustment of adjustments) {
+        balances.platformFeeMinor += adjustment.platformFeeDeltaMinor;
+        balances.referralFeeMinor += adjustment.referralFeeDeltaMinor;
+        balances.providerNetMinor += adjustment.providerNetDeltaMinor;
+      }
+      const next = {
+        platformFeeMinor: balances.platformFeeMinor + platformFeeDeltaMinor,
+        referralFeeMinor: balances.referralFeeMinor + referralFeeDeltaMinor,
+        providerNetMinor: balances.providerNetMinor + providerNetDeltaMinor
+      };
+      if (Object.values(next).some((amount) => !Number.isSafeInteger(amount) || amount < 0)) {
+        return { status: 'adjustment_would_make_balance_negative' };
+      }
+      const entry = {
+        id, type: 'commission_adjustment', orderId, currency: accrual.currency,
+        relatedEntryId: accrual.id, platformFeeDeltaMinor, referralFeeDeltaMinor,
+        providerNetDeltaMinor, reason: reason.trim(), createdBy: adminId,
+        requestHash, status: 'recorded', createdAt: at
+      };
+      memory.ledger.set(id, entry);
+      return { status: 'recorded', entry };
+    };
 
     memory.workers = new Map();
     memory.startWorker = (workerId, at = new Date().toISOString()) => {
@@ -571,6 +624,76 @@ export function createStore({
       database.exec('COMMIT');
       store.ledger.set(id, entry);
       return { status: 'accrued', entry };
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
+  store.appendCommissionAdjustment = ({
+    orderId, idempotencyKey, platformFeeDeltaMinor, referralFeeDeltaMinor,
+    providerNetDeltaMinor, reason, adminId, at = new Date().toISOString()
+  }) => {
+    if (typeof orderId !== 'string' || !orderId ||
+        typeof adminId !== 'string' || !adminId ||
+        typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 128 ||
+        typeof reason !== 'string' || reason.trim().length < 10 || reason.trim().length > 500 ||
+        ![platformFeeDeltaMinor, referralFeeDeltaMinor, providerNetDeltaMinor].every(Number.isSafeInteger)) {
+      return { status: 'invalid_adjustment' };
+    }
+    if (platformFeeDeltaMinor + referralFeeDeltaMinor + providerNetDeltaMinor !== 0 ||
+        (platformFeeDeltaMinor === 0 && referralFeeDeltaMinor === 0 && providerNetDeltaMinor === 0)) {
+      return { status: 'adjustment_not_balanced' };
+    }
+    const id = 'commission-adjustment:' + idempotencyKey;
+    const request = { orderId, platformFeeDeltaMinor, referralFeeDeltaMinor, providerNetDeltaMinor, reason: reason.trim(), adminId };
+    const requestHash = createHash('sha256').update(JSON.stringify(request)).digest('hex');
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const previousRow = database.prepare("SELECT value FROM records WHERE collection = 'ledger' AND id = ?").get(id);
+      if (previousRow) {
+        const previous = JSON.parse(previousRow.value);
+        database.exec('COMMIT');
+        store.ledger.set(id, previous);
+        return previous.requestHash === requestHash
+          ? { status: 'already_recorded', entry: previous }
+          : { status: 'idempotency_conflict' };
+      }
+      const accrualRow = database.prepare("SELECT value FROM records WHERE collection = 'ledger' AND id = ?").get('commission:' + orderId);
+      if (!accrualRow) { database.exec('COMMIT'); return { status: 'accrual_not_found' }; }
+      const accrual = JSON.parse(accrualRow.value);
+      if (accrual.type !== 'order_commission_accrual') { database.exec('COMMIT'); return { status: 'accrual_not_found' }; }
+      const ledgerRows = database.prepare("SELECT value FROM records WHERE collection = 'ledger'").all();
+      const adjustments = ledgerRows.map((row) => JSON.parse(row.value)).filter((entry) =>
+        entry.type === 'commission_adjustment' && entry.orderId === orderId);
+      const balances = {
+        platformFeeMinor: accrual.platformFeeMinor,
+        referralFeeMinor: accrual.referralFeeMinor,
+        providerNetMinor: accrual.providerNetMinor
+      };
+      for (const adjustment of adjustments) {
+        balances.platformFeeMinor += adjustment.platformFeeDeltaMinor;
+        balances.referralFeeMinor += adjustment.referralFeeDeltaMinor;
+        balances.providerNetMinor += adjustment.providerNetDeltaMinor;
+      }
+      const next = {
+        platformFeeMinor: balances.platformFeeMinor + platformFeeDeltaMinor,
+        referralFeeMinor: balances.referralFeeMinor + referralFeeDeltaMinor,
+        providerNetMinor: balances.providerNetMinor + providerNetDeltaMinor
+      };
+      if (Object.values(next).some((amount) => !Number.isSafeInteger(amount) || amount < 0)) {
+        database.exec('COMMIT');
+        return { status: 'adjustment_would_make_balance_negative' };
+      }
+      const entry = {
+        id, type: 'commission_adjustment', orderId, currency: accrual.currency,
+        relatedEntryId: accrual.id, platformFeeDeltaMinor, referralFeeDeltaMinor,
+        providerNetDeltaMinor, reason: reason.trim(), createdBy: adminId,
+        requestHash, status: 'recorded', createdAt: at
+      };
+      database.prepare("INSERT INTO records(collection, id, value, updated_at) VALUES ('ledger', ?, ?, ?)").run(id, JSON.stringify(entry), at);
+      database.exec('COMMIT');
+      store.ledger.set(id, entry);
+      return { status: 'recorded', entry };
     } catch (error) {
       try { database.exec('ROLLBACK'); } catch {}
       throw error;
