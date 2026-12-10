@@ -17,6 +17,7 @@ Last verified code slice: supplier catalog, quote, approval, and approved-order 
 - Quote creation rejects offers explicitly marked unavailable; cached or request-confirmation availability remains gated for supplier confirmation before approval.
 - Cached or request-confirmation availability cannot be approved as if it were confirmed.
 - Approval creation re-reads the current offer and verified supplier state, and rejects changed price, currency, availability, publication, supplier identity, or expired quote terms before authorizing spend.
+- Inventory updates are validated again at the store boundary in both memory and SQLite: on-hand and reorder values must be non-negative safe integers, and reserved stock cannot be undercut. Legacy inventory rows without a reservation counter are normalized to zero.
 - Spending approvals bind the quote, principal, agent, currency, maximum total, and expiry.
 - Procurement order creation requires an approval and an `Idempotency-Key`.
 - Approval consumption, order persistence, and idempotency-key recording are atomic in SQLite. Replays return the original order; a different key cannot reuse a consumed approval.
