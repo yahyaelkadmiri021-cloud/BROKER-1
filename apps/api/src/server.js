@@ -134,13 +134,15 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!user || !verifyPassword(body.password, user.passwordHash)) return send(response, 401, { error: 'invalid_credentials' });
         return send(response, 200, { user: { id: user.id, email: user.email, role: user.role }, token: issueToken(user, authSecret) });
       }
-      if (requireAuth && url.pathname.startsWith('/api/v1/')) {
+      if (url.pathname.startsWith('/api/v1/')) {
         const header = request.headers.authorization ?? '';
-        const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-        const claims = verifyToken(token, authSecret);
+        const hasBearerToken = header.startsWith('Bearer ');
+        const token = hasBearerToken ? header.slice(7) : '';
+        const claims = hasBearerToken ? verifyToken(token, authSecret) : null;
         const user = claims ? store.users.get(claims.sub) : null;
-        if (!user) return send(response, 401, { error: 'authentication_required' });
-        request.user = user;
+        if (user) request.user = user;
+        if (requireAuth && !request.user) return send(response, 401, { error: 'authentication_required' });
+        if (hasBearerToken && !request.user) return send(response, 401, { error: 'authentication_required' });
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/auth/me') {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
