@@ -235,6 +235,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
 
       if (request.method === 'POST' && url.pathname === '/api/v1/suppliers') {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const body = await readJson(request);
         const ownerId = request.user?.id ?? (typeof body.ownerId === 'string' ? body.ownerId.trim() : '');
         if (!ownerId) return send(response, 400, { error: 'supplier_owner_required' });
@@ -394,6 +395,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         }));
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/offers') {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const body = await readJson(request);
         const supplier = store.suppliers.get(body.supplierId);
         if (!supplier) return send(response, 404, { error: 'supplier_not_found' });
