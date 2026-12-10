@@ -707,3 +707,50 @@ test('in-memory order status transitions use the same transition rules', () => {
     orderId: 'missing-order', nextStatus: 'accepted', actorId: 'supplier-1'
   }).status, 'order_not_found');
 });
+
+test('procurement approvals and idempotency keys are isolated by authenticated principal', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-principal-isolation-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const buyerA = createStore({ dbPath });
+  const buyerB = createStore({ dbPath });
+  t.after(() => { buyerA.close(); buyerB.close(); });
+
+  buyerA.approvals.set('approval-buyer-a', {
+    id: 'approval-buyer-a', quoteId: 'quote-buyer-a', principalId: 'buyer-a',
+    status: 'authorized', maxTotalMinor: 5000, currency: 'MAD',
+    expiresAt: '2027-01-01T00:00:00.000Z', usedAt: null
+  });
+  const order = {
+    id: 'order-buyer-a', quoteId: 'quote-buyer-a', requesterId: 'agent-a',
+    providerId: 'supplier-a', budgetMinor: 4500, currency: 'MAD', status: 'requested'
+  };
+
+  assert.equal(buyerB.findIdempotentOrder({
+    principalId: 'buyer-b', idempotencyKey: 'shared-order-key-01',
+    quoteId: 'quote-buyer-a', approvalId: 'approval-buyer-a'
+  }), null);
+  assert.throws(
+    () => buyerB.createOrderFromApproval({
+      order: { ...order, id: 'forged-order-b' },
+      approvalId: 'approval-buyer-a', principalId: 'buyer-b',
+      idempotencyKey: 'shared-order-key-01'
+    }),
+    (error) => error.code === 'approval_mismatch'
+  );
+
+  const created = buyerA.createOrderFromApproval({
+    order, approvalId: 'approval-buyer-a', principalId: 'buyer-a',
+    idempotencyKey: 'shared-order-key-01'
+  });
+  assert.equal(created.duplicate, false);
+  assert.equal(created.order.id, 'order-buyer-a');
+  assert.equal(buyerB.findIdempotentOrder({
+    principalId: 'buyer-b', idempotencyKey: 'shared-order-key-01',
+    quoteId: 'quote-buyer-a', approvalId: 'approval-buyer-a'
+  }), null);
+  buyerB.refresh('orders', 'approvals');
+  assert.equal(buyerB.orders.has('forged-order-b'), false);
+  assert.equal(buyerB.orders.has('order-buyer-a'), true);
+  assert.equal(buyerB.approvals.get('approval-buyer-a').status, 'used');
+});
