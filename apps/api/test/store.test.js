@@ -674,6 +674,41 @@ test('offer inventory updates are atomic and persistent across SQLite store inst
 });
 
 
+test('inventory store boundary rejects malformed stock values and normalizes legacy reservations', async (t) => {
+  const memory = createStore();
+  memory.offers.set('memory-stock', {
+    id: 'memory-stock', availabilityStatus: 'supplier_confirmed',
+    inventory: { quantityOnHand: 5, reservedQuantity: 2 }
+  });
+  for (const inventory of [
+    { quantityOnHand: -1 }, { quantityOnHand: 1.5 },
+    { quantityOnHand: Number.NaN }, { quantityOnHand: Number.MAX_SAFE_INTEGER + 1 },
+    { quantityOnHand: 5, reorderThreshold: -1 },
+    { quantityOnHand: 5, reorderThreshold: 1.25 }
+  ]) {
+    assert.equal(memory.updateOfferInventory({ offerId: 'memory-stock', inventory }).status, 'invalid_inventory_update');
+  }
+  assert.equal(memory.updateOfferInventory({
+    offerId: 'memory-stock', inventory: { quantityOnHand: 5 }
+  }).offer.inventory.availableQuantity, 3);
+
+  const directory = await mkdtemp(join(tmpdir(), 'broker-invalid-inventory-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const sqlite = createStore({ dbPath });
+  t.after(() => sqlite.close());
+  sqlite.offers.set('sqlite-stock', {
+    id: 'sqlite-stock', availabilityStatus: 'supplier_confirmed',
+    inventory: { quantityOnHand: 5, reservedQuantity: 2 }
+  });
+  assert.equal(sqlite.updateOfferInventory({
+    offerId: 'sqlite-stock', inventory: { quantityOnHand: -4 }
+  }).status, 'invalid_inventory_update');
+  assert.equal(sqlite.updateOfferInventory({
+    offerId: 'sqlite-stock', inventory: { quantityOnHand: 5 }
+  }).offer.inventory.availableQuantity, 3);
+});
+
 test('order status transitions reject stale writes across SQLite store instances', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'broker-order-transition-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
