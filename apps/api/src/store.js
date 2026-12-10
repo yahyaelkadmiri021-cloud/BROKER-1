@@ -6,6 +6,57 @@ import { transitionTask, transitionOrder } from '../../../packages/core/src/inde
 
 const collections = ['agents', 'listings', 'orders', 'tasks', 'users', 'audit', 'suppliers', 'offers', 'quotes', 'approvals'];
 
+function applyInventoryReservationTransition(order, nextStatus, actorId, at, offer) {
+  const reservation = order.inventoryReservation;
+  if (!reservation || reservation.status !== 'reserved' || !offer?.inventory) {
+    return { order, offer: null };
+  }
+  const quantity = reservation.quantity;
+  const inventory = offer.inventory;
+  const onHand = inventory.quantityOnHand;
+  const reserved = inventory.reservedQuantity ?? 0;
+  if (!Number.isSafeInteger(quantity) || quantity < 1 ||
+      !Number.isSafeInteger(onHand) || !Number.isSafeInteger(reserved) ||
+      reserved < quantity || onHand < quantity) {
+    const error = new Error('inventory reservation is inconsistent with offer stock');
+    error.code = 'inventory_reservation_inconsistent';
+    throw error;
+  }
+  if (!['cancelled', 'declined', 'delivered'].includes(nextStatus)) {
+    return { order, offer: null };
+  }
+  const fulfilled = nextStatus === 'delivered';
+  const nextOnHand = onHand - (fulfilled ? quantity : 0);
+  const nextReserved = reserved - quantity;
+  const nextAvailable = nextOnHand - nextReserved;
+  const eventType = fulfilled ? 'inventory.fulfilled' : 'inventory.reservation_released';
+  const updatedOffer = {
+    ...offer,
+    inventory: {
+      ...inventory, quantityOnHand: nextOnHand, reservedQuantity: nextReserved,
+      availableQuantity: nextAvailable, updatedAt: at
+    },
+    availabilityStatus: nextAvailable === 0
+      ? 'unavailable'
+      : (offer.availabilityStatus === 'unavailable' ? 'request_confirmation' : offer.availabilityStatus),
+    updatedAt: at,
+    inventoryEvents: [...(offer.inventoryEvents ?? []), {
+      type: eventType, orderId: order.id, quantity, actorId, at,
+      quantityOnHand: nextOnHand, reservedQuantity: nextReserved,
+      availableQuantity: nextAvailable
+    }]
+  };
+  const updatedOrder = {
+    ...order,
+    inventoryReservation: {
+      ...reservation, status: fulfilled ? 'fulfilled' : 'released',
+      ...(fulfilled ? { fulfilledAt: at } : { releasedAt: at }),
+      updatedAt: at
+    }
+  };
+  return { order: updatedOrder, offer: updatedOffer };
+}
+
 function orderRequestFingerprint(order, approvalId) {
   const stable = (value) => {
     if (Array.isArray(value)) return value.map(stable);
@@ -198,7 +249,12 @@ export function createStore({ dbPath = null } = {}) {
       const order = memory.orders.get(orderId);
       if (!order) return { status: 'order_not_found' };
       try {
-        const updated = transitionOrder(order, nextStatus, { actorId, at });
+        const transitioned = transitionOrder(order, nextStatus, { actorId, at });
+        const { order: updated, offer: updatedOffer } = applyInventoryReservationTransition(
+          transitioned, nextStatus, actorId, at, order.inventoryReservation
+            ? memory.offers.get(order.inventoryReservation.offerId) : null
+        );
+        if (updatedOffer) memory.offers.set(updatedOffer.id, updatedOffer);
         memory.orders.set(orderId, updated);
         return { status: 'transitioned', order: updated };
       } catch (error) {
@@ -270,8 +326,13 @@ export function createStore({ dbPath = null } = {}) {
       if (!order) return { status: 'order_not_found' };
       if (!order.dispute || order.dispute.status !== 'open' || order.status !== 'disputed') return { status: 'dispute_not_open' };
       const dispute = { ...order.dispute, status: 'resolved', resolution };
-      const updated = { ...order, status: resolution.outcome, dispute, updatedAt: resolution.resolvedAt,
+      const transitioned = { ...order, status: resolution.outcome, dispute, updatedAt: resolution.resolvedAt,
         events: [...(order.events ?? []), { type: 'order.dispute_resolved', from: 'disputed', to: resolution.outcome, actorId: adminId, resolutionId: resolution.id, at: resolution.resolvedAt }] };
+      const { order: updated, offer: updatedOffer } = applyInventoryReservationTransition(
+        transitioned, resolution.outcome, adminId, resolution.resolvedAt, order.inventoryReservation
+          ? memory.offers.get(order.inventoryReservation.offerId) : null
+      );
+      if (updatedOffer) memory.offers.set(updatedOffer.id, updatedOffer);
       memory.orders.set(orderId, updated);
       return { status: 'resolved', order: updated };
     };
@@ -492,8 +553,16 @@ export function createStore({ dbPath = null } = {}) {
       if (!row) { database.exec('COMMIT'); return { status: 'order_not_found' }; }
       const order = JSON.parse(row.value);
       let updated;
+      let updatedOffer = null;
       try {
-        updated = transitionOrder(order, nextStatus, { actorId, at });
+        const transitioned = transitionOrder(order, nextStatus, { actorId, at });
+        const offerRow = transitioned.inventoryReservation
+          ? database.prepare("SELECT value FROM records WHERE collection = 'offers' AND id = ?").get(transitioned.inventoryReservation.offerId)
+          : null;
+        const offer = offerRow ? JSON.parse(offerRow.value) : null;
+        ({ order: updated, offer: updatedOffer } = applyInventoryReservationTransition(
+          transitioned, nextStatus, actorId, at, offer
+        ));
       } catch (error) {
         if (error.message?.startsWith('Invalid order transition:')) {
           database.exec('COMMIT');
@@ -503,8 +572,13 @@ export function createStore({ dbPath = null } = {}) {
       }
       database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
         .run(JSON.stringify(updated), at, orderId);
+      if (updatedOffer) {
+        database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'offers' AND id = ?")
+          .run(JSON.stringify(updatedOffer), at, updatedOffer.id);
+      }
       database.exec('COMMIT');
       store.orders.set(orderId, updated);
+      if (updatedOffer) store.offers.set(updatedOffer.id, updatedOffer);
       return { status: 'transitioned', order: updated };
     } catch (error) {
       try { database.exec('ROLLBACK'); } catch {}
@@ -621,12 +695,24 @@ export function createStore({ dbPath = null } = {}) {
       if (!order.dispute || order.dispute.status !== 'open' || order.status !== 'disputed') {
         database.exec('COMMIT'); return { status: 'dispute_not_open' };
       }
-      const updated = { ...order, status: resolution.outcome,
+      const transitioned = { ...order, status: resolution.outcome,
         dispute: { ...order.dispute, status: 'resolved', resolution }, updatedAt: resolution.resolvedAt,
         events: [...(order.events ?? []), { type: 'order.dispute_resolved', from: 'disputed', to: resolution.outcome, actorId: adminId, resolutionId: resolution.id, at: resolution.resolvedAt }] };
+      const offerRow = transitioned.inventoryReservation
+        ? database.prepare("SELECT value FROM records WHERE collection = 'offers' AND id = ?").get(transitioned.inventoryReservation.offerId)
+        : null;
+      const offer = offerRow ? JSON.parse(offerRow.value) : null;
+      const { order: updated, offer: updatedOffer } = applyInventoryReservationTransition(
+        transitioned, resolution.outcome, adminId, resolution.resolvedAt, offer
+      );
       database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
         .run(JSON.stringify(updated), resolution.resolvedAt, orderId);
+      if (updatedOffer) {
+        database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'offers' AND id = ?")
+          .run(JSON.stringify(updatedOffer), resolution.resolvedAt, updatedOffer.id);
+      }
       database.exec('COMMIT'); store.orders.set(orderId, updated);
+      if (updatedOffer) store.offers.set(updatedOffer.id, updatedOffer);
       return { status: 'resolved', order: updated };
     } catch (error) { try { database.exec('ROLLBACK'); } catch {} throw error; }
   };
