@@ -1,6 +1,6 @@
 # BROKER-1 Implementation Status
 
-Last verified code slice: supplier catalog, quote, approval, and approved-order flow.
+Last verified code slice: supplier catalog, quote, approval, approved-order flow, commission controls, SQLite backup restoration, and authenticated orchestration tests (CI commit 53404d23c39f7ef49669a1b885204bf0e88cdcb8).
 
 ## Implemented in the current development branch
 
@@ -26,12 +26,16 @@ Last verified code slice: supplier catalog, quote, approval, and approved-order 
 - Supplier-side order acceptance and fulfillment transitions are separated from buyer-side completion.
 - Completed-order commission accrual is attempted on buyer acceptance, eligible order completion transitions, and administrator dispute completion. An administrator-only idempotent recovery endpoint retries missing accruals and audits the attempt; entries remain `accrued_unpaid` and do not represent payment.
 - Inventory reservations are settled atomically on cancellation/decline (released) and delivery or dispute resolution as completed (fulfilled); SQLite lifecycle regressions cover both dispute outcomes and reject duplicate resolution across independent store instances. The API regression also verifies that dispute resolution is admin-only, validates outcomes, and rejects duplicate resolution.
-- Audit events are recorded for supplier application/verification, offer creation/publication, quote creation/approval, and procurement order creation. Audit-log reads require authentication; members can read only their own events, while administrators can review all events.
+- Commission accrual uses server-side basis-point policies, integer minor-unit arithmetic, and idempotent accrued_unpaid entries; this is an internal entitlement record, not collected or paid money.
+- The commission ledger is append-only in memory and SQLite, with admin-only read, balanced adjustment, accrual-recovery, and read-only reconciliation endpoints. Reconciliation detects missing/duplicate accruals, orphan adjustments, invalid balances, and unsafe aggregate totals.
+- SQLite backup uses VACUUM INTO, integrity verification, scheduled retention, and documented offline restore steps. CI tests restore marketplace records and a completed order with quote, approval, accrual, adjustment, and reconciliation data into a fresh database.
+- Durable orchestration tests cover role sequencing, retry/resume, ownership isolation, worker process persistence, lease fencing, cancellation, and authenticated rate limiting.
+- Audit events are recorded for supplier application/verification, offer creation/publication, quote creation/approval, procurement order creation, and commission controls. Audit-log reads require authentication; members can read only their own events, while administrators can review all events.
 - Dashboard supplier application and draft offer workflows.
 
 ## Verification evidence
 
-- GitHub Actions CI has passed for the supplier onboarding, quote/approval, approved-order, idempotency, and supplier/buyer transition tests.
+- GitHub Actions CI passed on commit 53404d23c39f7ef49669a1b885204bf0e88cdcb8 for both push and pull-request runs; all per-file Node tests, Compose validation, and Docker image build completed successfully.
 - Core-domain tests cover offer validation/search, quote expiry, and approval binding.
 - API tests cover supplier onboarding, admin verification, offer publication ownership, quote creation, stale availability rejection, approval binding, order replay, approval reuse rejection, and supplier/buyer lifecycle permissions.
 - SQLite tests cover migration from an earlier records schema and atomic one-time order creation across separate store instances.
@@ -40,7 +44,7 @@ Last verified code slice: supplier catalog, quote, approval, and approved-order 
 
 - Real supplier connectors, supplier-side inventory/price webhooks, or continuously refreshed availability.
 - Real dropshipping order forwarding to supplier systems.
-- Supplier evidence-document review, advanced supplier risk scoring, reviews, returns, refunds, and full dispute resolution.
+- Supplier evidence-document review, advanced supplier risk scoring, returns/refunds, and a complete commercial dispute operation. The current branch has an admin-only dispute-resolution slice and inventory settlement, but not a full evidence, refund, or support workflow.
 - Live payments, card processing, escrow, payouts, or regulated wallet custody.
 - Real carrier booking, parcel tracking, customs, and booking-provider integrations.
 - External MCP server transport and A2A adapter. The UCP document is a proposed API contract, not a deployed interoperability endpoint.
