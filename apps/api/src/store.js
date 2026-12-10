@@ -74,11 +74,11 @@ function reconcileCommissionLedger(orders, ledger) {
     const order = orders.get(accrual.orderId);
     if (!order) { addIssue('order_not_found', accrual.orderId, accrual.id); continue; }
     if (order.status !== 'completed') addIssue('order_not_completed', order.id, accrual.id);
-    if (order.currency !== accrual.currency || order.budgetMinor !== accrual.budgetMinor) {
+    if (order.currency !== accrual.currency || order.budgetMinor !== accrual.amountMinor) {
       addIssue('source_amount_mismatch', order.id, accrual.id);
     }
     if (order.requesterId !== accrual.requesterId || order.providerId !== accrual.providerId ||
-        (order.referralBeneficiaryId ?? null) !== (accrual.referralBeneficiaryId ?? null)) {
+        (accrual.referralRateBps > 0 ? (order.referralBeneficiaryId ?? null) : null) !== (accrual.referralBeneficiaryId ?? null)) {
       addIssue('source_party_mismatch', order.id, accrual.id);
     }
     try {
