@@ -94,9 +94,8 @@ test('task assignment is atomic and a second agent cannot overwrite the winner',
   const directory = await mkdtemp(join(tmpdir(), 'broker-atomic-assignment-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const dbPath = join(directory, 'broker.sqlite');
-  const commissionRates = { platformRateBps: 1000, referralRateBps: 2000 };
-  const first = createStore({ dbPath, commissionRates });
-  const second = createStore({ dbPath, commissionRates });
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
   t.after(() => { first.close(); second.close(); });
   first.agents.set('agent-1', {
     id: 'agent-1', status: 'active', capabilities: ['research'], ownerId: 'owner-1'
@@ -136,9 +135,8 @@ test('persistent rate limits are shared across store instances and expire', asyn
   const directory = await mkdtemp(join(tmpdir(), 'broker-rate-limit-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const dbPath = join(directory, 'broker.sqlite');
-  const commissionRates = { platformRateBps: 1000, referralRateBps: 2000 };
-  const first = createStore({ dbPath, commissionRates });
-  const second = createStore({ dbPath, commissionRates });
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
   t.after(() => { first.close(); second.close(); });
   assert.equal(first.consumeRateLimit('hashed-key', 2, 1000, 5000).allowed, true);
   assert.equal(second.consumeRateLimit('hashed-key', 2, 1000, 5001).allowed, true);
@@ -185,9 +183,8 @@ test('insertUnique prevents record ID collisions across persistent store instanc
   const directory = await mkdtemp(join(tmpdir(), 'broker-insert-unique-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const dbPath = join(directory, 'broker.sqlite');
-  const commissionRates = { platformRateBps: 1000, referralRateBps: 2000 };
-  const first = createStore({ dbPath, commissionRates });
-  const second = createStore({ dbPath, commissionRates });
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
   t.after(() => { first.close(); second.close(); });
   assert.equal(first.insertUnique('orders', 'same-order', {
     id: 'same-order', description: 'original order'
@@ -976,8 +973,9 @@ test('SQLite commission accrual is atomic and idempotent across store instances'
   const directory = await mkdtemp(join(tmpdir(), 'broker-commission-ledger-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const dbPath = join(directory, 'broker.sqlite');
-  const first = createStore({ dbPath });
-  const second = createStore({ dbPath });
+  const commissionRates = { platformRateBps: 1000, referralRateBps: 2000 };
+  const first = createStore({ dbPath, commissionRates });
+  const second = createStore({ dbPath, commissionRates });
   t.after(() => { first.close(); second.close(); });
   first.orders.set('ledger-sql-order', {
     id: 'ledger-sql-order', status: 'completed', budgetMinor: 25000,
