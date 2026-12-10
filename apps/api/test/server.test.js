@@ -1262,3 +1262,61 @@ test('commission ledger is restricted to administrators and paginated', async (t
 
   assert.equal((await fetch(base + '?limit=101', { headers: headers(admin) })).status, 422);
 });
+
+
+test('commission adjustments require admin, balance entries and enforce idempotency', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const admin = { id: 'adjustment-admin', email: 'adjustment-admin@example.com', role: 'admin' };
+  const member = { id: 'adjustment-member', email: 'adjustment-member@example.com', role: 'member' };
+  store.users.set(admin.id, admin);
+  store.users.set(member.id, member);
+  store.orders.set('adjustment-api-order', {
+    id: 'adjustment-api-order', status: 'completed', budgetMinor: 10000,
+    currency: 'MAD', requesterId: 'buyer', providerId: 'supplier'
+  });
+  store.accrueOrderCommission({ orderId: 'adjustment-api-order' });
+  const secret = 'commission-adjustment-admin-test-secret-32';
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const url = `http://127.0.0.1:${server.address().port}/api/v1/admin/ledger/adjustments`;
+  const headers = (user) => ({
+    authorization: 'Bearer ' + issueToken(user, secret),
+    'content-type': 'application/json'
+  });
+  const body = {
+    orderId: 'adjustment-api-order',
+    platformFeeDeltaMinor: 100,
+    referralFeeDeltaMinor: 0,
+    providerNetDeltaMinor: -100,
+    reason: 'Correct fee allocation after finance review'
+  };
+  assert.equal((await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).status, 401);
+  assert.equal((await fetch(url, { method: 'POST', headers: headers(member), body: JSON.stringify(body) })).status, 403);
+  const created = await fetch(url, {
+    method: 'POST', headers: { ...headers(admin), 'idempotency-key': 'api-adjustment-001' },
+    body: JSON.stringify(body)
+  });
+  assert.equal(created.status, 201);
+  const entry = await created.json();
+  assert.equal(entry.type, 'commission_adjustment');
+  assert.equal(entry.createdBy, admin.id);
+  const replay = await fetch(url, {
+    method: 'POST', headers: { ...headers(admin), 'idempotency-key': 'api-adjustment-001' },
+    body: JSON.stringify(body)
+  });
+  assert.equal(replay.status, 200);
+  const conflict = await fetch(url, {
+    method: 'POST', headers: { ...headers(admin), 'idempotency-key': 'api-adjustment-001' },
+    body: JSON.stringify({ ...body, platformFeeDeltaMinor: 200, providerNetDeltaMinor: -200 })
+  });
+  assert.equal(conflict.status, 409);
+  const unbalanced = await fetch(url, {
+    method: 'POST', headers: { ...headers(admin), 'idempotency-key': 'api-adjustment-002' },
+    body: JSON.stringify({ ...body, platformFeeDeltaMinor: 100, providerNetDeltaMinor: 0 })
+  });
+  assert.equal(unbalanced.status, 422);
+});
