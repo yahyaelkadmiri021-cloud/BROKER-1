@@ -25,4 +25,6 @@ Administrators can append a correction through `POST /api/v1/admin/ledger/adjust
 
 Adjustments are new `commission_adjustment` ledger entries; the original accrual and prior adjustments are not edited or deleted. Repeating the same idempotency key and payload returns the original entry; reusing the key for a different payload is rejected. This is an internal accounting correction only: it does not move funds, issue refunds, or initiate payouts.
 
+Administrators can run a read-only check with `GET /api/v1/admin/ledger/reconciliation`. It compares completed orders with accrual entries, recalculates fee amounts using the rates stored on each accrual, verifies source currency and parties, checks adjustment linkage and balance invariants, and reports completed orders without accruals. The response groups current adjusted balances by currency and lists review issues. Each run is recorded in the audit log; reconciliation never changes ledger entries or initiates money movement.
+
 This is an initial persistence milestone, not a substitute for production database operations or a reviewed data-retention policy.
