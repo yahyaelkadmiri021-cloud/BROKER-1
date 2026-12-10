@@ -978,6 +978,13 @@ test('order cancellation, delivery, and dispute resolution settle inventory rese
   });
   assert.equal(completedDispute.status, 'resolved');
   assert.equal(completedDispute.order.inventoryReservation.status, 'fulfilled');
+  assert.equal(first.resolveOrderDispute({
+    orderId: 'completed-dispute-stock-order', adminId: 'admin-2',
+    resolution: {
+      id: 'duplicate-resolution-completed-stock', outcome: 'completed', reason: 'Duplicate concurrent resolution attempt',
+      resolvedBy: 'admin-2', resolvedAt: '2026-12-10T18:03:01.000Z'
+    }
+  }).status, 'dispute_not_open');
 
   assert.equal(second.transitionOrder({
     orderId: 'cancelled-stock-order', nextStatus: 'cancelled', actorId: 'buyer-agent'
