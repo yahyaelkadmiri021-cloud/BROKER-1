@@ -664,6 +664,8 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   assert.equal(resolvedOrder.status, 'completed');
   assert.equal(resolvedOrder.dispute.status, 'resolved');
   assert.equal(resolvedOrder.dispute.resolution.resolvedBy, admin.id);
+  assert.equal(resolvedOrder.commissionAccrualStatus, 'accrued');
+  assert.equal(store.ledger.get('commission:' + order.id).status, 'accrued_unpaid');
 
   const duplicateAdminResolution = await fetch(base + '/api/v1/orders/' + order.id + '/disputes/resolve', {
     method: 'POST', headers: adminHeaders,
