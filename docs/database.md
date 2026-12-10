@@ -19,4 +19,10 @@ The database uses WAL journaling, a busy timeout, and a schema migration ledger.
 - Define retention and deletion policies for account and audit data.
 - For multi-instance production deployments, move to a managed database with tested migrations and concurrency controls.
 
+## Commission adjustments
+
+Administrators can append a correction through `POST /api/v1/admin/ledger/adjustments`. Each adjustment references an existing commission accrual and records signed deltas for platform fee, referral fee, and provider net. The three deltas must sum to zero, must not reduce any resulting balance below zero, and require a reason plus an idempotency key. The authenticated administrator ID is recorded from the session, never accepted from the request body.
+
+Adjustments are new `commission_adjustment` ledger entries; the original accrual and prior adjustments are not edited or deleted. Repeating the same idempotency key and payload returns the original entry; reusing the key for a different payload is rejected. This is an internal accounting correction only: it does not move funds, issue refunds, or initiate payouts.
+
 This is an initial persistence milestone, not a substitute for production database operations or a reviewed data-retention policy.
