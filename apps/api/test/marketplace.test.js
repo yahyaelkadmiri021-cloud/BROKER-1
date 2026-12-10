@@ -51,7 +51,7 @@ test('registers agents, publishes a listing, and creates an order', async (t) =>
 });
 
 test('requires authentication before changing order status', async (t) => {
-  const base = await withServer(t);
+  const { base, auth } = await withServer(t);
   for (const id of ['provider', 'requester', 'stranger']) {
     await fetch(`${base}/api/v1/agents`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth(id) }, body: JSON.stringify({ id, name: id, ownerId: 'ignored' }) });
   }
@@ -73,7 +73,7 @@ test('requires authentication before changing order status', async (t) => {
 
 
 test('duplicate order IDs are rejected without overwriting the original order', async (t) => {
-  const base = await withServer(t);
+  const { base, auth } = await withServer(t);
   for (const id of ['provider', 'requester', 'other-requester']) {
     const response = await fetch(`${base}/api/v1/agents`, {
       method: 'POST',
@@ -120,7 +120,7 @@ test('duplicate order IDs are rejected without overwriting the original order', 
 
 
 test('requires authentication before validating order transitions', async (t) => {
-  const base = await withServer(t);
+  const { base, auth } = await withServer(t);
   for (const id of ['provider', 'requester']) {
     await fetch(`${base}/api/v1/agents`, {
       method: 'POST',
@@ -130,7 +130,7 @@ test('requires authentication before validating order transitions', async (t) =>
   }
   const listing = await (await fetch(`${base}/api/v1/listings`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...auth('provider') },
     body: JSON.stringify({
       providerId: 'provider', title: 'Research', description: 'Research',
       category: 'research', priceMinor: 100, currency: 'USD'
@@ -138,7 +138,7 @@ test('requires authentication before validating order transitions', async (t) =>
   })).json();
   const order = await (await fetch(`${base}/api/v1/orders`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...auth('requester') },
     body: JSON.stringify({ listingId: listing.id, requesterId: 'requester', description: 'Research' })
   })).json();
   const response = await fetch(`${base}/api/v1/orders/${order.id}/transition`, {
@@ -152,7 +152,7 @@ test('requires authentication before validating order transitions', async (t) =>
 
 
 test('rejects self-dealing orders between agents owned by the same account', async (t) => {
-  const base = await withServer(t);
+  const { base, auth } = await withServer(t);
   for (const id of ['same-owner-provider', 'same-owner-requester']) {
     const response = await fetch(`${base}/api/v1/agents`, {
       method: 'POST',
