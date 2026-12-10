@@ -144,6 +144,21 @@ function reconcileCommissionLedger(orders, ledger) {
     const accrual = accrualByOrder.get(adjustment.orderId);
     if (!accrual) addIssue('orphan_adjustment', adjustment.orderId, adjustment.id);
   }
+  const totalRows = [...totals.values()].map((item) => {
+    const safeTotal = (value) => value <= BigInt(Number.MAX_SAFE_INTEGER) && value >= BigInt(Number.MIN_SAFE_INTEGER)
+      ? Number(value) : value.toString();
+    const values = [item.platformFeeMinor, item.referralFeeMinor, item.providerNetMinor];
+    if (values.some((value) => value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER))) {
+      addIssue('aggregate_total_unsafe', null);
+    }
+    return {
+      currency: item.currency,
+      platformFeeMinor: safeTotal(item.platformFeeMinor),
+      referralFeeMinor: safeTotal(item.referralFeeMinor),
+      providerNetMinor: safeTotal(item.providerNetMinor),
+      orderCount: item.orderCount
+    };
+  });
   return {
     status: issues.length ? 'review_required' : 'reconciled',
     summary: {
@@ -152,21 +167,7 @@ function reconcileCommissionLedger(orders, ledger) {
       adjustmentCount: adjustments.length,
       issueCount: issues.length
     },
-    totals: [...totals.values()].map((item) => {
-      const safeTotal = (value) => value <= BigInt(Number.MAX_SAFE_INTEGER) && value >= BigInt(Number.MIN_SAFE_INTEGER)
-        ? Number(value) : value.toString();
-      const values = [item.platformFeeMinor, item.referralFeeMinor, item.providerNetMinor];
-      if (values.some((value) => value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER))) {
-        addIssue('aggregate_total_unsafe', null);
-      }
-      return {
-        currency: item.currency,
-        platformFeeMinor: safeTotal(item.platformFeeMinor),
-        referralFeeMinor: safeTotal(item.referralFeeMinor),
-        providerNetMinor: safeTotal(item.providerNetMinor),
-        orderCount: item.orderCount
-      };
-    }),
+    totals: totalRows,
     issues
   };
 }
