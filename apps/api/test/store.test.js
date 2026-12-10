@@ -94,8 +94,9 @@ test('task assignment is atomic and a second agent cannot overwrite the winner',
   const directory = await mkdtemp(join(tmpdir(), 'broker-atomic-assignment-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const dbPath = join(directory, 'broker.sqlite');
-  const first = createStore({ dbPath });
-  const second = createStore({ dbPath });
+  const commissionRates = { platformRateBps: 1000, referralRateBps: 2000 };
+  const first = createStore({ dbPath, commissionRates });
+  const second = createStore({ dbPath, commissionRates });
   t.after(() => { first.close(); second.close(); });
   first.agents.set('agent-1', {
     id: 'agent-1', status: 'active', capabilities: ['research'], ownerId: 'owner-1'
@@ -952,17 +953,14 @@ test('in-memory order cancellation releases a tracked inventory reservation only
 });
 
 test('commission accrual is created once only for completed orders in memory', () => {
-  const store = createStore();
+  const store = createStore({ commissionRates: { platformRateBps: 1000, referralRateBps: 500 } });
   store.orders.set('ledger-order', {
     id: 'ledger-order', status: 'in_progress', budgetMinor: 10000,
-    currency: 'MAD', requesterId: 'buyer-1', providerId: 'supplier-1'
+    currency: 'MAD', requesterId: 'buyer-1', providerId: 'supplier-1', referralBeneficiaryId: 'partner-1'
   });
   assert.equal(store.accrueOrderCommission({ orderId: 'ledger-order' }).status, 'order_not_completed');
   store.orders.set('ledger-order', { ...store.orders.get('ledger-order'), status: 'completed' });
-  const accrued = store.accrueOrderCommission({
-    orderId: 'ledger-order', platformRateBps: 1000, referralRateBps: 500,
-    referralBeneficiaryId: 'partner-1', at: '2026-12-10T18:00:00.000Z'
-  });
+  const accrued = store.accrueOrderCommission({ orderId: 'ledger-order', at: '2026-12-10T18:00:00.000Z' });
   assert.equal(accrued.status, 'accrued');
   assert.equal(accrued.entry.platformFeeMinor, 1000);
   assert.equal(accrued.entry.referralFeeMinor, 500);
@@ -981,18 +979,11 @@ test('SQLite commission accrual is atomic and idempotent across store instances'
   t.after(() => { first.close(); second.close(); });
   first.orders.set('ledger-sql-order', {
     id: 'ledger-sql-order', status: 'completed', budgetMinor: 25000,
-    currency: 'USD', requesterId: 'buyer-2', providerId: 'supplier-2'
+    currency: 'USD', requesterId: 'buyer-2', providerId: 'supplier-2', referralBeneficiaryId: 'partner-2'
   });
-  const result = first.accrueOrderCommission({
-    orderId: 'ledger-sql-order', platformRateBps: 1000,
-    referralRateBps: 2000, referralBeneficiaryId: 'partner-2',
-    at: '2026-12-10T18:01:00.000Z'
-  });
+  const result = first.accrueOrderCommission({ orderId: 'ledger-sql-order', at: '2026-12-10T18:01:00.000Z' });
   assert.equal(result.status, 'accrued');
-  const replay = second.accrueOrderCommission({
-    orderId: 'ledger-sql-order', platformRateBps: 3000,
-    at: '2026-12-10T18:02:00.000Z'
-  });
+  const replay = second.accrueOrderCommission({ orderId: 'ledger-sql-order', at: '2026-12-10T18:02:00.000Z' });
   assert.equal(replay.status, 'already_accrued');
   assert.equal(replay.entry.platformFeeMinor, 2500);
   assert.equal(replay.entry.referralFeeMinor, 5000);
@@ -1003,7 +994,7 @@ test('SQLite commission accrual is atomic and idempotent across store instances'
 });
 
 
-test('commission accrual rejects invalid rates consistently in memory and SQLite', async (t) => {
+test('commission policy is validated at store construction and cannot be overridden per accrual', () => {
   const invalidRates = [
     { platformRateBps: -1, referralRateBps: 0 },
     { platformRateBps: 10001, referralRateBps: 0 },
@@ -1011,26 +1002,27 @@ test('commission accrual rejects invalid rates consistently in memory and SQLite
     { platformRateBps: 8000, referralRateBps: 3000 },
     { platformRateBps: 1000, referralRateBps: Number.NaN }
   ];
-  const memory = createStore();
-  memory.orders.set('rate-order', {
-    id: 'rate-order', status: 'completed', budgetMinor: 10000,
-    currency: 'MAD', requesterId: 'buyer', providerId: 'supplier'
-  });
-  for (const rates of invalidRates) {
-    assert.equal(memory.accrueOrderCommission({ orderId: 'rate-order', ...rates }).status, 'invalid_commission_rates');
+  for (const commissionRates of invalidRates) {
+    assert.throws(() => createStore({ commissionRates }), /commissionRates must contain valid integer basis-point rates/);
   }
-  assert.equal(memory.ledger.size, 0);
-
-  const directory = await mkdtemp(join(tmpdir(), 'broker-commission-rates-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const sqlite = createStore({ dbPath: join(directory, 'broker.sqlite') });
-  t.after(() => sqlite.close());
-  sqlite.orders.set('rate-order', {
-    id: 'rate-order', status: 'completed', budgetMinor: 10000,
-    currency: 'MAD', requesterId: 'buyer', providerId: 'supplier'
+  const store = createStore({ commissionRates: { platformRateBps: 700, referralRateBps: 300 } });
+  store.orders.set('policy-order', {
+    id: 'policy-order', status: 'completed', budgetMinor: 10000,
+    currency: 'MAD', requesterId: 'buyer', providerId: 'supplier',
+    referralBeneficiaryId: 'trusted-referrer'
   });
-  for (const rates of invalidRates) {
-    assert.equal(sqlite.accrueOrderCommission({ orderId: 'rate-order', ...rates }).status, 'invalid_commission_rates');
-  }
-  assert.equal(sqlite.ledger.size, 0);
+  const result = store.accrueOrderCommission({
+    orderId: 'policy-order',
+    platformRateBps: 9999,
+    referralRateBps: 0,
+    referralBeneficiaryId: 'attacker-controlled-referrer'
+  });
+  assert.equal(result.status, 'accrued');
+  assert.equal(result.entry.platformRateBps, 700);
+  assert.equal(result.entry.referralRateBps, 300);
+  assert.equal(result.entry.referralBeneficiaryId, 'trusted-referrer');
+  assert.equal(result.entry.platformFeeMinor, 700);
+  assert.equal(result.entry.referralFeeMinor, 300);
+  assert.equal(result.entry.providerNetMinor, 9000);
+  assert.equal(store.accrueOrderCommission({ orderId: 'policy-order' }).status, 'already_accrued');
 });
