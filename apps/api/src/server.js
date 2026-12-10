@@ -1058,6 +1058,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 200, run);
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/tasks') {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const body = await readJson(request);
         if (!store.agents.has(body.createdBy)) return send(response, 400, { error: 'unknown_creator' });
         if (request.user && store.agents.get(body.createdBy).ownerId !== request.user.id) return send(response, 403, { error: 'creator_not_owned_by_user' });
@@ -1070,11 +1071,13 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 201, task);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/tasks') {
-        const tasks = [...store.tasks.values()].filter((task) => !request.user || store.agents.get(task.createdBy)?.ownerId === request.user.id || store.agents.get(task.assignedTo)?.ownerId === request.user.id);
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const tasks = [...store.tasks.values()].filter((task) => store.agents.get(task.createdBy)?.ownerId === request.user.id || store.agents.get(task.assignedTo)?.ownerId === request.user.id);
         return send(response, 200, tasks);
       }
       const claimMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/claim$/);
       if (request.method === 'POST' && claimMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const body = await readJson(request);
         const task = store.tasks.get(claimMatch[1]);
         const agent = store.agents.get(body.agentId);
@@ -1102,6 +1105,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
       const executeMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/execute$/);
       if (request.method === 'POST' && executeMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const body = await readJson(request);
         const task = store.tasks.get(executeMatch[1]);
         if (!task) return send(response, 404, { error: 'task_not_found' });
