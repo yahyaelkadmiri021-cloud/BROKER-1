@@ -997,10 +997,11 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
 
       if (request.method === 'POST' && url.pathname === '/api/v1/orchestrations') {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const body = await readJson(request);
         const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
         if (!prompt || prompt.length > 8000) return send(response, 400, { error: 'invalid_prompt', message: 'prompt must contain 1–8000 characters' });
-        const ownerId = request.user?.id ?? (typeof body.ownerId === 'string' ? body.ownerId : '');
+        const ownerId = request.user.id;
         if (!ownerId) return send(response, 400, { error: 'owner_required' });
         if (enforceIdentityRateLimit(store, response, 'orchestration-owner', ownerId, 5, 60 * 60 * 1000)) return;
         if (enforceRateLimit(store, request, response, 'orchestration-ip', 10, 60 * 60 * 1000)) return;
@@ -1026,14 +1027,16 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 202, run);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/orchestrations') {
-        const runs = [...store.tasks.values()].filter((item) => item.kind === 'orchestration' && (!request.user ? true : item.ownerId === request.user.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const runs = [...store.tasks.values()].filter((item) => item.kind === 'orchestration' && item.ownerId === request.user.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         return send(response, 200, runs);
       }
       const orchestrationCancelMatch = url.pathname.match(/^\/api\/v1\/orchestrations\/([^/]+)\/cancel$/);
       if (request.method === 'POST' && orchestrationCancelMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const run = store.tasks.get(orchestrationCancelMatch[1]);
         if (!run || run.kind !== 'orchestration') return send(response, 404, { error: 'orchestration_not_found' });
-        if (request.user && run.ownerId !== request.user.id) return send(response, 404, { error: 'orchestration_not_found' });
+        if (run.ownerId !== request.user.id) return send(response, 404, { error: 'orchestration_not_found' });
         let outcome;
         try {
           outcome = store.requestOrchestrationCancellation
@@ -1052,9 +1055,10 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
       const orchestrationMatch = url.pathname.match(/^\/api\/v1\/orchestrations\/([^/]+)$/);
       if (request.method === 'GET' && orchestrationMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const run = store.tasks.get(orchestrationMatch[1]);
         if (!run || run.kind !== 'orchestration') return send(response, 404, { error: 'orchestration_not_found' });
-        if (request.user && run.ownerId !== request.user.id) return send(response, 403, { error: 'orchestration_not_owned_by_user' });
+        if (run.ownerId !== request.user.id) return send(response, 403, { error: 'orchestration_not_owned_by_user' });
         return send(response, 200, run);
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/tasks') {
