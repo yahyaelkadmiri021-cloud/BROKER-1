@@ -57,6 +57,89 @@ function applyInventoryReservationTransition(order, nextStatus, actorId, at, off
   return { order: updatedOrder, offer: updatedOffer };
 }
 
+function reconcileCommissionLedger(orders, ledger) {
+  const orderRows = [...orders.values()];
+  const ledgerRows = [...ledger.values()];
+  const accruals = ledgerRows.filter((entry) => entry.type === 'order_commission_accrual');
+  const adjustments = ledgerRows.filter((entry) => entry.type === 'commission_adjustment');
+  const accrualByOrder = new Map(accruals.map((entry) => [entry.orderId, entry]));
+  const issues = [];
+  const totals = new Map();
+  const addIssue = (code, orderId, entryId = null) => issues.push({ code, orderId, ...(entryId ? { entryId } : {}) });
+
+  for (const order of orderRows) {
+    if (order.status === 'completed' && !accrualByOrder.has(order.id)) addIssue('missing_accrual', order.id);
+  }
+  for (const accrual of accruals) {
+    const order = orders.get(accrual.orderId);
+    if (!order) { addIssue('order_not_found', accrual.orderId, accrual.id); continue; }
+    if (order.status !== 'completed') addIssue('order_not_completed', order.id, accrual.id);
+    if (order.currency !== accrual.currency || order.budgetMinor !== accrual.budgetMinor) {
+      addIssue('source_amount_mismatch', order.id, accrual.id);
+    }
+    if (order.requesterId !== accrual.requesterId || order.providerId !== accrual.providerId ||
+        (order.referralBeneficiaryId ?? null) !== (accrual.referralBeneficiaryId ?? null)) {
+      addIssue('source_party_mismatch', order.id, accrual.id);
+    }
+    try {
+      const expected = calculateCommission({
+        amountMinor: order.budgetMinor,
+        platformRateBps: accrual.platformRateBps,
+        referralRateBps: accrual.referralRateBps
+      });
+      if (expected.platformFeeMinor !== accrual.platformFeeMinor ||
+          expected.referralFeeMinor !== accrual.referralFeeMinor ||
+          expected.providerNetMinor !== accrual.providerNetMinor) {
+        addIssue('accrual_calculation_mismatch', order.id, accrual.id);
+      }
+    } catch {
+      addIssue('invalid_accrual_policy_or_amount', order.id, accrual.id);
+    }
+    const related = adjustments.filter((entry) => entry.orderId === accrual.orderId);
+    const balance = {
+      platformFeeMinor: accrual.platformFeeMinor,
+      referralFeeMinor: accrual.referralFeeMinor,
+      providerNetMinor: accrual.providerNetMinor
+    };
+    for (const adjustment of related) {
+      if (adjustment.relatedEntryId !== accrual.id || adjustment.currency !== accrual.currency ||
+          ![adjustment.platformFeeDeltaMinor, adjustment.referralFeeDeltaMinor, adjustment.providerNetDeltaMinor].every(Number.isSafeInteger) ||
+          BigInt(adjustment.platformFeeDeltaMinor) + BigInt(adjustment.referralFeeDeltaMinor) + BigInt(adjustment.providerNetDeltaMinor) !== 0n) {
+        addIssue('invalid_adjustment_entry', order.id, adjustment.id);
+      }
+      balance.platformFeeMinor += adjustment.platformFeeDeltaMinor;
+      balance.referralFeeMinor += adjustment.referralFeeDeltaMinor;
+      balance.providerNetMinor += adjustment.providerNetDeltaMinor;
+    }
+    if (Object.values(balance).some((value) => !Number.isSafeInteger(value) || value < 0)) {
+      addIssue('adjusted_balance_invalid', order.id, accrual.id);
+    }
+    if (typeof accrual.currency === 'string') {
+      const item = totals.get(accrual.currency) ?? { currency: accrual.currency, platformFeeMinor: 0, referralFeeMinor: 0, providerNetMinor: 0, orderCount: 0 };
+      item.platformFeeMinor += balance.platformFeeMinor;
+      item.referralFeeMinor += balance.referralFeeMinor;
+      item.providerNetMinor += balance.providerNetMinor;
+      item.orderCount += 1;
+      totals.set(accrual.currency, item);
+    }
+  }
+  for (const adjustment of adjustments) {
+    const accrual = accrualByOrder.get(adjustment.orderId);
+    if (!accrual) addIssue('orphan_adjustment', adjustment.orderId, adjustment.id);
+  }
+  return {
+    status: issues.length ? 'review_required' : 'reconciled',
+    summary: {
+      completedOrderCount: orderRows.filter((order) => order.status === 'completed').length,
+      accrualCount: accruals.length,
+      adjustmentCount: adjustments.length,
+      issueCount: issues.length
+    },
+    totals: [...totals.values()],
+    issues
+  };
+}
+
 function orderRequestFingerprint(order, approvalId) {
   const stable = (value) => {
     if (Array.isArray(value)) return value.map(stable);
@@ -151,6 +234,7 @@ export function createStore({
       tasks: new Map(), users: new Map(), audit: new Map(),
       suppliers: new Map(), offers: new Map(), quotes: new Map(), approvals: new Map(), ledger: new AppendOnlyMap(), close() {}
     };
+    memory.reconcileCommissionLedger = () => reconcileCommissionLedger(memory.orders, memory.ledger);
     memory.rateLimits = new Map();
     memory.idempotencyKeys = new Map();
     memory.accrueOrderCommission = ({ orderId, at = new Date().toISOString() }) => {
@@ -603,6 +687,10 @@ export function createStore({
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (7, ?)').run(new Date().toISOString());
   const store = Object.fromEntries(collections.map((name) => [name, new PersistentMap(database, name)]));
   store.commissionPolicy = commissionPolicy;
+  store.reconcileCommissionLedger = () => {
+    store.refresh('orders', 'ledger');
+    return reconcileCommissionLedger(store.orders, store.ledger);
+  };
   store.refresh = (...names) => { for (const name of names.length ? names : collections) store[name]?.refresh(); };
   store.startWorker = (workerId, at = new Date().toISOString()) => {
     database.prepare("INSERT INTO worker_heartbeats(worker_id, status, started_at, last_seen_at) VALUES (?, 'running', ?, ?) ON CONFLICT(worker_id) DO UPDATE SET status='running', started_at=excluded.started_at, last_seen_at=excluded.last_seen_at")
