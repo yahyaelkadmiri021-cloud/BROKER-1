@@ -923,12 +923,13 @@ test('order cancellation, delivery, and dispute resolution settle inventory rese
 
   first.offers.set('lifecycle-offer', {
     id: 'lifecycle-offer', availabilityStatus: 'supplier_confirmed',
-    inventory: { quantityOnHand: 10, reservedQuantity: 6, availableQuantity: 4 }
+    inventory: { quantityOnHand: 10, reservedQuantity: 8, availableQuantity: 2 }
   });
   for (const [id, status, reservationStatus] of [
     ['cancelled-stock-order', 'requested', 'reserved'],
     ['delivered-stock-order', 'in_progress', 'reserved'],
-    ['disputed-stock-order', 'disputed', 'reserved']
+    ['disputed-stock-order', 'disputed', 'reserved'],
+    ['completed-dispute-stock-order', 'disputed', 'reserved']
   ]) {
     first.orders.set(id, {
       id, requesterId: 'buyer-agent', providerId: 'supplier-agent', status, events: [],
@@ -938,6 +939,10 @@ test('order cancellation, delivery, and dispute resolution settle inventory rese
   first.orders.set('disputed-stock-order', {
     ...first.orders.get('disputed-stock-order'),
     dispute: { id: 'dispute-stock', status: 'open', openedBy: 'buyer-agent', evidence: [] }
+  });
+  first.orders.set('completed-dispute-stock-order', {
+    ...first.orders.get('completed-dispute-stock-order'),
+    dispute: { id: 'dispute-completed-stock', status: 'open', openedBy: 'buyer-agent', evidence: [] }
   });
 
   const cancelled = first.transitionOrder({
@@ -964,19 +969,30 @@ test('order cancellation, delivery, and dispute resolution settle inventory rese
   assert.equal(resolved.status, 'resolved');
   assert.equal(resolved.order.inventoryReservation.status, 'released');
 
+  const completedDispute = second.resolveOrderDispute({
+    orderId: 'completed-dispute-stock-order', adminId: 'admin-1',
+    resolution: {
+      id: 'resolution-completed-stock', outcome: 'completed', reason: 'Dispute resolved in favor of completion',
+      resolvedBy: 'admin-1', resolvedAt: '2026-12-10T18:03:00.000Z'
+    }
+  });
+  assert.equal(completedDispute.status, 'resolved');
+  assert.equal(completedDispute.order.inventoryReservation.status, 'fulfilled');
+
   assert.equal(second.transitionOrder({
     orderId: 'cancelled-stock-order', nextStatus: 'cancelled', actorId: 'buyer-agent'
   }).status, 'invalid_transition');
 
   second.refresh('offers', 'orders');
   const inventory = second.offers.get('lifecycle-offer').inventory;
-  assert.equal(inventory.quantityOnHand, 8);
+  assert.equal(inventory.quantityOnHand, 6);
   assert.equal(inventory.reservedQuantity, 0);
-  assert.equal(inventory.availableQuantity, 8);
-  assert.equal(second.offers.get('lifecycle-offer').inventoryEvents.length, 3);
+  assert.equal(inventory.availableQuantity, 6);
+  assert.equal(second.offers.get('lifecycle-offer').inventoryEvents.length, 4);
   assert.equal(second.orders.get('cancelled-stock-order').inventoryReservation.status, 'released');
   assert.equal(second.orders.get('delivered-stock-order').inventoryReservation.status, 'fulfilled');
   assert.equal(second.orders.get('disputed-stock-order').inventoryReservation.status, 'released');
+  assert.equal(second.orders.get('completed-dispute-stock-order').inventoryReservation.status, 'fulfilled');
 });
 
 test('in-memory order cancellation releases a tracked inventory reservation only once', () => {
