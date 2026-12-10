@@ -62,13 +62,23 @@ function reconcileCommissionLedger(orders, ledger) {
   const ledgerRows = [...ledger.values()];
   const accruals = ledgerRows.filter((entry) => entry.type === 'order_commission_accrual');
   const adjustments = ledgerRows.filter((entry) => entry.type === 'commission_adjustment');
-  const accrualByOrder = new Map(accruals.map((entry) => [entry.orderId, entry]));
+  const accrualsByOrder = new Map();
+  for (const entry of accruals) {
+    const group = accrualsByOrder.get(entry.orderId) ?? [];
+    group.push(entry);
+    accrualsByOrder.set(entry.orderId, group);
+  }
+  const accrualByOrder = new Map([...accrualsByOrder].map(([orderId, entries]) => [orderId, entries[0]]));
   const issues = [];
   const totals = new Map();
   const addIssue = (code, orderId, entryId = null) => issues.push({ code, orderId, ...(entryId ? { entryId } : {}) });
 
   for (const order of orderRows) {
-    if (order.status === 'completed' && !accrualByOrder.has(order.id)) addIssue('missing_accrual', order.id);
+    const matching = accrualsByOrder.get(order.id) ?? [];
+    if (order.status === 'completed' && matching.length === 0) addIssue('missing_accrual', order.id);
+    if (matching.length > 1) {
+      for (const duplicate of matching.slice(1)) addIssue('duplicate_accrual', order.id, duplicate.id);
+    }
   }
   for (const accrual of accruals) {
     const order = orders.get(accrual.orderId);
@@ -96,6 +106,7 @@ function reconcileCommissionLedger(orders, ledger) {
       addIssue('invalid_accrual_policy_or_amount', order.id, accrual.id);
     }
     const related = adjustments.filter((entry) => entry.orderId === accrual.orderId);
+    if (accrualsByOrder.get(accrual.orderId)?.[0]?.id !== accrual.id) continue;
     const balance = {
       platformFeeMinor: accrual.platformFeeMinor,
       referralFeeMinor: accrual.referralFeeMinor,
