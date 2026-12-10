@@ -1190,5 +1190,6 @@ test('commission reconciliation preserves exact aggregate totals beyond safe int
   }
   const result = store.reconcileCommissionLedger();
   assert.ok(result.issues.some((issue) => issue.code === 'aggregate_total_unsafe'));
+  assert.equal(result.status, 'review_required');
   assert.equal(result.totals[0].platformFeeMinor, '18014398509481982');
 });
