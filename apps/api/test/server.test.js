@@ -196,15 +196,20 @@ test('health endpoint reports worker availability without exposing worker identi
 
 test('supplier onboarding creates private supplier records and draft offers', async (t) => {
   const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
   const store = createStore();
-  const server = createApiServer({ store });
+  const owner = { id: 'owner-1', email: 'owner@example.com', role: 'member' };
+  store.users.set(owner.id, owner);
+  const secret = 'supplier-onboarding-test-secret-at-least-32';
+  const authHeaders = { 'content-type': 'application/json', authorization: 'Bearer ' + issueToken(owner, secret) };
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
   const base = `http://127.0.0.1:${server.address().port}`;
 
   const supplierResponse = await fetch(base + '/api/v1/suppliers', {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ ownerId: 'owner-1', name: 'Atlas Repairs', category: 'home-services', countryCode: 'MA', serviceAreas: ['Ben Guerir'] })
+    method: 'POST', headers: authHeaders,
+    body: JSON.stringify({ name: 'Atlas Repairs', category: 'home-services', countryCode: 'MA', serviceAreas: ['Ben Guerir'] })
   });
   assert.equal(supplierResponse.status, 201);
   const supplier = await supplierResponse.json();
@@ -223,7 +228,7 @@ test('supplier onboarding creates private supplier records and draft offers', as
   assert.deepEqual((await publicAfterVerification.json()).map((item) => item.id), ['supplier-public']);
 
   const offerResponse = await fetch(base + '/api/v1/offers', {
-    method: 'POST', headers: { 'content-type': 'application/json' },
+    method: 'POST', headers: authHeaders,
     body: JSON.stringify({
       supplierId: supplier.id, title: 'Electrical repair', description: 'On-site electrical repair',
       category: 'home-services', offerType: 'physical_service', priceMinor: 15000, currency: 'MAD',
