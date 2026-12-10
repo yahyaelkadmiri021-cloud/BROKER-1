@@ -155,12 +155,44 @@ export function createStore({ dbPath = null } = {}) {
       if (order.budgetMinor > approval.maxTotalMinor || order.currency !== approval.currency) {
         const error = new Error('order exceeds approval limits'); error.code = 'approval_limit_exceeded'; throw error;
       }
-      if (!memory.insertUnique('orders', order.id, order)) {
+      let orderToSave = order;
+      let reservedOffer = null;
+      if (order.offerId) {
+        const offer = memory.offers.get(order.offerId);
+        if (offer?.inventory) {
+          const quantity = order.quantity;
+          const inventory = offer.inventory;
+          const onHand = inventory.quantityOnHand;
+          const reserved = inventory.reservedQuantity ?? 0;
+          const available = inventory.availableQuantity ?? (onHand - reserved);
+          if (!Number.isSafeInteger(quantity) || quantity < 1 ||
+              !Number.isSafeInteger(onHand) || !Number.isSafeInteger(reserved) ||
+              !Number.isSafeInteger(available) || available < quantity) {
+            const error = new Error('insufficient tracked inventory'); error.code = 'insufficient_inventory'; throw error;
+          }
+          const nextReserved = reserved + quantity;
+          const nextAvailable = onHand - nextReserved;
+          reservedOffer = {
+            ...offer,
+            inventory: { ...inventory, reservedQuantity: nextReserved, availableQuantity: nextAvailable, updatedAt: at },
+            availabilityStatus: nextAvailable === 0 ? 'unavailable' : offer.availabilityStatus,
+            updatedAt: at,
+            inventoryEvents: [...(offer.inventoryEvents ?? []), {
+              type: 'inventory.reserved', orderId: order.id, quantity,
+              previousReservedQuantity: reserved, reservedQuantity: nextReserved,
+              availableQuantity: nextAvailable, actorId: principalId, at
+            }]
+          };
+          orderToSave = { ...order, inventoryReservation: { offerId: offer.id, quantity, status: 'reserved', reservedAt: at } };
+        }
+      }
+      if (!memory.insertUnique('orders', orderToSave.id, orderToSave)) {
         const error = new Error('order already exists'); error.code = 'order_exists'; throw error;
       }
+      if (reservedOffer) memory.offers.set(reservedOffer.id, reservedOffer);
       memory.approvals.set(approvalId, { ...approval, status: 'used', usedAt: at });
-      memory.idempotencyKeys.set(key, { resourceId: order.id, requestHash, createdAt: at });
-      return { duplicate: false, order };
+      memory.idempotencyKeys.set(key, { resourceId: orderToSave.id, requestHash, createdAt: at });
+      return { duplicate: false, order: orderToSave };
     };
     memory.transitionOrder = ({ orderId, nextStatus, actorId, at = new Date().toISOString() }) => {
       const order = memory.orders.get(orderId);
@@ -908,8 +940,42 @@ export function createStore({ dbPath = null } = {}) {
       if (order.budgetMinor > approval.maxTotalMinor || order.currency !== approval.currency) {
         const error = new Error('order exceeds approval limits'); error.code = 'approval_limit_exceeded'; throw error;
       }
+      let orderToSave = order;
+      let reservedOffer = null;
+      if (order.offerId) {
+        const offerRow = database.prepare("SELECT value FROM records WHERE collection = 'offers' AND id = ?").get(order.offerId);
+        const offer = offerRow ? JSON.parse(offerRow.value) : null;
+        if (offer?.inventory) {
+          const quantity = order.quantity;
+          const inventory = offer.inventory;
+          const onHand = inventory.quantityOnHand;
+          const reserved = inventory.reservedQuantity ?? 0;
+          const available = inventory.availableQuantity ?? (onHand - reserved);
+          if (!Number.isSafeInteger(quantity) || quantity < 1 ||
+              !Number.isSafeInteger(onHand) || !Number.isSafeInteger(reserved) ||
+              !Number.isSafeInteger(available) || available < quantity) {
+            const error = new Error('insufficient tracked inventory'); error.code = 'insufficient_inventory'; throw error;
+          }
+          const nextReserved = reserved + quantity;
+          const nextAvailable = onHand - nextReserved;
+          reservedOffer = {
+            ...offer,
+            inventory: { ...inventory, reservedQuantity: nextReserved, availableQuantity: nextAvailable, updatedAt: at },
+            availabilityStatus: nextAvailable === 0 ? 'unavailable' : offer.availabilityStatus,
+            updatedAt: at,
+            inventoryEvents: [...(offer.inventoryEvents ?? []), {
+              type: 'inventory.reserved', orderId: order.id, quantity,
+              previousReservedQuantity: reserved, reservedQuantity: nextReserved,
+              availableQuantity: nextAvailable, actorId: principalId, at
+            }]
+          };
+          orderToSave = { ...order, inventoryReservation: { offerId: offer.id, quantity, status: 'reserved', reservedAt: at } };
+          database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'offers' AND id = ?")
+            .run(JSON.stringify(reservedOffer), at, offer.id);
+        }
+      }
       const inserted = database.prepare("INSERT INTO records(collection, id, value, updated_at) VALUES ('orders', ?, ?, ?) ON CONFLICT(collection, id) DO NOTHING")
-        .run(order.id, JSON.stringify(order), at);
+        .run(orderToSave.id, JSON.stringify(orderToSave), at);
       if (inserted.changes === 0) {
         const error = new Error('order already exists'); error.code = 'order_exists'; throw error;
       }
@@ -919,9 +985,10 @@ export function createStore({ dbPath = null } = {}) {
       database.prepare('INSERT INTO idempotency_keys(scope, idem_key, resource_id, request_hash, created_at) VALUES (?, ?, ?, ?, ?)')
         .run(scope, idempotencyKey, order.id, requestHash, at);
       database.exec('COMMIT');
-      store.orders.set(order.id, order);
+      store.orders.set(orderToSave.id, orderToSave);
+      if (reservedOffer) store.offers.set(reservedOffer.id, reservedOffer);
       store.approvals.set(approvalId, usedApproval);
-      return { duplicate: false, order };
+      return { duplicate: false, order: orderToSave };
     } catch (error) {
       try { database.exec('ROLLBACK'); } catch {}
       throw error;
