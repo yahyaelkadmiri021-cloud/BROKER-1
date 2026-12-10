@@ -20,3 +20,21 @@ test('calculates fees in integer minor currency units', () => {
   });
   assert.throws(() => calculateCommission({ amountMinor: 100, platformRateBps: 9000, referralRateBps: 2000 }), /cannot exceed/);
 });
+
+test('commission calculation stays exact for maximum safe minor-unit amounts', () => {
+  const amountMinor = Number.MAX_SAFE_INTEGER;
+  const result = calculateCommission({
+    amountMinor, platformRateBps: 3333, referralRateBps: 2222
+  });
+  const amount = BigInt(amountMinor);
+  const platformFeeMinor = Number(amount * 3333n / 10000n);
+  const referralFeeMinor = Number(amount * 2222n / 10000n);
+  assert.deepEqual(result, {
+    amountMinor, platformFeeMinor, referralFeeMinor,
+    providerNetMinor: amountMinor - platformFeeMinor - referralFeeMinor
+  });
+  assert.equal(
+    BigInt(result.platformFeeMinor) + BigInt(result.referralFeeMinor) + BigInt(result.providerNetMinor),
+    amount
+  );
+});
