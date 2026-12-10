@@ -140,6 +140,27 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         return send(response, 200, { id: request.user.id, email: request.user.email, role: request.user.role });
       }
+      if (request.method === 'POST' && url.pathname === '/api/v1/admin/ledger/adjustments') {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        if (request.user.role !== 'admin') return send(response, 403, { error: 'admin_required' });
+        const body = await readJson(request);
+        const result = store.appendCommissionAdjustment({
+          orderId: body.orderId,
+          idempotencyKey: request.headers['idempotency-key'] ?? body.idempotencyKey,
+          platformFeeDeltaMinor: body.platformFeeDeltaMinor,
+          referralFeeDeltaMinor: body.referralFeeDeltaMinor,
+          providerNetDeltaMinor: body.providerNetDeltaMinor,
+          reason: body.reason,
+          adminId: request.user.id
+        });
+        if (result.status === 'recorded') return send(response, 201, result.entry);
+        if (result.status === 'already_recorded') return send(response, 200, result.entry);
+        if (result.status === 'accrual_not_found') return send(response, 404, { error: result.status });
+        if (result.status === 'idempotency_conflict' || result.status === 'adjustment_would_make_balance_negative') {
+          return send(response, 409, { error: result.status });
+        }
+        return send(response, 422, { error: result.status });
+      }
       if (request.method === 'GET' && url.pathname === '/api/v1/admin/ledger') {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         if (request.user.role !== 'admin') return send(response, 403, { error: 'admin_required' });
