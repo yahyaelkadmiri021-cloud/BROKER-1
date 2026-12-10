@@ -96,7 +96,17 @@ class PersistentMap extends Map {
   }
 }
 
-export function createStore({ dbPath = null } = {}) {
+export function createStore({
+  dbPath = null,
+  commissionRates = { platformRateBps: 1000, referralRateBps: 0 }
+} = {}) {
+  const { platformRateBps, referralRateBps } = commissionRates;
+  if (!Number.isInteger(platformRateBps) || platformRateBps < 0 || platformRateBps > 10000 ||
+      !Number.isInteger(referralRateBps) || referralRateBps < 0 || referralRateBps > 10000 ||
+      platformRateBps + referralRateBps > 10000) {
+    throw new TypeError('commissionRates must contain valid integer basis-point rates totaling at most 10000');
+  }
+  const commissionPolicy = Object.freeze({ platformRateBps, referralRateBps }); {
   if (!dbPath) {
     const memory = {
       agents: new Map(), listings: new Map(), orders: new Map(),
@@ -105,15 +115,14 @@ export function createStore({ dbPath = null } = {}) {
     };
     memory.rateLimits = new Map();
     memory.idempotencyKeys = new Map();
-    memory.accrueOrderCommission = ({ orderId, platformRateBps = 1000, referralRateBps = 0, referralBeneficiaryId = null, at = new Date().toISOString() }) => {
+    memory.accrueOrderCommission = ({ orderId, at = new Date().toISOString() }) => {
       const order = memory.orders.get(orderId);
       if (!order) return { status: 'order_not_found' };
       if (order.status !== 'completed') return { status: 'order_not_completed' };
       if (!Number.isSafeInteger(order.budgetMinor) || order.budgetMinor < 0 ||
           typeof order.currency !== 'string' || !/^[A-Z]{3}$/.test(order.currency)) return { status: 'invalid_order_amount' };
-      if (!Number.isInteger(platformRateBps) || platformRateBps < 0 || platformRateBps > 10000 ||
-          !Number.isInteger(referralRateBps) || referralRateBps < 0 || referralRateBps > 10000 ||
-          platformRateBps + referralRateBps > 10000) return { status: 'invalid_commission_rates' };
+      const { platformRateBps, referralRateBps } = commissionPolicy;
+      const referralBeneficiaryId = order.referralBeneficiaryId ?? null;
       if (referralRateBps > 0 && (typeof referralBeneficiaryId !== 'string' || !referralBeneficiaryId)) return { status: 'referral_beneficiary_required' };
       const id = 'commission:' + orderId;
       const existing = memory.ledger.get(id);
@@ -502,6 +511,7 @@ export function createStore({ dbPath = null } = {}) {
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (6, ?)').run(new Date().toISOString());
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (7, ?)').run(new Date().toISOString());
   const store = Object.fromEntries(collections.map((name) => [name, new PersistentMap(database, name)]));
+  store.commissionPolicy = commissionPolicy;
   store.refresh = (...names) => { for (const name of names.length ? names : collections) store[name]?.refresh(); };
   store.startWorker = (workerId, at = new Date().toISOString()) => {
     database.prepare("INSERT INTO worker_heartbeats(worker_id, status, started_at, last_seen_at) VALUES (?, 'running', ?, ?) ON CONFLICT(worker_id) DO UPDATE SET status='running', started_at=excluded.started_at, last_seen_at=excluded.last_seen_at")
@@ -525,7 +535,7 @@ export function createStore({ dbPath = null } = {}) {
       staleAfterMs
     };
   };
-  store.accrueOrderCommission = ({ orderId, platformRateBps = 1000, referralRateBps = 0, referralBeneficiaryId = null, at = new Date().toISOString() }) => {
+  store.accrueOrderCommission = ({ orderId, at = new Date().toISOString() }) => {
     database.exec('BEGIN IMMEDIATE');
     try {
       const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
@@ -536,11 +546,8 @@ export function createStore({ dbPath = null } = {}) {
           typeof order.currency !== 'string' || !/^[A-Z]{3}$/.test(order.currency)) {
         database.exec('COMMIT'); return { status: 'invalid_order_amount' };
       }
-      if (!Number.isInteger(platformRateBps) || platformRateBps < 0 || platformRateBps > 10000 ||
-          !Number.isInteger(referralRateBps) || referralRateBps < 0 || referralRateBps > 10000 ||
-          platformRateBps + referralRateBps > 10000) {
-        database.exec('COMMIT'); return { status: 'invalid_commission_rates' };
-      }
+      const { platformRateBps, referralRateBps } = commissionPolicy;
+      const referralBeneficiaryId = order.referralBeneficiaryId ?? null;
       if (referralRateBps > 0 && (typeof referralBeneficiaryId !== 'string' || !referralBeneficiaryId)) {
         database.exec('COMMIT'); return { status: 'referral_beneficiary_required' };
       }
