@@ -24,7 +24,7 @@ Last verified code slice: supplier catalog, quote, approval, and approved-order 
 - Procurement order creation requires an approval and an `Idempotency-Key`.
 - Approval consumption, order persistence, and idempotency-key recording are atomic in SQLite. Replays return the original order; a different key cannot reuse a consumed approval.
 - Supplier-side order acceptance and fulfillment transitions are separated from buyer-side completion.
-- Inventory reservations are settled atomically on cancellation/decline (released) and delivery or dispute resolution as completed (fulfilled); the SQLite lifecycle regression covers both dispute outcomes.
+- Inventory reservations are settled atomically on cancellation/decline (released) and delivery or dispute resolution as completed (fulfilled); SQLite lifecycle regressions cover both dispute outcomes and reject duplicate resolution across independent store instances.
 - Audit events are recorded for supplier application/verification, offer creation/publication, quote creation/approval, and procurement order creation. Audit-log reads require authentication; members can read only their own events, while administrators can review all events.
 - Dashboard supplier application and draft offer workflows.
 
