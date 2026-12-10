@@ -940,3 +940,54 @@ test('in-memory order cancellation releases a tracked inventory reservation only
   }).status, 'invalid_transition');
   assert.equal(store.offers.get('memory-stock-offer').inventoryEvents.length, 1);
 });
+
+test('commission accrual is created once only for completed orders in memory', () => {
+  const store = createStore();
+  store.orders.set('ledger-order', {
+    id: 'ledger-order', status: 'in_progress', budgetMinor: 10000,
+    currency: 'MAD', requesterId: 'buyer-1', providerId: 'supplier-1'
+  });
+  assert.equal(store.accrueOrderCommission({ orderId: 'ledger-order' }).status, 'order_not_completed');
+  store.orders.set('ledger-order', { ...store.orders.get('ledger-order'), status: 'completed' });
+  const accrued = store.accrueOrderCommission({
+    orderId: 'ledger-order', platformRateBps: 1000, referralRateBps: 500,
+    referralBeneficiaryId: 'partner-1', at: '2026-12-10T18:00:00.000Z'
+  });
+  assert.equal(accrued.status, 'accrued');
+  assert.equal(accrued.entry.platformFeeMinor, 1000);
+  assert.equal(accrued.entry.referralFeeMinor, 500);
+  assert.equal(accrued.entry.providerNetMinor, 8500);
+  assert.equal(accrued.entry.status, 'accrued_unpaid');
+  assert.equal(store.accrueOrderCommission({ orderId: 'ledger-order' }).status, 'already_accrued');
+  assert.equal(store.ledger.size, 1);
+});
+
+test('SQLite commission accrual is atomic and idempotent across store instances', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-commission-ledger-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+  first.orders.set('ledger-sql-order', {
+    id: 'ledger-sql-order', status: 'completed', budgetMinor: 25000,
+    currency: 'USD', requesterId: 'buyer-2', providerId: 'supplier-2'
+  });
+  const result = first.accrueOrderCommission({
+    orderId: 'ledger-sql-order', platformRateBps: 1000,
+    referralRateBps: 2000, referralBeneficiaryId: 'partner-2',
+    at: '2026-12-10T18:01:00.000Z'
+  });
+  assert.equal(result.status, 'accrued');
+  const replay = second.accrueOrderCommission({
+    orderId: 'ledger-sql-order', platformRateBps: 3000,
+    at: '2026-12-10T18:02:00.000Z'
+  });
+  assert.equal(replay.status, 'already_accrued');
+  assert.equal(replay.entry.platformFeeMinor, 2500);
+  assert.equal(replay.entry.referralFeeMinor, 5000);
+  assert.equal(replay.entry.providerNetMinor, 17500);
+  assert.equal(replay.entry.status, 'accrued_unpaid');
+  second.refresh('ledger');
+  assert.equal(second.ledger.size, 1);
+});
