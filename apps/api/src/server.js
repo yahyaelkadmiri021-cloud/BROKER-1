@@ -150,7 +150,15 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       if (request.method === 'POST' && commissionAccrualRetryMatch) {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         if (request.user.role !== 'admin') return send(response, 403, { error: 'admin_required' });
-        const orderId = decodeURIComponent(commissionAccrualRetryMatch[1]);
+        let orderId;
+        try {
+          orderId = decodeURIComponent(commissionAccrualRetryMatch[1]);
+        } catch {
+          return send(response, 400, { error: 'invalid_order_id_encoding' });
+        }
+        if (!orderId || /[\\/\\\\\\u0000-\\u001f\\u007f]/.test(orderId)) {
+          return send(response, 400, { error: 'invalid_order_id' });
+        }
         const order = store.orders.get(orderId);
         if (!order) return send(response, 404, { error: 'order_not_found' });
         if (order.status !== 'completed') return send(response, 409, { error: 'order_not_completed' });
