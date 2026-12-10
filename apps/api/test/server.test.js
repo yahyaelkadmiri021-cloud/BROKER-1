@@ -1105,3 +1105,47 @@ test('task claim cannot use an agent owned by another account', async (t) => {
   assert.equal(store.tasks.get('claimable-task').status, 'open');
   assert.equal(store.tasks.get('claimable-task').assignedTo, null);
 });
+
+
+test('orchestration runs are private to their authenticated owner for listing, reading, and cancellation', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const secret = 'orchestration-tenant-test-secret-at-least-32-characters';
+  const memberA = { id: 'orchestration-member-a', email: 'orchestration-a@example.com', role: 'member' };
+  const memberB = { id: 'orchestration-member-b', email: 'orchestration-b@example.com', role: 'member' };
+  store.users.set(memberA.id, memberA);
+  store.users.set(memberB.id, memberB);
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const base = `http://127.0.0.1:${server.address().port}/api/v1`;
+  const headersFor = (user) => ({
+    authorization: 'Bearer ' + issueToken(user, secret),
+    'content-type': 'application/json'
+  });
+
+  const created = await fetch(base + '/orchestrations', {
+    method: 'POST', headers: headersFor(memberA),
+    body: JSON.stringify({ prompt: 'Prepare a supplier discovery plan' })
+  });
+  assert.equal(created.status, 202);
+  const run = await created.json();
+  assert.equal(run.ownerId, memberA.id);
+
+  const ownerRuns = await fetch(base + '/orchestrations', { headers: headersFor(memberA) });
+  assert.deepEqual((await ownerRuns.json()).map((item) => item.id), [run.id]);
+  const otherRuns = await fetch(base + '/orchestrations', { headers: headersFor(memberB) });
+  assert.deepEqual(await otherRuns.json(), []);
+
+  const otherRead = await fetch(base + '/orchestrations/' + run.id, { headers: headersFor(memberB) });
+  assert.equal(otherRead.status, 403);
+  assert.deepEqual(await otherRead.json(), { error: 'orchestration_not_owned_by_user' });
+
+  const otherCancel = await fetch(base + '/orchestrations/' + run.id + '/cancel', {
+    method: 'POST', headers: headersFor(memberB)
+  });
+  assert.equal(otherCancel.status, 404);
+  assert.equal(store.tasks.get(run.id).status, 'queued');
+});
