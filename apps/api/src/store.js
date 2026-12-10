@@ -112,12 +112,18 @@ class PersistentMap extends Map {
     return super.set(id, value);
   }
   delete(id) {
-    if (this.collection === 'ledger' && this.has(id)) throw new Error('ledger is append-only');
+    if (this.collection === 'ledger') {
+      const existing = this.database.prepare('SELECT 1 AS found FROM records WHERE collection = ? AND id = ?').get(this.collection, id);
+      if (existing) throw new Error('ledger is append-only');
+    }
     this.database.prepare('DELETE FROM records WHERE collection = ? AND id = ?').run(this.collection, id);
     return super.delete(id);
   }
   clear() {
-    if (this.collection === 'ledger' && this.size) throw new Error('ledger is append-only');
+    if (this.collection === 'ledger') {
+      const existing = this.database.prepare('SELECT 1 AS found FROM records WHERE collection = ? LIMIT 1').get(this.collection);
+      if (existing) throw new Error('ledger is append-only');
+    }
     this.database.prepare('DELETE FROM records WHERE collection = ?').run(this.collection);
     return super.clear();
   }
