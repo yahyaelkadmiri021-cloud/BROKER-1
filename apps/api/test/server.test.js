@@ -1186,3 +1186,39 @@ test('authenticated supplier onboarding binds ownership to the verified session 
   assert.equal(supplier.ownerId, owner.id);
   assert.notEqual(supplier.ownerId, victim.id);
 });
+
+
+test('procurement quotes, approvals, and quote-backed orders always require an authenticated principal', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const store = createStore();
+  const server = createApiServer({ store, requireAuth: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const base = `http://127.0.0.1:${server.address().port}/api/v1`;
+  const headers = { 'content-type': 'application/json' };
+
+  const quote = await fetch(base + '/quotes', {
+    method: 'POST', headers,
+    body: JSON.stringify({ offerId: 'any-offer', agentId: 'victim-agent', principalId: 'victim-user', quantity: 1 })
+  });
+  assert.equal(quote.status, 401);
+  assert.deepEqual(await quote.json(), { error: 'authentication_required' });
+
+  const approval = await fetch(base + '/approvals', {
+    method: 'POST', headers,
+    body: JSON.stringify({ quoteId: 'victim-quote', principalId: 'victim-user', maxTotalMinor: 10000, currency: 'MAD' })
+  });
+  assert.equal(approval.status, 401);
+  assert.deepEqual(await approval.json(), { error: 'authentication_required' });
+
+  const order = await fetch(base + '/orders', {
+    method: 'POST', headers: { ...headers, 'idempotency-key': 'attacker-order-001' },
+    body: JSON.stringify({ quoteId: 'victim-quote', approvalId: 'victim-approval', principalId: 'victim-user' })
+  });
+  assert.equal(order.status, 401);
+  assert.deepEqual(await order.json(), { error: 'authentication_required' });
+  assert.equal(store.quotes.size, 0);
+  assert.equal(store.approvals.size, 0);
+  assert.equal(store.orders.size, 0);
+});
