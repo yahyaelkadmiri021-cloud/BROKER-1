@@ -1449,6 +1449,12 @@ test('commission accrual recovery endpoint is admin-only and idempotent', async 
   assert.equal((await fetch(base + 'accrual-retry-order', { method: 'POST', headers: headers(member) })).status, 403);
   assert.equal((await fetch(base + 'missing-order', { method: 'POST', headers: headers(admin) })).status, 404);
   assert.equal((await fetch(base + 'accrual-retry-pending', { method: 'POST', headers: headers(admin) })).status, 409);
+  const reconciliationUrl = `http://127.0.0.1:${server.address().port}/api/v1/admin/ledger/reconciliation`;
+  const beforeRetry = await fetch(reconciliationUrl, { headers: headers(admin) });
+  assert.equal(beforeRetry.status, 200);
+  assert.ok((await beforeRetry.json()).issues.some((issue) =>
+    issue.code === 'missing_accrual' && issue.orderId === 'accrual-retry-order'
+  ));
   const created = await fetch(base + 'accrual-retry-order', { method: 'POST', headers: headers(admin) });
   assert.equal(created.status, 201);
   const first = await created.json();
@@ -1457,6 +1463,11 @@ test('commission accrual recovery endpoint is admin-only and idempotent', async 
   const replay = await fetch(base + 'accrual-retry-order', { method: 'POST', headers: headers(admin) });
   assert.equal(replay.status, 200);
   assert.equal((await replay.json()).status, 'already_accrued');
+  const afterRetry = await fetch(reconciliationUrl, { headers: headers(admin) });
+  assert.equal(afterRetry.status, 200);
+  const reconciled = await afterRetry.json();
+  assert.equal(reconciled.status, 'reconciled');
+  assert.equal(reconciled.summary.issueCount, 0);
   assert.equal(store.ledger.size, 1);
   assert.ok([...store.audit.values()].some((event) => event.action === 'commission_ledger.accrual_retried' && event.userId === admin.id));
 });
