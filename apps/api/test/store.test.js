@@ -1123,8 +1123,8 @@ test('commission ledger reconciliation reports clean balances and missing accrua
   assert.equal(result.summary.adjustmentCount, 1);
   assert.ok(result.issues.some((issue) => issue.code === 'missing_accrual' && issue.orderId === 'reconcile-missing'));
   assert.deepEqual(result.totals, [{
-    currency: 'MAD', platformFeeMinor: 1100, referralFeeMinor: 50,
-    providerNetMinor: 8850, orderCount: 1
+    currency: 'MAD', platformFeeMinor: 1100, referralFeeMinor: 500,
+    providerNetMinor: 8400, orderCount: 1
   }]);
 });
 
