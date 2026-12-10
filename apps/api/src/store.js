@@ -67,6 +67,24 @@ function orderRequestFingerprint(order, approvalId) {
   return createHash('sha256').update(JSON.stringify(stable({ approvalId, order: request }))).digest('hex');
 }
 
+class AppendOnlyMap extends Map {
+  set(id, value) {
+    if (this.has(id)) {
+      if (JSON.stringify(this.get(id)) === JSON.stringify(value)) return this;
+      throw new Error('ledger is append-only');
+    }
+    return super.set(id, value);
+  }
+  delete(id) {
+    if (this.has(id)) throw new Error('ledger is append-only');
+    return false;
+  }
+  clear() {
+    if (this.size) throw new Error('ledger is append-only');
+    return super.clear();
+  }
+}
+
 class PersistentMap extends Map {
   constructor(database, collection) {
     super();
@@ -77,15 +95,29 @@ class PersistentMap extends Map {
   }
   set(id, value) {
     if (typeof id !== 'string' || !id) throw new TypeError('record id must be a non-empty string');
+    const serialized = JSON.stringify(value);
+    if (this.collection === 'ledger') {
+      const existing = this.database.prepare('SELECT value FROM records WHERE collection = ? AND id = ?').get(this.collection, id);
+      if (existing) {
+        if (existing.value !== serialized) throw new Error('ledger is append-only');
+        super.set(id, value);
+        return this;
+      }
+      this.database.prepare('INSERT INTO records(collection, id, value, updated_at) VALUES (?, ?, ?, ?)')
+        .run(this.collection, id, serialized, new Date().toISOString());
+      return super.set(id, value);
+    }
     this.database.prepare('INSERT INTO records(collection, id, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(collection, id) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at')
-      .run(this.collection, id, JSON.stringify(value), new Date().toISOString());
+      .run(this.collection, id, serialized, new Date().toISOString());
     return super.set(id, value);
   }
   delete(id) {
+    if (this.collection === 'ledger' && this.has(id)) throw new Error('ledger is append-only');
     this.database.prepare('DELETE FROM records WHERE collection = ? AND id = ?').run(this.collection, id);
     return super.delete(id);
   }
   clear() {
+    if (this.collection === 'ledger' && this.size) throw new Error('ledger is append-only');
     this.database.prepare('DELETE FROM records WHERE collection = ?').run(this.collection);
     return super.clear();
   }
@@ -111,7 +143,7 @@ export function createStore({
     const memory = {
       agents: new Map(), listings: new Map(), orders: new Map(),
       tasks: new Map(), users: new Map(), audit: new Map(),
-      suppliers: new Map(), offers: new Map(), quotes: new Map(), approvals: new Map(), ledger: new Map(), close() {}
+      suppliers: new Map(), offers: new Map(), quotes: new Map(), approvals: new Map(), ledger: new AppendOnlyMap(), close() {}
     };
     memory.rateLimits = new Map();
     memory.idempotencyKeys = new Map();
