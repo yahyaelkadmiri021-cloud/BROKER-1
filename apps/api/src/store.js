@@ -29,8 +29,9 @@ function applyInventoryReservationTransition(order, nextStatus, actorId, at, off
   const onHand = inventory.quantityOnHand;
   const reserved = inventory.reservedQuantity ?? 0;
   if (!Number.isSafeInteger(quantity) || quantity < 1 ||
-      !Number.isSafeInteger(onHand) || !Number.isSafeInteger(reserved) ||
-      reserved < quantity || onHand < quantity) {
+      !Number.isSafeInteger(onHand) || onHand < 0 ||
+      !Number.isSafeInteger(reserved) || reserved < quantity ||
+      reserved > onHand || onHand < quantity) {
     const error = new Error('inventory reservation is inconsistent with offer stock');
     error.code = 'inventory_reservation_inconsistent';
     throw error;
@@ -469,9 +470,10 @@ export function createStore({
           const inventory = offer.inventory;
           const onHand = inventory.quantityOnHand;
           const reserved = inventory.reservedQuantity ?? 0;
-          const available = inventory.availableQuantity ?? (onHand - reserved);
+          const available = onHand - reserved;
           if (!Number.isSafeInteger(quantity) || quantity < 1 ||
-              !Number.isSafeInteger(onHand) || !Number.isSafeInteger(reserved) ||
+              !Number.isSafeInteger(onHand) || onHand < 0 ||
+              !Number.isSafeInteger(reserved) || reserved < 0 || reserved > onHand ||
               !Number.isSafeInteger(available) || available < quantity) {
             const error = new Error('insufficient tracked inventory'); error.code = 'insufficient_inventory'; throw error;
           }
@@ -1409,9 +1411,10 @@ export function createStore({
           const inventory = offer.inventory;
           const onHand = inventory.quantityOnHand;
           const reserved = inventory.reservedQuantity ?? 0;
-          const available = inventory.availableQuantity ?? (onHand - reserved);
+          const available = onHand - reserved;
           if (!Number.isSafeInteger(quantity) || quantity < 1 ||
-              !Number.isSafeInteger(onHand) || !Number.isSafeInteger(reserved) ||
+              !Number.isSafeInteger(onHand) || onHand < 0 ||
+              !Number.isSafeInteger(reserved) || reserved < 0 || reserved > onHand ||
               !Number.isSafeInteger(available) || available < quantity) {
             const error = new Error('insufficient tracked inventory'); error.code = 'insufficient_inventory'; throw error;
           }
