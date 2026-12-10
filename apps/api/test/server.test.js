@@ -1019,3 +1019,49 @@ test('public agent discovery omits private owner and endpoint fields', async (t)
   assert.equal(JSON.stringify(profiles).includes('private-owner-id'), false);
   assert.equal(JSON.stringify(profiles).includes('private.example.test'), false);
 });
+
+
+test('authenticated agent creation binds ownership to the token, never the request body', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const owner = { id: 'agent-owner', email: 'agent-owner@example.com', role: 'member' };
+  const attacker = { id: 'agent-attacker', email: 'agent-attacker@example.com', role: 'member' };
+  const secret = 'agent-owner-binding-test-secret-at-least-32';
+  store.users.set(owner.id, owner);
+  store.users.set(attacker.id, attacker);
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const base = `http://127.0.0.1:${server.address().port}/api/v1/agents`;
+  const body = {
+    id: 'owner-bound-agent',
+    name: 'Owner Bound Agent',
+    description: 'A test agent',
+    endpoint: 'https://private.example.test/agent',
+    capabilities: ['supplier.search'],
+    ownerId: attacker.id
+  };
+
+  assert.equal((await fetch(base, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  })).status, 401);
+
+  const response = await fetch(base, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Bearer ' + issueToken(owner, secret)
+    },
+    body: JSON.stringify(body)
+  });
+  assert.equal(response.status, 201);
+  const created = await response.json();
+  assert.equal(created.ownerId, owner.id);
+  assert.equal(store.agents.get(body.id).ownerId, owner.id);
+  assert.equal(store.agents.get(body.id).endpoint, body.endpoint);
+  assert.equal(store.agents.get(body.id).ownerId === attacker.id, false);
+});
