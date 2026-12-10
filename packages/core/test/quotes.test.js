@@ -71,6 +71,15 @@ test('rejects malformed source offer money, identity, currency, and availability
   }
 });
 
+test('refuses to create a quote when supplier availability is explicitly unavailable', () => {
+  assert.throws(() => createQuote({
+    id: 'unavailable-quote',
+    offer: { ...offer, availabilityStatus: 'unavailable' },
+    principalId: 'principal-1', agentId: 'agent-1',
+    now: '2026-12-08T12:00:00.000Z'
+  }), /unavailable offer/);
+});
+
 test('rejects malformed offer price expiry instead of throwing a date conversion error', () => {
   assert.throws(() => createQuote({
     id: 'invalid-expiry', offer: { ...offer, priceValidUntil: 'not-a-date' },
