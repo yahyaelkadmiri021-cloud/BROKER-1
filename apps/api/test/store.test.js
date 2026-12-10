@@ -185,8 +185,9 @@ test('insertUnique prevents record ID collisions across persistent store instanc
   const directory = await mkdtemp(join(tmpdir(), 'broker-insert-unique-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const dbPath = join(directory, 'broker.sqlite');
-  const first = createStore({ dbPath });
-  const second = createStore({ dbPath });
+  const commissionRates = { platformRateBps: 1000, referralRateBps: 2000 };
+  const first = createStore({ dbPath, commissionRates });
+  const second = createStore({ dbPath, commissionRates });
   t.after(() => { first.close(); second.close(); });
   assert.equal(first.insertUnique('orders', 'same-order', {
     id: 'same-order', description: 'original order'
