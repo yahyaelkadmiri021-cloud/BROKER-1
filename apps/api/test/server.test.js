@@ -990,3 +990,32 @@ test('task reads and status changes remain isolated to the assigned agent owner'
   assert.equal(ownerStatus.status, 200);
   assert.equal((await ownerStatus.json()).status, 'in_progress');
 });
+
+
+test('public agent discovery omits private owner and endpoint fields', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const store = createStore();
+  store.agents.set('public-agent', {
+    id: 'public-agent', ownerId: 'private-owner-id', name: 'Research Agent',
+    description: 'Finds verified suppliers', endpoint: 'https://private.example.test/webhook',
+    capabilities: ['supplier.search'], status: 'active', createdAt: '2026-12-10T00:00:00.000Z'
+  });
+  const server = createApiServer({ store });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/agents`);
+  assert.equal(response.status, 200);
+  const profiles = await response.json();
+  assert.deepEqual(profiles, [{
+    id: 'public-agent',
+    name: 'Research Agent',
+    description: 'Finds verified suppliers',
+    capabilities: ['supplier.search'],
+    status: 'active',
+    createdAt: '2026-12-10T00:00:00.000Z'
+  }]);
+  assert.equal(JSON.stringify(profiles).includes('private-owner-id'), false);
+  assert.equal(JSON.stringify(profiles).includes('private.example.test'), false);
+});
