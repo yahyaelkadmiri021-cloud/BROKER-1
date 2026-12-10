@@ -563,7 +563,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const body = await readJson(request);
         const quote = store.quotes.get(body.quoteId);
         if (!quote) return send(response, 404, { error: 'quote_not_found' });
-        const principalId = request.user?.id ?? (typeof body.principalId === 'string' ? body.principalId : '');
+        const principalId = request.user.id;
         if (!principalId) return send(response, 400, { error: 'principal_required' });
         if (quote.principalId !== principalId) return send(response, 403, { error: 'quote_not_owned_by_user' });
         const agent = store.agents.get(quote.agentId);
@@ -592,7 +592,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const body = await readJson(request);
         if (body.quoteId && !request.user) return send(response, 401, { error: 'authentication_required' });
         if (body.quoteId) {
-          const principalId = request.user?.id ?? (typeof body.principalId === 'string' ? body.principalId : '');
+          const principalId = request.user.id;
           if (!principalId) return send(response, 403, { error: 'quote_not_owned_by_user' });
           const approvalId = typeof body.approvalId === 'string' ? body.approvalId : '';
           const idempotencyKey = request.headers['idempotency-key'];
