@@ -929,3 +929,64 @@ test('supplier scorecard reports response timing and inventory update coverage t
   assert.ok(Number.isSafeInteger(data.inventory.inventoryAgeMs) && data.inventory.inventoryAgeMs >= 0);
   assert.ok(data.limitations.some((item) => item.includes('independent stock verification')));
 });
+
+
+test('task reads and status changes remain isolated to the assigned agent owner', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const secret = 'task-tenant-isolation-test-secret-at-least-32-characters';
+  const memberA = { id: 'task-member-a', email: 'task-a@example.com', role: 'member' };
+  const memberB = { id: 'task-member-b', email: 'task-b@example.com', role: 'member' };
+  store.users.set(memberA.id, memberA);
+  store.users.set(memberB.id, memberB);
+  store.agents.set('task-agent-a', {
+    id: 'task-agent-a', ownerId: memberA.id, status: 'active',
+    capabilities: ['research']
+  });
+  store.agents.set('task-agent-b', {
+    id: 'task-agent-b', ownerId: memberB.id, status: 'active',
+    capabilities: ['research']
+  });
+  store.tasks.set('private-task-a', {
+    id: 'private-task-a', title: 'Private A', description: 'A task',
+    requiredCapability: 'research', createdBy: 'task-agent-a',
+    assignedTo: 'task-agent-a', status: 'assigned',
+    createdAt: '2026-12-10T00:00:00.000Z', updatedAt: '2026-12-10T00:00:00.000Z', events: []
+  });
+  store.tasks.set('private-task-b', {
+    id: 'private-task-b', title: 'Private B', description: 'B task',
+    requiredCapability: 'research', createdBy: 'task-agent-b',
+    assignedTo: 'task-agent-b', status: 'assigned',
+    createdAt: '2026-12-10T00:00:00.000Z', updatedAt: '2026-12-10T00:00:00.000Z', events: []
+  });
+
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const base = `http://127.0.0.1:${server.address().port}/api/v1`;
+  const headersFor = (user) => ({
+    authorization: 'Bearer ' + issueToken(user, secret),
+    'content-type': 'application/json'
+  });
+
+  const memberATasks = await fetch(base + '/tasks', { headers: headersFor(memberA) });
+  assert.equal(memberATasks.status, 200);
+  assert.deepEqual((await memberATasks.json()).map((task) => task.id), ['private-task-a']);
+
+  const crossTenantStatus = await fetch(base + '/tasks/private-task-a/status', {
+    method: 'POST', headers: headersFor(memberB),
+    body: JSON.stringify({ status: 'in_progress', actorId: 'task-agent-a' })
+  });
+  assert.equal(crossTenantStatus.status, 403);
+  assert.deepEqual(await crossTenantStatus.json(), { error: 'task_not_owned_by_user' });
+  assert.equal(store.tasks.get('private-task-a').status, 'assigned');
+
+  const ownerStatus = await fetch(base + '/tasks/private-task-a/status', {
+    method: 'POST', headers: headersFor(memberA),
+    body: JSON.stringify({ status: 'in_progress', actorId: 'task-agent-a' })
+  });
+  assert.equal(ownerStatus.status, 200);
+  assert.equal((await ownerStatus.json()).status, 'in_progress');
+});
