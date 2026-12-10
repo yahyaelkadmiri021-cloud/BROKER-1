@@ -467,7 +467,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         }
         const agent = store.agents.get(body.agentId);
         if (!agent) return send(response, 404, { error: 'agent_not_found' });
-        const principalId = request.user?.id ?? (typeof body.principalId === 'string' ? body.principalId : '');
+        const principalId = request.user.id;
         if (!principalId) return send(response, 400, { error: 'principal_required' });
         if (request.user && agent.ownerId !== request.user.id) return send(response, 403, { error: 'agent_not_owned_by_user' });
         if (supplier.ownerId === principalId) return send(response, 409, { error: 'self_dealing_not_allowed' });
@@ -589,23 +589,8 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
 
       if (request.method === 'POST' && url.pathname === '/api/v1/orders') {
-        if (url.pathname === '/api/v1/orders' && !request.user) {
-          const body = await readJson(request);
-          if (body.quoteId) return send(response, 401, { error: 'authentication_required' });
-          // Legacy listing orders retain their existing compatibility path.
-          const listing = store.listings.get(body.listingId);
-          if (!listing) return send(response, 404, { error: 'listing_not_found' });
-          const requester = store.agents.get(body.requesterId);
-          if (!requester) return send(response, 400, { error: 'unknown_requester' });
-          const provider = store.agents.get(listing.providerId);
-          if (requester.ownerId && provider?.ownerId && requester.ownerId === provider.ownerId) return send(response, 409, { error: 'self_dealing_not_allowed' });
-          const order = createOrder({ ...body, id: body.id ?? randomUUID(), providerId: listing.providerId, budgetMinor: listing.priceMinor, currency: listing.currency });
-          const inserted = store.insertUnique ? store.insertUnique('orders', order.id, order) : !store.orders.has(order.id) && (store.orders.set(order.id, order), true);
-          if (!inserted) return send(response, 409, { error: 'order_exists' });
-          recordAudit(store, request, 'order.created', 'order', order.id, { listingId: order.listingId, requesterId: order.requesterId, providerId: order.providerId });
-          return send(response, 201, order);
-        }
         const body = await readJson(request);
+        if (body.quoteId && !request.user) return send(response, 401, { error: 'authentication_required' });
         if (body.quoteId) {
           const principalId = request.user?.id ?? (typeof body.principalId === 'string' ? body.principalId : '');
           if (!principalId) return send(response, 403, { error: 'quote_not_owned_by_user' });
