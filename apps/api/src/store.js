@@ -243,6 +243,25 @@ export function createStore({ dbPath = null } = {}) {
       memory.orders.set(orderId, updated);
       return { status: 'resolved', order: updated };
     };
+    memory.respondToSupplierQuote = ({ quoteId, supplierId, response, respondedAt = new Date().toISOString() }) => {
+      const quote = memory.quotes.get(quoteId);
+      if (!quote) return { status: 'quote_not_found' };
+      if (quote.supplierId !== supplierId) return { status: 'supplier_mismatch' };
+      if (quote.status !== 'supplier_confirmation_required' || quote.supplierResponseStatus) {
+        return { status: 'supplier_response_not_pending' };
+      }
+      if (!['confirmed', 'declined'].includes(response)) return { status: 'invalid_supplier_response' };
+      const deadline = quote.responseDeadlineAt ? Date.parse(quote.responseDeadlineAt) : NaN;
+      const updated = {
+        ...quote,
+        status: response === 'confirmed' ? 'ready_for_approval' : 'supplier_declined',
+        supplierResponseStatus: response,
+        supplierRespondedAt: respondedAt,
+        supplierResponseLate: Number.isFinite(deadline) && Date.parse(respondedAt) >= deadline
+      };
+      memory.quotes.set(quoteId, updated);
+      return { status: 'responded', quote: updated };
+    };
     memory.findIdempotentOrder = ({ principalId, idempotencyKey, quoteId, approvalId }) => {
       if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
         const error = new Error('a valid idempotency key is required'); error.code = 'invalid_idempotency_key'; throw error;
@@ -819,6 +838,35 @@ export function createStore({ dbPath = null } = {}) {
   };
   store.releaseTaskLease = (taskId, workerId) => database.prepare('DELETE FROM task_leases WHERE task_id = ? AND worker_id = ?').run(taskId, workerId).changes > 0;
   store.renewTaskLease = (taskId, workerId, leaseMs = 600000, now = Date.now()) => database.prepare('UPDATE task_leases SET expires_at = ? WHERE task_id = ? AND worker_id = ? AND expires_at > ?').run(now + leaseMs, taskId, workerId, now).changes > 0;
+  store.respondToSupplierQuote = ({ quoteId, supplierId, response, respondedAt = new Date().toISOString() }) => {
+    if (!['confirmed', 'declined'].includes(response)) return { status: 'invalid_supplier_response' };
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'quotes' AND id = ?").get(quoteId);
+      if (!row) { database.exec('COMMIT'); return { status: 'quote_not_found' }; }
+      const quote = JSON.parse(row.value);
+      if (quote.supplierId !== supplierId) { database.exec('COMMIT'); return { status: 'supplier_mismatch' }; }
+      if (quote.status !== 'supplier_confirmation_required' || quote.supplierResponseStatus) {
+        database.exec('COMMIT'); return { status: 'supplier_response_not_pending' };
+      }
+      const deadline = quote.responseDeadlineAt ? Date.parse(quote.responseDeadlineAt) : NaN;
+      const updated = {
+        ...quote,
+        status: response === 'confirmed' ? 'ready_for_approval' : 'supplier_declined',
+        supplierResponseStatus: response,
+        supplierRespondedAt: respondedAt,
+        supplierResponseLate: Number.isFinite(deadline) && Date.parse(respondedAt) >= deadline
+      };
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'quotes' AND id = ?")
+        .run(JSON.stringify(updated), respondedAt, quoteId);
+      database.exec('COMMIT');
+      store.quotes.set(quoteId, updated);
+      return { status: 'responded', quote: updated };
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
   store.createOrderFromApproval = ({ order, approvalId, principalId, idempotencyKey, at = new Date().toISOString() }) => {
     if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
       const error = new Error('a valid idempotency key is required'); error.code = 'invalid_idempotency_key'; throw error;
