@@ -87,6 +87,7 @@ The model-backed worker can generate task results but has no tools or external p
 ## Commission ledger
 - Completing an order through buyer delivery acceptance, an allowed order transition, or an administrator dispute resolution automatically attempts an idempotent commission accrual.
 - The response includes `commissionAccrualStatus`; `accrued` means an internal entitlement was recorded as `accrued_unpaid`, not that payment was collected or sent. `already_accrued` indicates a safe retry.
+- `POST /api/v1/admin/ledger/accruals/:orderId` lets an administrator safely retry a missing commission accrual for a completed order; it is idempotent and writes an audit event.
 - `GET /api/v1/admin/ledger` and `GET /api/v1/admin/ledger/reconciliation` are administrator-only read operations. `POST /api/v1/admin/ledger/adjustments` appends a balanced, idempotent correction; it does not edit original entries or move funds.
 - BROKER currently does not implement payment capture, refunds, transfers, or supplier/referral payouts. A production payment provider and payout controls are still required.
 
