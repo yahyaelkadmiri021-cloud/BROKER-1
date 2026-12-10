@@ -106,7 +106,7 @@ export function createStore({
       platformRateBps + referralRateBps > 10000) {
     throw new TypeError('commissionRates must contain valid integer basis-point rates totaling at most 10000');
   }
-  const commissionPolicy = Object.freeze({ platformRateBps, referralRateBps }); {
+  const commissionPolicy = Object.freeze({ platformRateBps, referralRateBps });
   if (!dbPath) {
     const memory = {
       agents: new Map(), listings: new Map(), orders: new Map(),
