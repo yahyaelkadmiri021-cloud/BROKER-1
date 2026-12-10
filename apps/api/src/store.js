@@ -2,9 +2,9 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
-import { transitionTask, transitionOrder } from '../../../packages/core/src/index.js';
+import { transitionTask, transitionOrder, calculateCommission } from '../../../packages/core/src/index.js';
 
-const collections = ['agents', 'listings', 'orders', 'tasks', 'users', 'audit', 'suppliers', 'offers', 'quotes', 'approvals'];
+const collections = ['agents', 'listings', 'orders', 'tasks', 'users', 'audit', 'suppliers', 'offers', 'quotes', 'approvals', 'ledger'];
 
 function applyInventoryReservationTransition(order, nextStatus, actorId, at, offer) {
   const reservation = order.inventoryReservation;
@@ -101,10 +101,32 @@ export function createStore({ dbPath = null } = {}) {
     const memory = {
       agents: new Map(), listings: new Map(), orders: new Map(),
       tasks: new Map(), users: new Map(), audit: new Map(),
-      suppliers: new Map(), offers: new Map(), quotes: new Map(), approvals: new Map(), close() {}
+      suppliers: new Map(), offers: new Map(), quotes: new Map(), approvals: new Map(), ledger: new Map(), close() {}
     };
     memory.rateLimits = new Map();
     memory.idempotencyKeys = new Map();
+    memory.accrueOrderCommission = ({ orderId, platformRateBps = 1000, referralRateBps = 0, referralBeneficiaryId = null, at = new Date().toISOString() }) => {
+      const order = memory.orders.get(orderId);
+      if (!order) return { status: 'order_not_found' };
+      if (order.status !== 'completed') return { status: 'order_not_completed' };
+      if (!Number.isSafeInteger(order.budgetMinor) || order.budgetMinor < 0 ||
+          typeof order.currency !== 'string' || !/^[A-Z]{3}$/.test(order.currency)) return { status: 'invalid_order_amount' };
+      if (referralRateBps > 0 && (typeof referralBeneficiaryId !== 'string' || !referralBeneficiaryId)) return { status: 'referral_beneficiary_required' };
+      const id = 'commission:' + orderId;
+      const existing = memory.ledger.get(id);
+      if (existing) return { status: 'already_accrued', entry: existing };
+      const amounts = calculateCommission({ amountMinor: order.budgetMinor, platformRateBps, referralRateBps });
+      const entry = {
+        id, type: 'order_commission_accrual', orderId, currency: order.currency,
+        requesterId: order.requesterId, providerId: order.providerId,
+        referralBeneficiaryId: referralRateBps > 0 ? referralBeneficiaryId : null,
+        ...amounts, platformRateBps, referralRateBps,
+        status: 'accrued_unpaid', createdAt: at
+      };
+      memory.ledger.set(id, entry);
+      return { status: 'accrued', entry };
+    };
+
     memory.workers = new Map();
     memory.startWorker = (workerId, at = new Date().toISOString()) => {
       memory.workers.set(workerId, { workerId, status: 'running', startedAt: at, lastSeenAt: at });
@@ -422,7 +444,7 @@ export function createStore({ dbPath = null } = {}) {
     PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS records (
-      collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users','audit','suppliers','offers','quotes','approvals')),
+      collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users','audit','suppliers','offers','quotes','approvals','ledger')),
       id TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL,
       PRIMARY KEY(collection, id)
     );
@@ -447,7 +469,7 @@ export function createStore({ dbPath = null } = {}) {
     database.exec('ALTER TABLE idempotency_keys ADD COLUMN request_hash TEXT');
   }
   const schema = database.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='records'").get()?.sql ?? '';
-  if (!schema.includes("'approvals'")) {
+  if (!schema.includes("'approvals'") || !schema.includes("'ledger'")) {
     database.exec('BEGIN IMMEDIATE');
     try {
       database.exec(`
@@ -475,6 +497,7 @@ export function createStore({ dbPath = null } = {}) {
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (4, ?)').run(new Date().toISOString());
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (5, ?)').run(new Date().toISOString());
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (6, ?)').run(new Date().toISOString());
+  database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (7, ?)').run(new Date().toISOString());
   const store = Object.fromEntries(collections.map((name) => [name, new PersistentMap(database, name)]));
   store.refresh = (...names) => { for (const name of names.length ? names : collections) store[name]?.refresh(); };
   store.startWorker = (workerId, at = new Date().toISOString()) => {
@@ -498,6 +521,45 @@ export function createStore({ dbPath = null } = {}) {
       lastHeartbeatAt: rows.map((item) => item.last_seen_at).sort().at(-1) ?? null,
       staleAfterMs
     };
+  };
+  store.accrueOrderCommission = ({ orderId, platformRateBps = 1000, referralRateBps = 0, referralBeneficiaryId = null, at = new Date().toISOString() }) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
+      if (!row) { database.exec('COMMIT'); return { status: 'order_not_found' }; }
+      const order = JSON.parse(row.value);
+      if (order.status !== 'completed') { database.exec('COMMIT'); return { status: 'order_not_completed' }; }
+      if (!Number.isSafeInteger(order.budgetMinor) || order.budgetMinor < 0 ||
+          typeof order.currency !== 'string' || !/^[A-Z]{3}$/.test(order.currency)) {
+        database.exec('COMMIT'); return { status: 'invalid_order_amount' };
+      }
+      if (referralRateBps > 0 && (typeof referralBeneficiaryId !== 'string' || !referralBeneficiaryId)) {
+        database.exec('COMMIT'); return { status: 'referral_beneficiary_required' };
+      }
+      const id = 'commission:' + orderId;
+      const previous = database.prepare("SELECT value FROM records WHERE collection = 'ledger' AND id = ?").get(id);
+      if (previous) {
+        database.exec('COMMIT');
+        const entry = JSON.parse(previous.value);
+        store.ledger.set(id, entry);
+        return { status: 'already_accrued', entry };
+      }
+      const amounts = calculateCommission({ amountMinor: order.budgetMinor, platformRateBps, referralRateBps });
+      const entry = {
+        id, type: 'order_commission_accrual', orderId, currency: order.currency,
+        requesterId: order.requesterId, providerId: order.providerId,
+        referralBeneficiaryId: referralRateBps > 0 ? referralBeneficiaryId : null,
+        ...amounts, platformRateBps, referralRateBps,
+        status: 'accrued_unpaid', createdAt: at
+      };
+      database.prepare("INSERT INTO records(collection, id, value, updated_at) VALUES ('ledger', ?, ?, ?)").run(id, JSON.stringify(entry), at);
+      database.exec('COMMIT');
+      store.ledger.set(id, entry);
+      return { status: 'accrued', entry };
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
   };
   store.insertUnique = (collection, id, value) => {
     if (!collections.includes(collection)) throw new TypeError('unknown record collection');
