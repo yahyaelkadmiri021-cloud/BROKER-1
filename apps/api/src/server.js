@@ -609,6 +609,22 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const principalId = request.user.id;
         if (!principalId) return send(response, 400, { error: 'principal_required' });
         if (quote.principalId !== principalId) return send(response, 403, { error: 'quote_not_owned_by_user' });
+        if (quote.status !== 'ready_for_approval' || Date.parse(quote.expiresAt) <= Date.now()) {
+          return send(response, 409, { error: 'quote_not_approvable' });
+        }
+        const currentOffer = store.offers.get(quote.offerId);
+        const currentSupplier = currentOffer && store.suppliers.get(currentOffer.supplierId);
+        if (!currentOffer || currentOffer.supplierId !== quote.supplierId ||
+            currentOffer.status !== 'published' || !currentSupplier ||
+            currentSupplier.status !== 'active' || currentSupplier.verificationStatus !== 'verified') {
+          return send(response, 409, { error: 'offer_or_supplier_unavailable' });
+        }
+        if (currentOffer.priceMinor * quote.quantity !== quote.totalMinor ||
+            currentOffer.currency !== quote.currency ||
+            !['live', 'supplier_confirmed'].includes(currentOffer.availabilityStatus) ||
+            (currentOffer.priceValidUntil && Date.parse(currentOffer.priceValidUntil) <= Date.now())) {
+          return send(response, 409, { error: 'offer_terms_changed_since_quote' });
+        }
         const agent = store.agents.get(quote.agentId);
         if (!agent || agent.ownerId !== principalId) return send(response, 403, { error: 'agent_not_owned_by_principal' });
         const approval = createApproval({
