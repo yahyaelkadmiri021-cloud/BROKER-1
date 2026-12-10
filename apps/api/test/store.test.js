@@ -847,3 +847,96 @@ test('approved orders reserve tracked offer inventory atomically and idempotent 
   assert.equal(second.orders.has('stock-order-b'), false);
   assert.equal(second.approvals.get('stock-approval-b').status, 'authorized');
 });
+
+
+test('order cancellation, delivery, and dispute resolution settle inventory reservations atomically in SQLite', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-inventory-lifecycle-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+
+  first.offers.set('lifecycle-offer', {
+    id: 'lifecycle-offer', availabilityStatus: 'supplier_confirmed',
+    inventory: { quantityOnHand: 10, reservedQuantity: 6, availableQuantity: 4 }
+  });
+  for (const [id, status, reservationStatus] of [
+    ['cancelled-stock-order', 'requested', 'reserved'],
+    ['delivered-stock-order', 'in_progress', 'reserved'],
+    ['disputed-stock-order', 'disputed', 'reserved']
+  ]) {
+    first.orders.set(id, {
+      id, requesterId: 'buyer-agent', providerId: 'supplier-agent', status, events: [],
+      inventoryReservation: { offerId: 'lifecycle-offer', quantity: 2, status: reservationStatus }
+    });
+  }
+  first.orders.set('disputed-stock-order', {
+    ...first.orders.get('disputed-stock-order'),
+    dispute: { id: 'dispute-stock', status: 'open', openedBy: 'buyer-agent', evidence: [] }
+  });
+
+  const cancelled = first.transitionOrder({
+    orderId: 'cancelled-stock-order', nextStatus: 'cancelled', actorId: 'buyer-agent',
+    at: '2026-12-10T18:00:00.000Z'
+  });
+  assert.equal(cancelled.status, 'transitioned');
+  assert.equal(cancelled.order.inventoryReservation.status, 'released');
+
+  const delivered = second.transitionOrder({
+    orderId: 'delivered-stock-order', nextStatus: 'delivered', actorId: 'supplier-agent',
+    at: '2026-12-10T18:01:00.000Z'
+  });
+  assert.equal(delivered.status, 'transitioned');
+  assert.equal(delivered.order.inventoryReservation.status, 'fulfilled');
+
+  const resolved = first.resolveOrderDispute({
+    orderId: 'disputed-stock-order', adminId: 'admin-1',
+    resolution: {
+      id: 'resolution-stock', outcome: 'cancelled', reason: 'Refund approved',
+      resolvedBy: 'admin-1', resolvedAt: '2026-12-10T18:02:00.000Z'
+    }
+  });
+  assert.equal(resolved.status, 'resolved');
+  assert.equal(resolved.order.inventoryReservation.status, 'released');
+
+  assert.equal(second.transitionOrder({
+    orderId: 'cancelled-stock-order', nextStatus: 'cancelled', actorId: 'buyer-agent'
+  }).status, 'invalid_transition');
+
+  second.refresh('offers', 'orders');
+  const inventory = second.offers.get('lifecycle-offer').inventory;
+  assert.equal(inventory.quantityOnHand, 8);
+  assert.equal(inventory.reservedQuantity, 0);
+  assert.equal(inventory.availableQuantity, 8);
+  assert.equal(second.offers.get('lifecycle-offer').inventoryEvents.length, 3);
+  assert.equal(second.orders.get('cancelled-stock-order').inventoryReservation.status, 'released');
+  assert.equal(second.orders.get('delivered-stock-order').inventoryReservation.status, 'fulfilled');
+  assert.equal(second.orders.get('disputed-stock-order').inventoryReservation.status, 'released');
+});
+
+test('in-memory order cancellation releases a tracked inventory reservation only once', () => {
+  const store = createStore();
+  store.offers.set('memory-stock-offer', {
+    id: 'memory-stock-offer', availabilityStatus: 'unavailable',
+    inventory: { quantityOnHand: 3, reservedQuantity: 3, availableQuantity: 0 }
+  });
+  store.orders.set('memory-stock-order', {
+    id: 'memory-stock-order', requesterId: 'buyer-agent', providerId: 'supplier-agent',
+    status: 'requested', events: [],
+    inventoryReservation: { offerId: 'memory-stock-offer', quantity: 3, status: 'reserved' }
+  });
+
+  const cancelled = store.transitionOrder({
+    orderId: 'memory-stock-order', nextStatus: 'cancelled', actorId: 'buyer-agent'
+  });
+  assert.equal(cancelled.order.inventoryReservation.status, 'released');
+  assert.equal(store.offers.get('memory-stock-offer').inventory.reservedQuantity, 0);
+  assert.equal(store.offers.get('memory-stock-offer').inventory.availableQuantity, 3);
+  assert.equal(store.offers.get('memory-stock-offer').availabilityStatus, 'request_confirmation');
+  assert.equal(store.offers.get('memory-stock-offer').inventoryEvents.length, 1);
+  assert.equal(store.transitionOrder({
+    orderId: 'memory-stock-order', nextStatus: 'cancelled', actorId: 'buyer-agent'
+  }).status, 'invalid_transition');
+  assert.equal(store.offers.get('memory-stock-offer').inventoryEvents.length, 1);
+});
