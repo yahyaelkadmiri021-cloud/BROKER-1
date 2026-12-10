@@ -45,7 +45,17 @@ test('migrates an earlier database schema without losing records', async (t) => 
   assert.equal(migrated.agents.get('legacy-agent').id, 'legacy-agent');
   migrated.audit.set('event-1', { id: 'event-1', action: 'migration.test' });
   assert.equal(migrated.audit.get('event-1').action, 'migration.test');
+  migrated.orders.set('legacy-completed-order', {
+    id: 'legacy-completed-order', status: 'completed', budgetMinor: 10000,
+    currency: 'MAD', requesterId: 'buyer-legacy', providerId: 'supplier-legacy'
+  });
+  const accrued = migrated.accrueOrderCommission({ orderId: 'legacy-completed-order' });
+  assert.equal(accrued.status, 'accrued');
+  assert.equal(accrued.entry.platformFeeMinor, 1000);
   migrated.close();
+  const reopened = createStore({ dbPath });
+  assert.equal(reopened.ledger.get('commission:legacy-completed-order').status, 'accrued_unpaid');
+  reopened.close();
 });
 
 
@@ -990,4 +1000,37 @@ test('SQLite commission accrual is atomic and idempotent across store instances'
   assert.equal(replay.entry.status, 'accrued_unpaid');
   second.refresh('ledger');
   assert.equal(second.ledger.size, 1);
+});
+
+
+test('commission accrual rejects invalid rates consistently in memory and SQLite', async (t) => {
+  const invalidRates = [
+    { platformRateBps: -1, referralRateBps: 0 },
+    { platformRateBps: 10001, referralRateBps: 0 },
+    { platformRateBps: 1000.5, referralRateBps: 0 },
+    { platformRateBps: 8000, referralRateBps: 3000 },
+    { platformRateBps: 1000, referralRateBps: Number.NaN }
+  ];
+  const memory = createStore();
+  memory.orders.set('rate-order', {
+    id: 'rate-order', status: 'completed', budgetMinor: 10000,
+    currency: 'MAD', requesterId: 'buyer', providerId: 'supplier'
+  });
+  for (const rates of invalidRates) {
+    assert.equal(memory.accrueOrderCommission({ orderId: 'rate-order', ...rates }).status, 'invalid_commission_rates');
+  }
+  assert.equal(memory.ledger.size, 0);
+
+  const directory = await mkdtemp(join(tmpdir(), 'broker-commission-rates-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const sqlite = createStore({ dbPath: join(directory, 'broker.sqlite') });
+  t.after(() => sqlite.close());
+  sqlite.orders.set('rate-order', {
+    id: 'rate-order', status: 'completed', budgetMinor: 10000,
+    currency: 'MAD', requesterId: 'buyer', providerId: 'supplier'
+  });
+  for (const rates of invalidRates) {
+    assert.equal(sqlite.accrueOrderCommission({ orderId: 'rate-order', ...rates }).status, 'invalid_commission_rates');
+  }
+  assert.equal(sqlite.ledger.size, 0);
 });
