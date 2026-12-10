@@ -1143,9 +1143,10 @@ test('orchestration runs are private to their authenticated owner for listing, r
   assert.equal(otherRead.status, 403);
   assert.deepEqual(await otherRead.json(), { error: 'orchestration_not_owned_by_user' });
 
+  const statusBeforeUnauthorizedCancel = store.tasks.get(run.id).status;
   const otherCancel = await fetch(base + '/orchestrations/' + run.id + '/cancel', {
     method: 'POST', headers: headersFor(memberB)
   });
   assert.equal(otherCancel.status, 404);
-  assert.equal(store.tasks.get(run.id).status, 'queued');
+  assert.equal(store.tasks.get(run.id).status, statusBeforeUnauthorizedCancel);
 });
