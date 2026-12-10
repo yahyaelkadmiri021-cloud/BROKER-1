@@ -146,7 +146,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         return send(response, 200, { id: request.user.id, email: request.user.email, role: request.user.role });
       }
-      const commissionAccrualRetryMatch = url.pathname.match(/^\\/api\\/v1\\/admin\\/ledger\\/accruals\\/([^/]+)$/);
+      const commissionAccrualRetryMatch = url.pathname.match(/^\/api\/v1\/admin\/ledger\/accruals\/([^/]+)$/);
       if (request.method === 'POST' && commissionAccrualRetryMatch) {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         if (request.user.role !== 'admin') return send(response, 403, { error: 'admin_required' });
