@@ -824,21 +824,21 @@ export function createStore({
       const adjustments = ledgerRows.map((row) => JSON.parse(row.value)).filter((entry) =>
         entry.type === 'commission_adjustment' && entry.orderId === orderId);
       const balances = {
-        platformFeeMinor: accrual.platformFeeMinor,
-        referralFeeMinor: accrual.referralFeeMinor,
-        providerNetMinor: accrual.providerNetMinor
+        platformFeeMinor: BigInt(accrual.platformFeeMinor),
+        referralFeeMinor: BigInt(accrual.referralFeeMinor),
+        providerNetMinor: BigInt(accrual.providerNetMinor)
       };
       for (const adjustment of adjustments) {
-        balances.platformFeeMinor += adjustment.platformFeeDeltaMinor;
-        balances.referralFeeMinor += adjustment.referralFeeDeltaMinor;
-        balances.providerNetMinor += adjustment.providerNetDeltaMinor;
+        balances.platformFeeMinor += BigInt(adjustment.platformFeeDeltaMinor);
+        balances.referralFeeMinor += BigInt(adjustment.referralFeeDeltaMinor);
+        balances.providerNetMinor += BigInt(adjustment.providerNetDeltaMinor);
       }
       const next = {
-        platformFeeMinor: balances.platformFeeMinor + platformFeeDeltaMinor,
-        referralFeeMinor: balances.referralFeeMinor + referralFeeDeltaMinor,
-        providerNetMinor: balances.providerNetMinor + providerNetDeltaMinor
+        platformFeeMinor: balances.platformFeeMinor + BigInt(platformFeeDeltaMinor),
+        referralFeeMinor: balances.referralFeeMinor + BigInt(referralFeeDeltaMinor),
+        providerNetMinor: balances.providerNetMinor + BigInt(providerNetDeltaMinor)
       };
-      if (Object.values(next).some((amount) => !Number.isSafeInteger(amount) || amount < 0)) {
+      if (Object.values(next).some((amount) => amount < 0n || amount > BigInt(Number.MAX_SAFE_INTEGER))) {
         database.exec('COMMIT');
         return { status: 'adjustment_would_make_balance_negative' };
       }
