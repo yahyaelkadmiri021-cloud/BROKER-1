@@ -1420,3 +1420,43 @@ test('commission reconciliation endpoint is admin-only and records a read audit 
   assert.equal(result.summary.issueCount, 0);
   assert.ok([...store.audit.values()].some((event) => event.action === 'commission_ledger.reconciled' && event.userId === admin.id));
 });
+
+
+test('commission accrual recovery endpoint is admin-only and idempotent', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const admin = { id: 'accrual-retry-admin', email: 'accrual-retry-admin@example.com', role: 'admin' };
+  const member = { id: 'accrual-retry-member', email: 'accrual-retry-member@example.com', role: 'member' };
+  store.users.set(admin.id, admin);
+  store.users.set(member.id, member);
+  store.orders.set('accrual-retry-order', {
+    id: 'accrual-retry-order', status: 'completed', budgetMinor: 12500,
+    currency: 'MAD', requesterId: 'buyer', providerId: 'supplier'
+  });
+  store.orders.set('accrual-retry-pending', {
+    id: 'accrual-retry-pending', status: 'in_progress', budgetMinor: 12500,
+    currency: 'MAD', requesterId: 'buyer', providerId: 'supplier'
+  });
+  const secret = 'commission-accrual-retry-admin-secret-32';
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const base = `http://127.0.0.1:${server.address().port}/api/v1/admin/ledger/accruals/`;
+  const headers = (user) => ({ authorization: 'Bearer ' + issueToken(user, secret) });
+  assert.equal((await fetch(base + 'accrual-retry-order', { method: 'POST' })).status, 401);
+  assert.equal((await fetch(base + 'accrual-retry-order', { method: 'POST', headers: headers(member) })).status, 403);
+  assert.equal((await fetch(base + 'missing-order', { method: 'POST', headers: headers(admin) })).status, 404);
+  assert.equal((await fetch(base + 'accrual-retry-pending', { method: 'POST', headers: headers(admin) })).status, 409);
+  const created = await fetch(base + 'accrual-retry-order', { method: 'POST', headers: headers(admin) });
+  assert.equal(created.status, 201);
+  const first = await created.json();
+  assert.equal(first.status, 'accrued');
+  assert.equal(first.entry.status, 'accrued_unpaid');
+  const replay = await fetch(base + 'accrual-retry-order', { method: 'POST', headers: headers(admin) });
+  assert.equal(replay.status, 200);
+  assert.equal((await replay.json()).status, 'already_accrued');
+  assert.equal(store.ledger.size, 1);
+  assert.ok([...store.audit.values()].some((event) => event.action === 'commission_ledger.accrual_retried' && event.userId === admin.id));
+});
