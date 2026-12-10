@@ -1096,3 +1096,54 @@ test('SQLite commission adjustments are atomic and idempotent across store insta
   second.refresh('ledger');
   assert.equal(second.ledger.size, 2);
 });
+
+
+test('commission ledger reconciliation reports clean balances and missing accruals', () => {
+  const store = createStore({ commissionRates: { platformRateBps: 1000, referralRateBps: 500 } });
+  store.orders.set('reconcile-complete', {
+    id: 'reconcile-complete', status: 'completed', budgetMinor: 10000,
+    currency: 'MAD', requesterId: 'buyer', providerId: 'supplier',
+    referralBeneficiaryId: 'partner'
+  });
+  store.orders.set('reconcile-missing', {
+    id: 'reconcile-missing', status: 'completed', budgetMinor: 5000,
+    currency: 'MAD', requesterId: 'buyer', providerId: 'supplier'
+  });
+  store.accrueOrderCommission({ orderId: 'reconcile-complete' });
+  store.appendCommissionAdjustment({
+    orderId: 'reconcile-complete', idempotencyKey: 'reconcile-adjust-001',
+    platformFeeDeltaMinor: 100, referralFeeDeltaMinor: 0,
+    providerNetDeltaMinor: -100, reason: 'Correct allocation after finance review',
+    adminId: 'finance-admin'
+  });
+  const result = store.reconcileCommissionLedger();
+  assert.equal(result.status, 'review_required');
+  assert.equal(result.summary.completedOrderCount, 2);
+  assert.equal(result.summary.accrualCount, 1);
+  assert.equal(result.summary.adjustmentCount, 1);
+  assert.ok(result.issues.some((issue) => issue.code === 'missing_accrual' && issue.orderId === 'reconcile-missing'));
+  assert.deepEqual(result.totals, [{
+    currency: 'MAD', platformFeeMinor: 1100, referralFeeMinor: 50,
+    providerNetMinor: 8850, orderCount: 1
+  }]);
+});
+
+test('commission ledger reconciliation reads fresh SQLite records', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-commission-reconcile-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const store = createStore({ dbPath, commissionRates: { platformRateBps: 1000, referralRateBps: 0 } });
+  t.after(() => store.close());
+  store.orders.set('sqlite-reconcile-order', {
+    id: 'sqlite-reconcile-order', status: 'completed', budgetMinor: 20000,
+    currency: 'USD', requesterId: 'buyer', providerId: 'supplier'
+  });
+  store.accrueOrderCommission({ orderId: 'sqlite-reconcile-order' });
+  const result = store.reconcileCommissionLedger();
+  assert.equal(result.status, 'reconciled');
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.totals, [{
+    currency: 'USD', platformFeeMinor: 2000, referralFeeMinor: 0,
+    providerNetMinor: 18000, orderCount: 1
+  }]);
+});
