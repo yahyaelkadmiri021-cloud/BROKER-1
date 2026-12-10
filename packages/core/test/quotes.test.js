@@ -52,3 +52,29 @@ test('approval binds the quote, principal, agent, currency, and spending ceiling
     maxTotalMinor: quote.totalMinor - 1, currency: 'MAD', now: '2026-12-08T12:01:00Z'
   }), /cover the quoted total/);
 });
+
+test('rejects malformed source offer money, identity, currency, and availability', () => {
+  const invalidOffers = [
+    { ...offer, priceMinor: -1 },
+    { ...offer, priceMinor: Number.MAX_SAFE_INTEGER + 1 },
+    { ...offer, currency: 'dollars' },
+    { ...offer, id: '' },
+    { ...offer, supplierId: '' },
+    { ...offer, availabilityStatus: 'maybe' }
+  ];
+  for (const invalidOffer of invalidOffers) {
+    assert.throws(() => createQuote({
+      id: 'invalid-quote', offer: invalidOffer,
+      principalId: 'principal-1', agentId: 'agent-1',
+      now: '2026-12-08T12:00:00.000Z'
+    }));
+  }
+});
+
+test('rejects malformed offer price expiry instead of throwing a date conversion error', () => {
+  assert.throws(() => createQuote({
+    id: 'invalid-expiry', offer: { ...offer, priceValidUntil: 'not-a-date' },
+    principalId: 'principal-1', agentId: 'agent-1',
+    now: '2026-12-08T12:00:00.000Z'
+  }), /priceValidUntil/);
+});
