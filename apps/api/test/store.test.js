@@ -1170,3 +1170,25 @@ test('commission reconciliation flags duplicate accruals and orphan adjustments'
   assert.ok(result.issues.some((issue) => issue.code === 'orphan_adjustment' && issue.orderId === 'missing-order'));
   assert.equal(result.status, 'review_required');
 });
+
+
+test('commission reconciliation preserves exact aggregate totals beyond safe integer range', () => {
+  const store = createStore();
+  for (const id of ['large-total-a', 'large-total-b']) {
+    store.orders.set(id, {
+      id, status: 'completed', budgetMinor: 0, currency: 'USD',
+      requesterId: 'buyer', providerId: 'supplier'
+    });
+    store.ledger.set('commission:' + id, {
+      id: 'commission:' + id, type: 'order_commission_accrual', orderId: id,
+      currency: 'USD', requesterId: 'buyer', providerId: 'supplier',
+      referralBeneficiaryId: null, amountMinor: 0,
+      platformFeeMinor: Number.MAX_SAFE_INTEGER, referralFeeMinor: 0,
+      providerNetMinor: 0, platformRateBps: 0, referralRateBps: 0,
+      status: 'accrued_unpaid'
+    });
+  }
+  const result = store.reconcileCommissionLedger();
+  assert.ok(result.issues.some((issue) => issue.code === 'aggregate_total_unsafe'));
+  assert.equal(result.totals[0].platformFeeMinor, '18014398509481982');
+});
