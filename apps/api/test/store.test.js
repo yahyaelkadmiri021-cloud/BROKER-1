@@ -1329,3 +1329,80 @@ test('commission adjustments reject balances that overflow safe minor-unit integ
   assert.equal(result.status, 'adjustment_would_make_balance_negative');
   assert.equal(store.ledger.size, 1);
 });
+
+
+test('SQLite backup restoration preserves orders, quotes, approvals, and commission ledger', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-full-backup-restore-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const sourcePath = join(directory, 'source.sqlite');
+  const source = createStore({
+    dbPath: sourcePath,
+    commissionRates: { platformRateBps: 1000, referralRateBps: 500 }
+  });
+  source.orders.set('restore-completed-order', {
+    id: 'restore-completed-order', status: 'completed', budgetMinor: 20000,
+    currency: 'MAD', requesterId: 'restore-buyer', providerId: 'restore-supplier',
+    referralBeneficiaryId: 'restore-partner'
+  });
+  source.quotes.set('restore-quote', {
+    id: 'restore-quote', orderId: 'restore-completed-order',
+    status: 'ready_for_approval', totalMinor: 20000, currency: 'MAD'
+  });
+  source.approvals.set('restore-approval', {
+    id: 'restore-approval', quoteId: 'restore-quote', principalId: 'restore-buyer',
+    status: 'authorized', maxTotalMinor: 20000, currency: 'MAD',
+    expiresAt: '2027-01-01T00:00:00.000Z', usedAt: null
+  });
+  const accrual = source.accrueOrderCommission({
+    orderId: 'restore-completed-order',
+    at: '2026-12-10T19:00:00.000Z'
+  });
+  assert.equal(accrual.status, 'accrued');
+  const adjustment = source.appendCommissionAdjustment({
+    orderId: 'restore-completed-order',
+    idempotencyKey: 'restore-ledger-adjustment-001',
+    platformFeeDeltaMinor: 100, referralFeeDeltaMinor: 0,
+    providerNetDeltaMinor: -100,
+    reason: 'Restore test verifies retained adjustment history',
+    adminId: 'restore-admin',
+    at: '2026-12-10T19:01:00.000Z'
+  });
+  assert.equal(adjustment.status, 'recorded');
+
+  const backup = backupDatabase({
+    dbPath: source.databasePath,
+    backupDir: join(directory, 'backups'),
+    now: () => 987654322
+  });
+  source.close();
+
+  const restoredPath = join(directory, 'restored-full.sqlite');
+  await copyFile(backup.path, restoredPath);
+  const restored = createStore({
+    dbPath: restoredPath,
+    commissionRates: { platformRateBps: 1000, referralRateBps: 500 }
+  });
+  try {
+    assert.equal(restored.orders.get('restore-completed-order').status, 'completed');
+    assert.equal(restored.quotes.get('restore-quote').status, 'ready_for_approval');
+    assert.equal(restored.approvals.get('restore-approval').status, 'authorized');
+    assert.equal(restored.ledger.size, 2);
+    assert.equal(restored.ledger.get('commission:restore-completed-order').status, 'accrued_unpaid');
+    assert.equal(restored.ledger.get('commission-adjustment:restore-ledger-adjustment-001').status, 'recorded');
+    const reconciliation = restored.reconcileCommissionLedger();
+    assert.equal(reconciliation.status, 'reconciled');
+    assert.deepEqual(reconciliation.issues, []);
+    assert.deepEqual(reconciliation.totals, [{
+      currency: 'MAD', platformFeeMinor: 2100, referralFeeMinor: 1000,
+      providerNetMinor: 16900, orderCount: 1
+    }]);
+    const integrity = new DatabaseSync(restoredPath, { readOnly: true });
+    try {
+      assert.equal(integrity.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+    } finally {
+      integrity.close();
+    }
+  } finally {
+    restored.close();
+  }
+});
