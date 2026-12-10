@@ -403,6 +403,15 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   assert.equal(quote.totalMinor, 10000);
   assert.equal(quote.status, 'ready_for_approval');
 
+  store.offers.set('offer-live', { ...store.offers.get('offer-live'), priceMinor: 3000 });
+  const staleApprovalResponse = await fetch(base + '/api/v1/approvals', {
+    method: 'POST', headers,
+    body: JSON.stringify({ quoteId: quote.id, maxTotalMinor: 10000, currency: 'MAD' })
+  });
+  assert.equal(staleApprovalResponse.status, 409);
+  assert.equal((await staleApprovalResponse.json()).error, 'offer_terms_changed_since_quote');
+  store.offers.set('offer-live', { ...store.offers.get('offer-live'), priceMinor: 2500 });
+
   const approvalResponse = await fetch(base + '/api/v1/approvals', {
     method: 'POST', headers,
     body: JSON.stringify({ quoteId: quote.id, maxTotalMinor: 10000, currency: 'MAD' })
