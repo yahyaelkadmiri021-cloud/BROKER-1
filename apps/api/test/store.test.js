@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStore } from '../src/store.js';
@@ -280,6 +280,46 @@ test('creates an integrity-checked SQLite backup while the API database is open'
     assert.equal(snapshot.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
   } finally {
     snapshot.close();
+  }
+});
+
+test('restores a SQLite backup into a fresh database and preserves marketplace records', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-backup-restore-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const sourcePath = join(directory, 'source.sqlite');
+  const source = createStore({ dbPath: sourcePath });
+  source.agents.set('restore-agent', {
+    id: 'restore-agent', name: 'Restored agent', status: 'active',
+    capabilities: ['procurement']
+  });
+  source.listings.set('restore-listing', {
+    id: 'restore-listing', title: 'Restored listing', status: 'published'
+  });
+
+  const backup = backupDatabase({
+    dbPath: source.databasePath,
+    backupDir: join(directory, 'backups'),
+    now: () => 987654321
+  });
+  source.close();
+
+  const restoredPath = join(directory, 'restored.sqlite');
+  await copyFile(backup.path, restoredPath);
+  const restored = createStore({ dbPath: restoredPath });
+  try {
+    assert.equal(restored.agents.get('restore-agent').name, 'Restored agent');
+    assert.equal(restored.listings.get('restore-listing').title, 'Restored listing');
+    const integrity = new DatabaseSync(restoredPath, { readOnly: true });
+    try {
+      assert.equal(
+        integrity.prepare('PRAGMA integrity_check').get().integrity_check,
+        'ok'
+      );
+    } finally {
+      integrity.close();
+    }
+  } finally {
+    restored.close();
   }
 });
 
