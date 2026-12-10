@@ -891,6 +891,25 @@ test('approved orders reserve tracked offer inventory atomically and idempotent 
   assert.equal(savedOffer.inventory.availableQuantity, 1);
   assert.equal(second.orders.has('stock-order-b'), false);
   assert.equal(second.approvals.get('stock-approval-b').status, 'authorized');
+
+  first.offers.set('stale-available-stock', {
+    id: 'stale-available-stock', supplierId: 'supplier-stock', status: 'published',
+    inventory: { quantityOnHand: 5, reservedQuantity: 4, availableQuantity: 5 }
+  });
+  first.approvals.set('stock-approval-c', {
+    id: 'stock-approval-c', quoteId: 'stock-quote-c', principalId: 'stock-buyer-c',
+    status: 'authorized', maxTotalMinor: 10000, currency: 'MAD',
+    expiresAt: '2027-01-01T00:00:00.000Z'
+  });
+  const oversellOrder = {
+    ...orderA, id: 'stock-order-c', quoteId: 'stock-quote-c',
+    offerId: 'stale-available-stock', quantity: 2
+  };
+  assert.throws(() => first.createOrderFromApproval({
+    order: oversellOrder, approvalId: 'stock-approval-c', principalId: 'stock-buyer-c',
+    idempotencyKey: 'stock-reservation-c'
+  }), (error) => error.code === 'insufficient_inventory');
+  assert.equal(first.orders.has('stock-order-c'), false);
 });
 
 
