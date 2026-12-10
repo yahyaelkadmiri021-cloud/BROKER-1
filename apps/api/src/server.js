@@ -140,6 +140,23 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         return send(response, 200, { id: request.user.id, email: request.user.email, role: request.user.role });
       }
+      if (request.method === 'GET' && url.pathname === '/api/v1/admin/ledger') {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        if (request.user.role !== 'admin') return send(response, 403, { error: 'admin_required' });
+        const parsedLimit = Number(url.searchParams.get('limit') ?? 50);
+        const parsedOffset = Number(url.searchParams.get('offset') ?? 0);
+        if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 100 ||
+            !Number.isInteger(parsedOffset) || parsedOffset < 0) {
+          return send(response, 422, { error: 'invalid_pagination' });
+        }
+        store.refresh?.('ledger');
+        const entries = [...store.ledger.values()]
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+        return send(response, 200, {
+          entries: entries.slice(parsedOffset, parsedOffset + parsedLimit),
+          pagination: { limit: parsedLimit, offset: parsedOffset, total: entries.length }
+        });
+      }
       if (request.method === 'GET' && url.pathname === '/api/v1/audit') {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const isAdmin = request.user.role === 'admin';
