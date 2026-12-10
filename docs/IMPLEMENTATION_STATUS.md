@@ -19,6 +19,7 @@ Last verified code slice: supplier catalog, quote, approval, and approved-order 
 - Approval creation re-reads the current offer and verified supplier state, and rejects changed price, currency, availability, publication, supplier identity, or expired quote terms before authorizing spend.
 - When an offer tracks inventory, approval creation also rechecks current available quantity against the quoted quantity and rejects stale stock before authorizing spend; final reservation remains atomic at order creation.
 - Inventory updates are validated again at the store boundary in both memory and SQLite: on-hand and reorder values must be non-negative safe integers, and reserved stock cannot be undercut. Legacy inventory rows without a reservation counter are normalized to zero.
+- Procurement reservations derive available stock from validated on-hand and reserved counters rather than trusting a cached available-quantity field, preventing stale stock snapshots from overselling.
 - Spending approvals bind the quote, principal, agent, currency, maximum total, and expiry.
 - Procurement order creation requires an approval and an `Idempotency-Key`.
 - Approval consumption, order persistence, and idempotency-key recording are atomic in SQLite. Replays return the original order; a different key cannot reuse a consumed approval.
