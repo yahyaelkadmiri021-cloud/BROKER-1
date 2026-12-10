@@ -136,8 +136,9 @@ test('persistent rate limits are shared across store instances and expire', asyn
   const directory = await mkdtemp(join(tmpdir(), 'broker-rate-limit-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const dbPath = join(directory, 'broker.sqlite');
-  const first = createStore({ dbPath });
-  const second = createStore({ dbPath });
+  const commissionRates = { platformRateBps: 1000, referralRateBps: 2000 };
+  const first = createStore({ dbPath, commissionRates });
+  const second = createStore({ dbPath, commissionRates });
   t.after(() => { first.close(); second.close(); });
   assert.equal(first.consumeRateLimit('hashed-key', 2, 1000, 5000).allowed, true);
   assert.equal(second.consumeRateLimit('hashed-key', 2, 1000, 5001).allowed, true);
