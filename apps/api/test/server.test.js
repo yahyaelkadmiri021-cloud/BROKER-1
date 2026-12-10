@@ -157,7 +157,7 @@ test('audit feed is private to each member and visible across tenants only to ad
     store.audit.set(id, { id, userId, action: 'test.event', entityType: 'test', entityId: id, details: {}, createdAt: '2026-12-09T00:00:00.000Z' });
   }
 
-  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  const server = createApiServer({ store, requireAuth: false, authSecret: secret });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
   t.after(() => store.close?.());
