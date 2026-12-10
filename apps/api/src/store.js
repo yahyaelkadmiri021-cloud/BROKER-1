@@ -111,6 +111,9 @@ export function createStore({ dbPath = null } = {}) {
       if (order.status !== 'completed') return { status: 'order_not_completed' };
       if (!Number.isSafeInteger(order.budgetMinor) || order.budgetMinor < 0 ||
           typeof order.currency !== 'string' || !/^[A-Z]{3}$/.test(order.currency)) return { status: 'invalid_order_amount' };
+      if (!Number.isInteger(platformRateBps) || platformRateBps < 0 || platformRateBps > 10000 ||
+          !Number.isInteger(referralRateBps) || referralRateBps < 0 || referralRateBps > 10000 ||
+          platformRateBps + referralRateBps > 10000) return { status: 'invalid_commission_rates' };
       if (referralRateBps > 0 && (typeof referralBeneficiaryId !== 'string' || !referralBeneficiaryId)) return { status: 'referral_beneficiary_required' };
       const id = 'commission:' + orderId;
       const existing = memory.ledger.get(id);
@@ -476,7 +479,7 @@ export function createStore({ dbPath = null } = {}) {
         DROP INDEX IF EXISTS records_collection_updated;
         ALTER TABLE records RENAME TO records_legacy;
         CREATE TABLE records (
-          collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users','audit','suppliers','offers','quotes','approvals')),
+          collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users','audit','suppliers','offers','quotes','approvals','ledger')),
           id TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL,
           PRIMARY KEY(collection, id)
         );
@@ -532,6 +535,11 @@ export function createStore({ dbPath = null } = {}) {
       if (!Number.isSafeInteger(order.budgetMinor) || order.budgetMinor < 0 ||
           typeof order.currency !== 'string' || !/^[A-Z]{3}$/.test(order.currency)) {
         database.exec('COMMIT'); return { status: 'invalid_order_amount' };
+      }
+      if (!Number.isInteger(platformRateBps) || platformRateBps < 0 || platformRateBps > 10000 ||
+          !Number.isInteger(referralRateBps) || referralRateBps < 0 || referralRateBps > 10000 ||
+          platformRateBps + referralRateBps > 10000) {
+        database.exec('COMMIT'); return { status: 'invalid_commission_rates' };
       }
       if (referralRateBps > 0 && (typeof referralBeneficiaryId !== 'string' || !referralBeneficiaryId)) {
         database.exec('COMMIT'); return { status: 'referral_beneficiary_required' };
