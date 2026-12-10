@@ -1026,3 +1026,65 @@ test('commission policy is validated at store construction and cannot be overrid
   assert.equal(result.entry.providerNetMinor, 9000);
   assert.equal(store.accrueOrderCommission({ orderId: 'policy-order' }).status, 'already_accrued');
 });
+
+
+test('commission adjustments are balanced, append-only, non-negative and idempotent in memory', () => {
+  const store = createStore({ commissionRates: { platformRateBps: 1000, referralRateBps: 500 } });
+  store.orders.set('adjustment-order', {
+    id: 'adjustment-order', status: 'completed', budgetMinor: 10000,
+    currency: 'MAD', requesterId: 'buyer', providerId: 'supplier',
+    referralBeneficiaryId: 'partner'
+  });
+  const accrual = store.accrueOrderCommission({ orderId: 'adjustment-order' }).entry;
+  const request = {
+    orderId: 'adjustment-order', idempotencyKey: 'adjustment-key-001',
+    platformFeeDeltaMinor: 100, referralFeeDeltaMinor: 0,
+    providerNetDeltaMinor: -100, reason: 'Correct fee allocation after review',
+    adminId: 'finance-admin'
+  };
+  const first = store.appendCommissionAdjustment(request);
+  assert.equal(first.status, 'recorded');
+  assert.equal(first.entry.createdBy, 'finance-admin');
+  assert.equal(store.ledger.get(accrual.id).platformFeeMinor, 1000);
+  assert.equal(store.appendCommissionAdjustment(request).status, 'already_recorded');
+  assert.equal(store.appendCommissionAdjustment({ ...request, platformFeeDeltaMinor: 200, providerNetDeltaMinor: -200 }).status, 'idempotency_conflict');
+  assert.equal(store.appendCommissionAdjustment({
+    ...request, idempotencyKey: 'adjustment-key-002',
+    platformFeeDeltaMinor: -2000, providerNetDeltaMinor: 2000
+  }).status, 'adjustment_would_make_balance_negative');
+  assert.equal(store.appendCommissionAdjustment({
+    ...request, idempotencyKey: 'adjustment-key-003',
+    platformFeeDeltaMinor: 100, providerNetDeltaMinor: 0
+  }).status, 'adjustment_not_balanced');
+  assert.equal(store.ledger.size, 2);
+});
+
+test('SQLite commission adjustments are atomic and idempotent across store instances', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-commission-adjustment-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const commissionRates = { platformRateBps: 1000, referralRateBps: 500 };
+  const first = createStore({ dbPath, commissionRates });
+  const second = createStore({ dbPath, commissionRates });
+  t.after(() => { first.close(); second.close(); });
+  first.orders.set('sqlite-adjustment-order', {
+    id: 'sqlite-adjustment-order', status: 'completed', budgetMinor: 10000,
+    currency: 'USD', requesterId: 'buyer', providerId: 'supplier',
+    referralBeneficiaryId: 'partner'
+  });
+  first.accrueOrderCommission({ orderId: 'sqlite-adjustment-order' });
+  const request = {
+    orderId: 'sqlite-adjustment-order', idempotencyKey: 'sqlite-adjust-key-01',
+    platformFeeDeltaMinor: 50, referralFeeDeltaMinor: 0,
+    providerNetDeltaMinor: -50, reason: 'Correct allocation after reconciliation',
+    adminId: 'finance-admin'
+  };
+  assert.equal(first.appendCommissionAdjustment(request).status, 'recorded');
+  assert.equal(second.appendCommissionAdjustment(request).status, 'already_recorded');
+  assert.equal(second.appendCommissionAdjustment({
+    ...request, idempotencyKey: 'sqlite-adjust-key-02',
+    platformFeeDeltaMinor: -2000, providerNetDeltaMinor: 2000
+  }).status, 'adjustment_would_make_balance_negative');
+  second.refresh('ledger');
+  assert.equal(second.ledger.size, 2);
+});
