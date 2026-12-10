@@ -23,6 +23,8 @@ The database uses WAL journaling, a busy timeout, and a schema migration ledger.
 
 Administrators can append a correction through `POST /api/v1/admin/ledger/adjustments`. Each adjustment references an existing commission accrual and records signed deltas for platform fee, referral fee, and provider net. The three deltas must sum to zero, must not reduce any resulting balance below zero, and require a reason plus an idempotency key. The authenticated administrator ID is recorded from the session, never accepted from the request body.
 
+Adjustment balancing and accumulated-balance validation use exact integer arithmetic (`BigInt`) before values are accepted as safe minor-unit integers. This avoids floating-point rounding during repeated corrections.
+
 Adjustments are new `commission_adjustment` ledger entries; the original accrual and prior adjustments are not edited or deleted. Repeating the same idempotency key and payload returns the original entry; reusing the key for a different payload is rejected. This is an internal accounting correction only: it does not move funds, issue refunds, or initiate payouts.
 
 Administrators can run a read-only check with `GET /api/v1/admin/ledger/reconciliation`. It compares completed orders with accrual entries, recalculates fee amounts using the rates stored on each accrual, verifies source currency and parties, checks adjustment linkage and balance invariants, and reports completed orders without accruals and flags duplicate accruals or orphan adjustments. The response groups current adjusted balances by currency and lists review issues. Each run is recorded in the audit log; reconciliation never changes ledger entries or initiates money movement.
