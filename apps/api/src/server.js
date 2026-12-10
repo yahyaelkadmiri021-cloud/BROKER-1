@@ -610,7 +610,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!principalId) return send(response, 400, { error: 'principal_required' });
         if (quote.principalId !== principalId) return send(response, 403, { error: 'quote_not_owned_by_user' });
         if (quote.status !== 'ready_for_approval' || Date.parse(quote.expiresAt) <= Date.now()) {
-          return send(response, 409, { error: 'quote_not_approvable' });
+          return send(response, 422, { error: 'quote_not_approvable' });
         }
         const currentOffer = store.offers.get(quote.offerId);
         const currentSupplier = currentOffer && store.suppliers.get(currentOffer.supplierId);
