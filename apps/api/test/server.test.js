@@ -412,6 +412,26 @@ test('creates supplier-backed quotes and approval tokens bound to the principal 
   assert.equal((await staleApprovalResponse.json()).error, 'offer_terms_changed_since_quote');
   store.offers.set('offer-live', { ...store.offers.get('offer-live'), priceMinor: 2500 });
 
+  store.offers.set('offer-stock', {
+    ...store.offers.get('offer-live'), id: 'offer-stock',
+    inventory: { quantityOnHand: 10, reservedQuantity: 0, availableQuantity: 10 }
+  });
+  const stockQuoteResponse = await fetch(base + '/api/v1/quotes', {
+    method: 'POST', headers,
+    body: JSON.stringify({ offerId: 'offer-stock', agentId: 'buyer-agent', quantity: 4 })
+  });
+  assert.equal(stockQuoteResponse.status, 201);
+  const stockQuote = await stockQuoteResponse.json();
+  assert.equal(store.updateOfferInventory({
+    offerId: 'offer-stock', inventory: { quantityOnHand: 2, updatedBy: supplierOwner.id }
+  }).status, 'updated');
+  const insufficientStockApproval = await fetch(base + '/api/v1/approvals', {
+    method: 'POST', headers,
+    body: JSON.stringify({ quoteId: stockQuote.id, maxTotalMinor: stockQuote.totalMinor, currency: 'MAD' })
+  });
+  assert.equal(insufficientStockApproval.status, 409);
+  assert.equal((await insufficientStockApproval.json()).error, 'offer_inventory_changed_since_quote');
+
   const approvalResponse = await fetch(base + '/api/v1/approvals', {
     method: 'POST', headers,
     body: JSON.stringify({ quoteId: quote.id, maxTotalMinor: 10000, currency: 'MAD' })
