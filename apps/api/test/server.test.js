@@ -1449,6 +1449,8 @@ test('commission accrual recovery endpoint is admin-only and idempotent', async 
   assert.equal((await fetch(base + 'accrual-retry-order', { method: 'POST', headers: headers(member) })).status, 403);
   assert.equal((await fetch(base + 'missing-order', { method: 'POST', headers: headers(admin) })).status, 404);
   assert.equal((await fetch(base + 'accrual-retry-pending', { method: 'POST', headers: headers(admin) })).status, 409);
+  assert.equal((await fetch(base + '%E0%A4%A', { method: 'POST', headers: headers(admin) })).status, 400);
+  assert.equal((await fetch(base + 'accrual%2Fretry%2Forder', { method: 'POST', headers: headers(admin) })).status, 400);
   const reconciliationUrl = `http://127.0.0.1:${server.address().port}/api/v1/admin/ledger/reconciliation`;
   const beforeRetry = await fetch(reconciliationUrl, { headers: headers(admin) });
   assert.equal(beforeRetry.status, 200);
