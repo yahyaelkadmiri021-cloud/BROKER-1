@@ -1140,6 +1140,44 @@ test('authenticated agent creation binds ownership to the token, never the reque
 });
 
 
+
+test('agent and listing creation reject anonymous ownership spoofing when auth is optional', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const store = createStore();
+  store.agents.set('victim-agent', {
+    id: 'victim-agent', ownerId: 'victim-owner', name: 'Victim Agent',
+    status: 'active', capabilities: ['research']
+  });
+  const server = createApiServer({ store, requireAuth: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const agentResponse = await fetch(base + '/api/v1/agents', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      id: 'spoofed-agent', name: 'Spoofed Agent', ownerId: 'victim-owner',
+      capabilities: ['research']
+    })
+  });
+  assert.equal(agentResponse.status, 401);
+  assert.equal(store.agents.has('spoofed-agent'), false);
+
+  const listingResponse = await fetch(base + '/api/v1/listings', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      id: 'spoofed-listing', providerId: 'victim-agent',
+      title: 'Spoofed listing', description: 'Anonymous listing attempt',
+      category: 'research', priceMinor: 100, currency: 'USD'
+    })
+  });
+  assert.equal(listingResponse.status, 401);
+  assert.equal(store.listings.has('spoofed-listing'), false);
+});
+
 test('task claim cannot use an agent owned by another account', async (t) => {
   const { createStore } = await import('../src/store.js');
   const { issueToken } = await import('../src/auth.js');
