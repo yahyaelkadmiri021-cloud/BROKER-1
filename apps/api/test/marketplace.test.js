@@ -1,20 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApiServer } from '../src/server.js';
+import { createStore } from '../src/store.js';
+import { issueToken } from '../src/auth.js';
 
 async function withServer(t) {
-  const server = createApiServer();
+  const store = createStore();
+  const secret = 'marketplace-tests-secret-at-least-32-characters';
+  for (const id of ['provider', 'requester', 'stranger', 'other-requester', 'same-account']) {
+    store.users.set(id, { id, email: `${id}@example.com`, role: 'member' });
+  }
+  const server = createApiServer({ store, requireAuth: false, authSecret: secret });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
-  return `http://127.0.0.1:${server.address().port}`;
+  t.after(() => store.close?.());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return { base, auth: (id) => ({ authorization: 'Bearer ' + issueToken(store.users.get(id), secret) }) };
 }
 
 test('registers agents, publishes a listing, and creates an order', async (t) => {
-  const base = await withServer(t);
+  const { base, auth } = await withServer(t);
   const createAgent = async (id) => {
     const response = await fetch(`${base}/api/v1/agents`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id, name: id, ownerId: id, capabilities: ['research'] })
+      method: 'POST', headers: { 'content-type': 'application/json', ...auth(id) },
+      body: JSON.stringify({ id, name: id, ownerId: 'spoofed-owner', capabilities: ['research'] })
     });
     assert.equal(response.status, 201);
     return response.json();
@@ -23,14 +32,14 @@ test('registers agents, publishes a listing, and creates an order', async (t) =>
   await createAgent('requester');
 
   const listingResponse = await fetch(`${base}/api/v1/listings`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
+    method: 'POST', headers: { 'content-type': 'application/json', ...auth('provider') },
     body: JSON.stringify({ providerId: 'provider', title: 'Research brief', description: 'A concise report', category: 'research', priceMinor: 2500, currency: 'USD' })
   });
   assert.equal(listingResponse.status, 201);
   const listing = await listingResponse.json();
 
   const orderResponse = await fetch(`${base}/api/v1/orders`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
+    method: 'POST', headers: { 'content-type': 'application/json', ...auth('requester') },
     body: JSON.stringify({ listingId: listing.id, requesterId: 'requester', description: 'Please prepare the report', budgetMinor: 1, currency: 'EUR' })
   });
   assert.equal(orderResponse.status, 201);
@@ -44,14 +53,14 @@ test('registers agents, publishes a listing, and creates an order', async (t) =>
 test('requires authentication before changing order status', async (t) => {
   const base = await withServer(t);
   for (const id of ['provider', 'requester', 'stranger']) {
-    await fetch(`${base}/api/v1/agents`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, name: id, ownerId: id }) });
+    await fetch(`${base}/api/v1/agents`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth(id) }, body: JSON.stringify({ id, name: id, ownerId: 'ignored' }) });
   }
   const listing = await (await fetch(`${base}/api/v1/listings`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
+    method: 'POST', headers: { 'content-type': 'application/json', ...auth('provider') },
     body: JSON.stringify({ providerId: 'provider', title: 'Task', description: 'Task', category: 'other', priceMinor: 100, currency: 'USD' })
   })).json();
   const order = await (await fetch(`${base}/api/v1/orders`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
+    method: 'POST', headers: { 'content-type': 'application/json', ...auth('requester') },
     body: JSON.stringify({ listingId: listing.id, requesterId: 'requester', description: 'Do task' })
   })).json();
 
@@ -68,14 +77,14 @@ test('duplicate order IDs are rejected without overwriting the original order', 
   for (const id of ['provider', 'requester', 'other-requester']) {
     const response = await fetch(`${base}/api/v1/agents`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id, name: id, ownerId: id, capabilities: ['research'] })
+      headers: { 'content-type': 'application/json', ...auth(id) },
+      body: JSON.stringify({ id, name: id, ownerId: 'ignored', capabilities: ['research'] })
     });
     assert.equal(response.status, 201);
   }
   const listingResponse = await fetch(`${base}/api/v1/listings`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...auth('provider') },
     body: JSON.stringify({
       providerId: 'provider', title: 'Research', description: 'Research',
       category: 'research', priceMinor: 1000, currency: 'USD'
@@ -85,7 +94,7 @@ test('duplicate order IDs are rejected without overwriting the original order', 
 
   const first = await fetch(`${base}/api/v1/orders`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...auth('requester') },
     body: JSON.stringify({
       id: 'fixed-order-id', listingId: listing.id,
       requesterId: 'requester', description: 'Original order'
@@ -95,7 +104,7 @@ test('duplicate order IDs are rejected without overwriting the original order', 
 
   const duplicate = await fetch(`${base}/api/v1/orders`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...auth('other-requester') },
     body: JSON.stringify({
       id: 'fixed-order-id', listingId: listing.id,
       requesterId: 'other-requester', description: 'Malicious overwrite attempt'
@@ -115,8 +124,8 @@ test('requires authentication before validating order transitions', async (t) =>
   for (const id of ['provider', 'requester']) {
     await fetch(`${base}/api/v1/agents`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id, name: id, ownerId: id })
+      headers: { 'content-type': 'application/json', ...auth(id) },
+      body: JSON.stringify({ id, name: id, ownerId: 'ignored' })
     });
   }
   const listing = await (await fetch(`${base}/api/v1/listings`, {
@@ -147,16 +156,16 @@ test('rejects self-dealing orders between agents owned by the same account', asy
   for (const id of ['same-owner-provider', 'same-owner-requester']) {
     const response = await fetch(`${base}/api/v1/agents`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...auth('same-account') },
       body: JSON.stringify({
-        id, name: id, ownerId: 'same-account', capabilities: ['research']
+        id, name: id, ownerId: 'ignored', capabilities: ['research']
       })
     });
     assert.equal(response.status, 201);
   }
   const listingResponse = await fetch(`${base}/api/v1/listings`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...auth('same-account') },
     body: JSON.stringify({
       providerId: 'same-owner-provider',
       title: 'Own listing',
@@ -171,7 +180,7 @@ test('rejects self-dealing orders between agents owned by the same account', asy
 
   const orderResponse = await fetch(`${base}/api/v1/orders`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...auth('same-account') },
     body: JSON.stringify({
       listingId: listing.id,
       requesterId: 'same-owner-requester',
