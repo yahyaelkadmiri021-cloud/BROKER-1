@@ -409,6 +409,33 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           };
         }));
       }
+      const supplierProfileMatch = url.pathname.match(/^\\/api\\/v1\\/suppliers\\/([^/]+)$/);
+      if (request.method === 'GET' && supplierProfileMatch) {
+        const supplier = store.suppliers.get(supplierProfileMatch[1]);
+        if (!supplier) return send(response, 404, { error: 'supplier_not_found' });
+        const publicVerified = supplier.status === 'active' && supplier.verificationStatus === 'verified';
+        const canViewUnlisted = request.user?.role === 'admin' || request.user?.id === supplier.ownerId;
+        if (!publicVerified && !canViewUnlisted) return send(response, 404, { error: 'supplier_not_found' });
+        const ratings = [...store.orders.values()]
+          .filter((order) => order.providerId === supplier.id && order.status === 'completed' && order.customerReview)
+          .map((order) => order.customerReview.rating);
+        return send(response, 200, {
+          id: supplier.id,
+          name: supplier.name,
+          category: supplier.category,
+          description: supplier.description ?? '',
+          countryCode: supplier.countryCode ?? null,
+          serviceAreas: supplier.serviceAreas ?? [],
+          languages: supplier.languages ?? [],
+          verificationStatus: supplier.verificationStatus,
+          status: supplier.status,
+          createdAt: supplier.createdAt ?? null,
+          updatedAt: supplier.updatedAt ?? null,
+          verifiedAt: supplier.verifiedAt ?? null,
+          ratingAverage: ratings.length ? Math.round((ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length) * 100) / 100 : null,
+          ratingCount: ratings.length
+        });
+      }
       if (request.method === 'POST' && url.pathname === '/api/v1/offers') {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const body = await readJson(request);
