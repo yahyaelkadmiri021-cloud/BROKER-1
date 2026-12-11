@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createOpenAIProvider, createClaudeProvider, createGeminiProvider, createGrokProvider,
-  createMetaMuseModelApiProvider, createConfiguredMultiModelRouter
+  createMetaMuseModelApiProvider, createVercelAiGatewayProvider, createConfiguredMultiModelRouter
 } from '../src/providers.js';
 
 function fakeFetch(payload, status = 200) {
@@ -109,6 +109,27 @@ test('Meta Muse Model API is not activated without explicit cost and paid opt-in
 test('paid provider cannot be enabled with a zero-dollar estimate', () => {
   const provider = createOpenAIProvider({
     apiKey: 'test-secret', model: 'test-model', enabled: true, estimatedCostUsd: 0
+  });
+  assert.equal(provider.enabled, false);
+});
+
+test('Vercel AI Gateway adapter routes an OpenAI-compatible request through the official gateway endpoint', async () => {
+  const fake = fakeFetch({ model: 'anthropic/claude-sonnet', choices: [{ message: { content: 'Gateway result' } }] });
+  const provider = createVercelAiGatewayProvider({
+    apiKey: 'vercel-test-secret', model: 'anthropic/claude-sonnet', enabled: true,
+    estimatedCostUsd: 0.001, fetchImpl: fake.fetchImpl
+  });
+  const result = await provider.generate({ agent: { name: 'Router' }, task: { title: 'Route', description: 'Gateway test' } });
+  assert.equal(provider.id, 'vercel-ai-gateway');
+  assert.equal(result.content, 'Gateway result');
+  assert.equal(fake.calls[0].url, 'https://ai-gateway.vercel.sh/v1/chat/completions');
+  assert.equal(fake.calls[0].init.headers.authorization, 'Bearer vercel-test-secret');
+  assert.equal(JSON.parse(fake.calls[0].init.body).model, 'anthropic/claude-sonnet');
+});
+
+test('Vercel AI Gateway remains disabled without explicit opt-in and positive budget configuration', () => {
+  const provider = createVercelAiGatewayProvider({
+    env: { AI_GATEWAY_API_KEY: 'key', BROKER_VERCEL_AI_GATEWAY_MODEL: 'openai/gpt-6', BROKER_VERCEL_AI_GATEWAY_ESTIMATED_COST_USD: '0.01', BROKER_AI_ALLOW_PAID: 'false' }
   });
   assert.equal(provider.enabled, false);
 });

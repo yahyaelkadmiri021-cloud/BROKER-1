@@ -177,6 +177,24 @@ export function createMetaMuseModelApiProvider(options = {}) {
   });
 }
 
+
+export function createVercelAiGatewayProvider(options = {}) {
+  const env = options.env ?? process.env;
+  return createHttpProvider({
+    id: 'vercel-ai-gateway',
+    displayName: 'Vercel AI Gateway',
+    model: options.model ?? env.BROKER_VERCEL_AI_GATEWAY_MODEL,
+    apiKey: options.apiKey ?? env.AI_GATEWAY_API_KEY ?? env.BROKER_VERCEL_AI_GATEWAY_API_KEY,
+    estimatedCostUsd: options.estimatedCostUsd ?? parseEstimate(env.BROKER_VERCEL_AI_GATEWAY_ESTIMATED_COST_USD),
+    enabled: options.enabled ?? env.BROKER_AI_ALLOW_PAID === 'true',
+    endpoint: options.endpoint ?? 'https://ai-gateway.vercel.sh/v1/chat/completions',
+    headers: (key) => ({ authorization: 'Bearer ' + key }),
+    body: (model, prompt) => ({ model, messages: [{ role: 'user', content: prompt }], max_tokens: MAX_OUTPUT_TOKENS }),
+    extract: (data) => readText(data.choices?.[0]?.message?.content),
+    ...options
+  });
+}
+
 function createMusePlaceholder() {
   return Object.freeze({
     id: 'muse',
@@ -203,6 +221,7 @@ export function createConfiguredMultiModelRouter({
     createGeminiProvider({ env, fetchImpl }),
     createGrokProvider({ env, fetchImpl }),
     createMetaMuseModelApiProvider({ env, fetchImpl }),
+    createVercelAiGatewayProvider({ env, fetchImpl }),
     createMusePlaceholder()
   ];
   const parsedBudget = parseEstimate(env.BROKER_AI_MAX_COST_USD_PER_RUN);
