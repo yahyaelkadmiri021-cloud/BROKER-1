@@ -100,7 +100,8 @@ export async function runAssignedTasks(store, modelRunner = defaultAiRouter.run,
 
     const result = started.kind === 'orchestration'
       ? await runOrchestrationTask(store, modelRunner, started, {
-          ensureLease: () => !leaseLost && confirmLeaseOwnership(store, task.id, workerId, leaseMs, now())
+          ensureLease: () => !leaseLost && confirmLeaseOwnership(store, task.id, workerId, leaseMs, now()),
+          roleProviderMap: options.roleProviderMap
         })
       : await modelRunner({ agent, task: started });
     if (leaseLost || !confirmLeaseOwnership(store, task.id, workerId, leaseMs, now())) {
