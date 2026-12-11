@@ -196,3 +196,32 @@ test('non-retryable authentication failures do not fail over', async () => {
     (error) => error.code === 'provider_http_401');
   assert.equal(secondaryCalls, 0);
 });
+
+
+test('router skips providers during persisted cooldown and uses next eligible provider', async () => {
+  const calls = [];
+  const state = {
+    getProviderCooldown(id) {
+      return id === 'primary' ? { providerId: id, cooldownUntil: Date.now() + 10000 } : null;
+    },
+    setProviderCooldown() { throw new Error('no cooldown expected'); }
+  };
+  const primary = {
+    id: 'primary',
+    estimatedCostUsd: 0,
+    async generate() { calls.push('primary'); return { content: 'must not run' }; }
+  };
+  const secondary = {
+    id: 'secondary',
+    estimatedCostUsd: 0,
+    async generate() { calls.push('secondary'); return { content: 'fallback response' }; }
+  };
+  const router = createMultiModelRouter({ providers: [createMockProvider(), primary, secondary], maxCostUsd: 0 });
+  const result = await router.run({
+    providerId: 'primary',
+    fallbackProviderIds: ['secondary'],
+    providerState: state
+  });
+  assert.equal(result.provider, 'secondary');
+  assert.deepEqual(calls, ['secondary']);
+});
