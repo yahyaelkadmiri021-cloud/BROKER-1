@@ -205,3 +205,22 @@ test('a worker that loses its lease cannot overwrite the next worker state', asy
   assert.equal(first.tasks.get('task-1').result, undefined);
   assert.equal(second.releaseTaskLease('task-1', 'worker-2'), true);
 });
+
+
+test('provider exhaustion stays queued beyond normal attempt limit until cooldown expires', async (t) => {
+  const store = await makeStore(t, 'broker-provider-wait-');
+  addTask(store);
+  const clock = Date.UTC(2026, 0, 1);
+  const result = await runAssignedTasks(store, async () => {
+    const error = new Error('all providers cooling down');
+    error.code = 'provider_failover_unavailable';
+    error.retryable = true;
+    error.retryAfterMs = 15 * 60 * 1000;
+    throw error;
+  }, 'worker-1', { now: () => clock, retryBaseMs: 100, maxAttempts: 1 });
+  assert.equal(result[0].status, 'retry_scheduled');
+  assert.equal(store.tasks.get('task-1').status, 'assigned');
+  assert.equal(store.tasks.get('task-1').attemptCount, 1);
+  assert.equal(Date.parse(store.tasks.get('task-1').nextAttemptAt), clock + 15 * 60 * 1000);
+  assert.equal(store.tasks.get('task-1').deadLettered, undefined);
+});
