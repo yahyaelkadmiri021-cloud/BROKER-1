@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { createAgent, findAgents, createListing, searchListings, createOrder, calculateCommission, createTask, assignTask, transitionTask, createOffer, searchOffers, createQuote, createApproval } from '../../../packages/core/src/index.js';
+import { createAgent, findAgents, createListing, searchListings, createOrder, calculateCommission, createTask, assignTask, transitionTask, createOffer, searchOffers, createQuote, createApproval, createAgentManifest } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
 import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken } from './auth.js';
 import { runTaskWithModel } from './model-client.js';
@@ -523,6 +523,20 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!agentInserted) return send(response, 409, { error: 'agent_exists' });
         recordAudit(store, request, 'agent.created', 'agent', agent.id, { capabilities: agent.capabilities });
         return send(response, 201, agent);
+      }
+      const agentManifestMatch = url.pathname.match(/^\/api\/v1\/agents\/([^/]+)\/manifest$/);
+      if (request.method === 'GET' && agentManifestMatch) {
+        let agentId;
+        try {
+          agentId = decodeURIComponent(agentManifestMatch[1]);
+        } catch {
+          return send(response, 400, { error: 'invalid_agent_id' });
+        }
+        const agent = store.agents.get(agentId);
+        if (!agent || agent.id === ORCHESTRATION_AGENT_ID || agent.status !== 'active') {
+          return send(response, 404, { error: 'agent_not_found' });
+        }
+        return send(response, 200, createAgentManifest(agent));
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/agents') {
         const agents = findAgents([...store.agents.values()].filter((agent) => agent.id !== ORCHESTRATION_AGENT_ID), { capability: url.searchParams.get('capability') ?? undefined, query: url.searchParams.get('q') ?? undefined });
