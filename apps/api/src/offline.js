@@ -30,4 +30,4 @@ for (const child of children) {
 }
 process.once('SIGINT', () => stop());
 process.once('SIGTERM', () => stop());
-process.stdout.write('BROKER offline mode: local API + SQLite worker. No internet or paid API is required for local tools.\\n');
+process.stdout.write('BROKER offline mode: local API + SQLite worker. Ollama is selected when enabled; paid APIs are disabled.\\n');
