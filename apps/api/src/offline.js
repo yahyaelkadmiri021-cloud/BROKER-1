@@ -5,7 +5,7 @@ if (!process.env.BROKER_AUTH_SECRET || process.env.BROKER_AUTH_SECRET.length < 3
   process.exit(1);
 }
 
-const offlineEnv = { ...process.env, HOST: process.env.HOST || '127.0.0.1', BROKER_AI_ALLOW_PAID: 'false', BROKER_AI_DEFAULT_PROVIDER: process.env.BROKER_OLLAMA_ENABLED === 'true' ? 'ollama' : 'mock', BROKER_AI_MAX_COST_USD_PER_RUN: '0' };
+const offlineEnv = { ...process.env, HOST: '127.0.0.1', BROKER_AI_ALLOW_PAID: 'false', BROKER_AI_DEFAULT_PROVIDER: process.env.BROKER_OLLAMA_ENABLED === 'true' ? 'ollama' : 'mock', BROKER_AI_MAX_COST_USD_PER_RUN: '0' };
 const children = [
   spawn(process.execPath, ['src/server.js'], { stdio: 'inherit', env: offlineEnv }),
   spawn(process.execPath, ['src/worker.js'], { stdio: 'inherit', env: offlineEnv })
