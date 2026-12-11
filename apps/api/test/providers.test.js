@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createOpenAIProvider, createClaudeProvider, createGeminiProvider, createGrokProvider,
-  createConfiguredMultiModelRouter
+  createMetaMuseModelApiProvider, createConfiguredMultiModelRouter
 } from '../src/providers.js';
 
 function fakeFetch(payload, status = 200) {
@@ -83,4 +83,32 @@ test('configured providers require positive budget before any provider request',
   });
   await assert.rejects(router.run({}), (error) => error.code === 'provider_budget_exceeded');
   assert.equal(fake.calls.length, 0);
+});
+
+test('Meta Muse Model API uses the official Responses endpoint and normalizes output_text', async () => {
+  const fake = fakeFetch({ output_text: 'Meta Muse result' });
+  const provider = createMetaMuseModelApiProvider({
+    apiKey: 'meta-test-secret', model: 'muse-spark-1.3', enabled: true,
+    estimatedCostUsd: 0.001, fetchImpl: fake.fetchImpl
+  });
+  const result = await provider.generate({ agent: { name: 'Planner' }, task: { title: 'Plan', description: 'Test' } });
+  assert.equal(provider.id, 'meta-muse-model-api');
+  assert.equal(result.content, 'Meta Muse result');
+  assert.equal(fake.calls[0].url, 'https://api.meta.ai/v1/responses');
+  assert.equal(fake.calls[0].init.headers.authorization, 'Bearer meta-test-secret');
+  assert.equal(JSON.parse(fake.calls[0].init.body).model, 'muse-spark-1.3');
+});
+
+test('Meta Muse Model API is not activated without explicit cost and paid opt-in', () => {
+  const provider = createMetaMuseModelApiProvider({
+    env: { BROKER_META_MODEL_API_KEY: 'key', BROKER_META_MUSE_MODEL: 'muse-spark-1.3', BROKER_AI_ALLOW_PAID: 'false' }
+  });
+  assert.equal(provider.enabled, false);
+});
+
+test('paid provider cannot be enabled with a zero-dollar estimate', () => {
+  const provider = createOpenAIProvider({
+    apiKey: 'test-secret', model: 'test-model', enabled: true, estimatedCostUsd: 0
+  });
+  assert.equal(provider.enabled, false);
 });
