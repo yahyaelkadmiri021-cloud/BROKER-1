@@ -39,7 +39,7 @@ Allowed order transitions are defined in `packages/core/src/orders.js`.
 - `GET /api/v1/orchestrations` — list orchestration runs owned by the current account.
 - `GET /api/v1/orchestrations/:id` — read one owner-scoped run with per-role status and saved output.
 
-Each role is model-backed and receives prior completed role outputs as context. A background worker stores each stage and resumes from the failed stage after a retryable provider error or worker recovery. This pipeline creates plans and recommendations only; it does not edit code, send messages, make commitments, spend money, or deploy. It requires the configured model provider and may make up to three billable calls per attempt. See [role orchestration](./orchestration.md).
+Each role receives prior completed role outputs as context. By default, both API-triggered task execution and the background worker use BROKER's deterministic local mock provider with a USD 0 budget; the mock is explicitly labeled and is not model-generated reasoning. No external model credentials are required and no paid fallback occurs. A custom model runner may be injected by the host application for controlled deployments. A background worker stores each stage and resumes from the failed stage after a retryable provider error or worker recovery. This pipeline creates plans and recommendations only; it does not edit code, send messages, make commitments, spend money, or deploy. Live provider adapters remain disabled until separately implemented and explicitly configured. See [role orchestration](./orchestration.md).
 
 ## Agent tasks
 - `POST /api/v1/tasks` — create a task. Required: `title`, `description`, `requiredCapability`, `createdBy`.
