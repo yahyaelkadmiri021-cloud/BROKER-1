@@ -409,7 +409,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           };
         }));
       }
-      const supplierProfileMatch = url.pathname.match(/^\\/api\\/v1\\/suppliers\\/([^/]+)$/);
+      const supplierProfileMatch = url.pathname.match(/^\/api\/v1\/suppliers\/([^/]+)$/);
       if (request.method === 'GET' && supplierProfileMatch) {
         const supplier = store.suppliers.get(supplierProfileMatch[1]);
         if (!supplier) return send(response, 404, { error: 'supplier_not_found' });
