@@ -7,3 +7,4 @@ export { createOffer, searchOffers } from './offers.js';
 export { createQuote, createApproval } from './quotes.js';
 export { createAgentManifest } from './agent-manifest.js';
 export { createSupplierConnector, getSupplierConnectorManifest, invokeSupplierConnector } from './supplier-connector.js';
+export { createSupplierConnectorRegistry } from './supplier-connector-registry.js';
