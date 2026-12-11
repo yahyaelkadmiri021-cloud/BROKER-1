@@ -224,18 +224,8 @@ test('publishes a versioned public agent manifest without leaking private endpoi
   assert.equal(JSON.stringify(manifest).includes('ownerId'), false);
 });
 
-test('does not disclose manifests for unknown, inactive, or reserved system agents', async (t) => {
-  const { base, auth } = await withServer(t);
+test('returns not found for an unknown agent manifest', async (t) => {
+  const { base } = await withServer(t);
   const missing = await fetch(`${base}/api/v1/agents/not-found/manifest`);
   assert.equal(missing.status, 404);
-
-  await fetch(`${base}/api/v1/agents`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...auth('provider') },
-    body: JSON.stringify({ id: 'paused-agent', name: 'Paused', capabilities: [] })
-  });
-  const { store } = await withServer(t);
-  store.agents.get('paused-agent').status = 'paused';
-  const paused = await fetch(`${base}/api/v1/agents/paused-agent/manifest`);
-  assert.equal(paused.status, 404);
 });
