@@ -1,6 +1,6 @@
 # Role Orchestration
 
-BROKER runs a durable, sequential model-backed workflow for three internal roles:
+BROKER runs a durable, sequential provider-routed workflow for three internal roles:
 
 1. **CEO** turns a user goal into priorities, milestones, dependencies, acceptance criteria, and approval gates.
 2. **Engineering** turns the CEO plan into technical architecture, implementation steps, tests, and security considerations.
@@ -13,7 +13,7 @@ BROKER runs a durable, sequential model-backed workflow for three internal roles
 - `GET /api/v1/orchestrations/:id` reads one run, subject to owner authorization.
 - `POST /api/v1/orchestrations/:id/cancel` cancels a queued run immediately or requests cancellation of an active run, subject to owner authorization. Terminal runs return HTTP `409`.
 
-Prompts must be 1–8000 characters. Runs are stored in the SQLite `tasks` collection with `kind: "orchestration"` and an internal system agent assignment. The normal background worker processes the queue using the same durable SQLite lease as marketplace tasks. The API process does not wait for model calls to finish.
+Prompts must be 1–8000 characters. Runs are stored in the SQLite `tasks` collection with `kind: "orchestration"` and an internal system agent assignment. The normal background worker processes the queue using the same durable SQLite lease as marketplace tasks. The API process does not wait for role execution to finish. The default worker uses the deterministic local mock provider at a USD 0 budget; its output is a test placeholder, not real model reasoning.
 
 ## Durable progress and recovery
 
@@ -23,4 +23,4 @@ Each role's status, output, model, provider, and completion timestamp are stored
 
 This is a sequential workflow, not three independent autonomous agents. The model client has no tools or external permissions. The roles can draft plans and recommendations only: they cannot edit repository files, send messages, contact providers, publish listings, accept contracts, spend money, or deploy services. Those actions require separately implemented permissioned adapters and explicit human approval.
 
-The workflow requires the configured model provider and may make up to three billable model calls per attempt; a transient retry may repeat only the failed role. Owners may cancel queued or active runs. An active cancellation takes effect after the current provider request returns, and prevents later roles from starting. Cancellation, streaming/SSE, role-level quotas, monitoring/alerts, and independent tool permissions are not implemented. Background processing is available in Docker Compose, but BROKER has not yet been deployed to an always-on cloud host.
+The default workflow does not require external model credentials and makes no external model calls. A custom model runner can be injected by a controlled host, but the default runtime does not silently fall back to a paid provider. A transient retry repeats only the failed role. Owners may cancel queued or active runs. An active cancellation takes effect after the current provider request returns, and prevents later roles from starting. Cancellation, streaming/SSE, role-level quotas, monitoring/alerts, and independent tool permissions are not implemented. Background processing is available in Docker Compose, but BROKER has not yet been deployed to an always-on cloud host.
