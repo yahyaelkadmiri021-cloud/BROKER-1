@@ -169,8 +169,10 @@ export async function runAssignedTasks(store, modelRunner = defaultAiRouter.run,
         auditWorkerEvent(store, 'orchestration.cancelled', cancelled, { attemptCount: activeTask.attemptCount });
         return [{ taskId: task.id, status: 'cancelled' }];
       }
-      if (retryable && activeTask.attemptCount < activeTask.maxAttempts) {
-        const delayMs = Math.min(retryBaseMs * (2 ** Math.max(0, activeTask.attemptCount - 1)), retryMaxMs);
+      const resumableProviderWait = ['provider_failover_exhausted', 'provider_failover_unavailable'].includes(code);
+      if (retryable && (activeTask.attemptCount < activeTask.maxAttempts || resumableProviderWait)) {
+        const backoffMs = Math.min(retryBaseMs * (2 ** Math.max(0, activeTask.attemptCount - 1)), retryMaxMs);
+        const delayMs = Math.max(backoffMs, Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : 0);
         const nextAttemptAt = new Date(now() + delayMs).toISOString();
         const scheduled = {
           ...activeTask,
