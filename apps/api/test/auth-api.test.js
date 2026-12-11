@@ -58,6 +58,43 @@ test('registers users and protects marketplace API with bearer tokens', async (t
 });
 
 
+test('admin bootstrap requires a high-entropy secret as well as the configured email', async (t) => {
+  const previousEmail = process.env.BROKER_ADMIN_EMAIL;
+  const previousToken = process.env.BROKER_ADMIN_BOOTSTRAP_TOKEN;
+  t.after(() => {
+    if (previousEmail === undefined) delete process.env.BROKER_ADMIN_EMAIL;
+    else process.env.BROKER_ADMIN_EMAIL = previousEmail;
+    if (previousToken === undefined) delete process.env.BROKER_ADMIN_BOOTSTRAP_TOKEN;
+    else process.env.BROKER_ADMIN_BOOTSTRAP_TOKEN = previousToken;
+  });
+  process.env.BROKER_ADMIN_EMAIL = 'admin-one@example.test';
+  process.env.BROKER_ADMIN_BOOTSTRAP_TOKEN = 'a-long-random-bootstrap-secret-for-tests-123456';
+  const post = await startAuthTestServer(t);
+
+  const withoutSecret = await post('/api/v1/auth/register', {
+    email: 'admin-one@example.test',
+    password: 'a-strong-password-123'
+  });
+  assert.equal(withoutSecret.status, 403);
+  assert.equal((await withoutSecret.json()).error, 'admin_bootstrap_token_required');
+
+  const withSecret = await post('/api/v1/auth/register', {
+    email: 'admin-one@example.test',
+    password: 'a-strong-password-123',
+    adminBootstrapToken: process.env.BROKER_ADMIN_BOOTSTRAP_TOKEN
+  });
+  assert.equal(withSecret.status, 201);
+  assert.equal((await withSecret.json()).user.role, 'admin');
+
+  const wrongSecret = await post('/api/v1/auth/register', {
+    email: 'admin-three@example.test',
+    password: 'a-strong-password-123',
+    adminBootstrapToken: 'wrong-bootstrap-secret'
+  });
+  assert.equal(wrongSecret.status, 201);
+  assert.equal((await wrongSecret.json()).user.role, 'member');
+});
+
 async function startAuthTestServer(t) {
   const store = createStore();
   const server = createApiServer({
@@ -145,4 +182,137 @@ test('concurrent registrations for one email create only one account across API 
   assert.deepEqual(responses.map((response) => response.status).sort(), [201, 409]);
   stores[0].refresh('users');
   assert.equal([...stores[0].users.values()].filter((user) => user.email === 'same-account@example.test').length, 1);
+});
+
+test('audit log requires authentication and scopes member access while administrators can review all events', async (t) => {
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const secret = 'audit-access-test-secret-with-at-least-32-characters';
+  const member = { id: 'audit-member', email: 'member@example.test', role: 'member' };
+  const admin = { id: 'audit-admin', email: 'admin@example.test', role: 'admin' };
+  store.users.set(member.id, member);
+  store.users.set(admin.id, admin);
+  store.audit.set('member-event', {
+    id: 'member-event', userId: member.id, action: 'member.action',
+    entityType: 'task', entityId: 'task-member', details: {}, createdAt: new Date().toISOString()
+  });
+  store.audit.set('admin-event', {
+    id: 'admin-event', userId: admin.id, action: 'admin.action',
+    entityType: 'supplier', entityId: 'supplier-admin', details: {}, createdAt: new Date().toISOString()
+  });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const anonymous = await fetch(base + '/api/v1/audit');
+  assert.equal(anonymous.status, 401);
+
+  const memberResponse = await fetch(base + '/api/v1/audit', {
+    headers: { authorization: 'Bearer ' + issueToken(member, secret) }
+  });
+  assert.equal(memberResponse.status, 200);
+  assert.deepEqual((await memberResponse.json()).map((event) => event.id), ['member-event']);
+
+  const adminResponse = await fetch(base + '/api/v1/audit', {
+    headers: { authorization: 'Bearer ' + issueToken(admin, secret) }
+  });
+  assert.equal(adminResponse.status, 200);
+  assert.deepEqual(new Set((await adminResponse.json()).map((event) => event.id)), new Set(['member-event', 'admin-event']));
+});
+
+
+test('quote and approval reads always require authentication and enforce owner isolation', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const owner = { id: 'quote-owner', email: 'quote-owner@example.com', role: 'member' };
+  const other = { id: 'quote-other', email: 'quote-other@example.com', role: 'member' };
+  const secret = 'quote-read-access-test-secret-with-at-least-32-characters';
+  store.users.set(owner.id, owner);
+  store.users.set(other.id, other);
+  store.quotes.set('private-quote', {
+    id: 'private-quote', principalId: owner.id, agentId: 'owner-agent',
+    totalMinor: 4200, currency: 'MAD', status: 'ready_for_approval'
+  });
+  store.approvals.set('private-approval', {
+    id: 'private-approval', principalId: owner.id, quoteId: 'private-quote',
+    maxTotalMinor: 5000, currency: 'MAD', status: 'authorized'
+  });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  for (const path of ['/api/v1/quotes/private-quote', '/api/v1/approvals/private-approval']) {
+    const anonymous = await fetch(base + path);
+    assert.equal(anonymous.status, 401);
+
+    const crossAccount = await fetch(base + path, {
+      headers: { authorization: 'Bearer ' + issueToken(other, secret) }
+    });
+    assert.equal(crossAccount.status, 403);
+
+    const ownerRead = await fetch(base + path, {
+      headers: { authorization: 'Bearer ' + issueToken(owner, secret) }
+    });
+    assert.equal(ownerRead.status, 200);
+  }
+});
+
+
+test('order listing requires authentication even when optional-auth mode is configured', async (t) => {
+  const store = createStore();
+  store.orders.set('private-order', {
+    id: 'private-order', requesterId: 'buyer-agent', providerId: 'supplier-1',
+    status: 'requested', budgetMinor: 5000, currency: 'MAD'
+  });
+  const server = createApiServer({ store, requireAuth: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/orders`);
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, 'authentication_required');
+});
+
+
+test('order listing returns only orders involving the authenticated account', async (t) => {
+  const { issueToken } = await import('../src/auth.js');
+  const store = createStore();
+  const secret = 'order-list-owner-test-secret-with-at-least-32-characters';
+  const owner = { id: 'order-owner', email: 'owner@example.test', role: 'member' };
+  const other = { id: 'order-other', email: 'other@example.test', role: 'member' };
+  store.users.set(owner.id, owner);
+  store.users.set(other.id, other);
+  store.agents.set('owner-buyer-agent', { id: 'owner-buyer-agent', ownerId: owner.id });
+  store.agents.set('other-buyer-agent', { id: 'other-buyer-agent', ownerId: other.id });
+  store.orders.set('owner-order', {
+    id: 'owner-order', requesterId: 'owner-buyer-agent', providerId: 'other-supplier',
+    description: 'Owner order', status: 'requested'
+  });
+  store.orders.set('other-order', {
+    id: 'other-order', requesterId: 'other-buyer-agent', providerId: 'unowned-provider',
+    description: 'Other order', status: 'requested'
+  });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const url = `http://127.0.0.1:${server.address().port}/api/v1/orders`;
+
+  const ownerResponse = await fetch(url, {
+    headers: { authorization: 'Bearer ' + issueToken(owner, secret) }
+  });
+  assert.equal(ownerResponse.status, 200);
+  assert.deepEqual((await ownerResponse.json()).map((order) => order.id), ['owner-order']);
+
+  const otherResponse = await fetch(url, {
+    headers: { authorization: 'Bearer ' + issueToken(other, secret) }
+  });
+  assert.equal(otherResponse.status, 200);
+  assert.deepEqual((await otherResponse.json()).map((order) => order.id), ['other-order']);
 });

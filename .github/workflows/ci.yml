@@ -9,13 +9,28 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - run: npm install --ignore-scripts
-      - run: npm test
+      - name: Run test files individually to isolate hangs
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for file in apps/api/test/*.test.js packages/core/test/*.test.js; do
+            echo "Running test file: $file"
+            if timeout --signal=TERM --kill-after=10s 120s node --test "$file"; then
+              echo "Passed test file: $file"
+            else
+              status=$?
+              echo "Failed or timed out test file: $file (exit $status)"
+              exit "$status"
+            fi
+          done
+        timeout-minutes: 20
       - name: Validate Compose configuration
         env:
           BROKER_AUTH_SECRET: ci-only-secret-at-least-32-characters-long

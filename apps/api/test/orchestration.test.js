@@ -9,15 +9,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 async function withServer(t, options = {}) {
-  const server = createApiServer(options);
+  const store = options.store ?? createStore();
+  const authSecret = options.authSecret ?? 'orchestration-test-secret-with-at-least-32-characters';
+  const user = { id: 'owner-1', email: 'owner-1@example.test', role: 'member', passwordHash: 'unused' };
+  if (!store.users.has(user.id)) store.users.set(user.id, user);
+  const token = issueToken(user, authSecret);
+  const server = createApiServer({ ...options, store, requireAuth: true, authSecret });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  if (!options.store) t.after(() => store.close?.());
   const base = `http://127.0.0.1:${server.address().port}`;
+  const authHeaders = { authorization: 'Bearer ' + token };
   return {
-    get: (path, headers = {}) => fetch(base + path, { headers }),
+    get: (path, headers = {}) => fetch(base + path, { headers: { ...authHeaders, ...headers } }),
     post: (path, body, headers = {}) => fetch(base + path, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...headers },
+      headers: { 'content-type': 'application/json', ...authHeaders, ...headers },
       body: JSON.stringify(body)
     })
   };
@@ -208,7 +215,7 @@ test('queued orchestration is visible to a separate worker process through persi
     event.entityId === queued.id && event.action === 'orchestration.queued'
   ));
   assert.ok([...workerStore.audit.values()].some((event) =>
-    event.entityId === queued.id && event.userId === 'owner-durable' && event.action === 'orchestration.completed'
+    event.entityId === queued.id && event.userId === 'owner-1' && event.action === 'orchestration.completed'
   ));
 });
 
@@ -347,7 +354,7 @@ test('cancellation during a role stops later stages after the current model call
   assert.equal(cancelled.steps[2].status, 'pending');
   assert.deepEqual(calls, ['ceo']);
   assert.ok([...apiStore.audit.values()].some((event) =>
-    event.entityId === queued.id && event.action === 'orchestration.cancelled' && event.userId === 'cancel-owner'
+    event.entityId === queued.id && event.action === 'orchestration.cancelled' && event.userId === 'owner-1'
   ));
 });
 

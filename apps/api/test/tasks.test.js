@@ -5,11 +5,17 @@ import { createStore } from '../src/store.js';
 import { issueToken } from '../src/auth.js';
 
 test('creates a task, assigns a capable agent, and completes it', async (t) => {
-  const server = createApiServer();
+  const store = createStore();
+  const user = { id: 'task-owner', email: 'task-owner@example.com', role: 'member' };
+  store.users.set(user.id, user);
+  const secret = 'tasks-test-secret-at-least-32-characters-long';
+  const auth = { authorization: 'Bearer ' + issueToken(user, secret) };
+  const server = createApiServer({ store, requireAuth: false, authSecret: secret });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
   const base = `http://127.0.0.1:${server.address().port}`;
-  const post = async (path, body) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const post = async (path, body) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: JSON.stringify(body) });
 
   for (const [id, capabilities] of [['ceo', ['planning']], ['engineer', ['engineering']]]) {
     const response = await post('/api/v1/agents', { id, name: id, ownerId: id, capabilities });
@@ -41,7 +47,13 @@ test('serves the dashboard from the API origin', async (t) => {
 });
 
 test('direct task execution shares the worker execution path and returns the result', async (t) => {
+  const store = createStore();
+  const user = { id: 'execution-owner', email: 'execution-owner@example.com', role: 'member' };
+  store.users.set(user.id, user);
+  const secret = 'tasks-execution-test-secret-at-least-32-characters';
+  const auth = { authorization: 'Bearer ' + issueToken(user, secret) };
   const server = createApiServer({
+    store, requireAuth: false, authSecret: secret,
     modelRunner: async ({ task }) => ({
       content: 'Executed: ' + task.title,
       model: 'test-model',
@@ -50,10 +62,11 @@ test('direct task execution shares the worker execution path and returns the res
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
   const base = `http://127.0.0.1:${server.address().port}`;
   const post = async (path, body) => fetch(base + path, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...auth },
     body: JSON.stringify(body)
   });
   await post('/api/v1/agents', { id: 'creator', name: 'Creator', ownerId: 'creator', capabilities: ['planning'] });
