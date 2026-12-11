@@ -98,7 +98,7 @@ function safeErrorCode(error) {
   return /^[a-z0-9_]{1,64}$/.test(value) ? value : 'model_execution_failed';
 }
 
-export async function runOrchestrationTask(store, modelRunner, task, { ensureLease, roleProviderMap } = {}) {
+export async function runOrchestrationTask(store, modelRunner, task, { ensureLease, roleProviderMap, fallbackProviderIds = [] } = {}) {
   const providerMap = resolveRoleProviderMap(roleProviderMap);
   const latest = () => {
     store.refresh?.('tasks');
@@ -152,6 +152,7 @@ export async function runOrchestrationTask(store, modelRunner, task, { ensureLea
     try {
       const result = await modelRunner({
         providerId: providerMap[role.id],
+        fallbackProviderIds,
         agent: { id: role.id, name: role.name, capabilities: [role.capability] },
         task: {
           title: role.name + ' orchestration review',
