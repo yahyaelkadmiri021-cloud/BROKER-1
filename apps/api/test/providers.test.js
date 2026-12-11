@@ -92,7 +92,7 @@ test('Meta Muse Model API uses the official Responses endpoint and normalizes ou
     estimatedCostUsd: 0.001, fetchImpl: fake.fetchImpl
   });
   const result = await provider.generate({ agent: { name: 'Planner' }, task: { title: 'Plan', description: 'Test' } });
-  assert.equal(provider.id, 'meta_muse_model_api');
+  assert.equal(provider.id, 'meta-muse-model-api');
   assert.equal(result.content, 'Meta Muse result');
   assert.equal(fake.calls[0].url, 'https://api.meta.ai/v1/responses');
   assert.equal(fake.calls[0].init.headers.authorization, 'Bearer meta-test-secret');
