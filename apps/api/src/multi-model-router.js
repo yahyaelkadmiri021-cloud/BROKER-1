@@ -136,6 +136,8 @@ export function createMultiModelRouter({
             exhausted.code = 'provider_failover_exhausted';
             exhausted.retryable = true;
             exhausted.failures = failures;
+            const retryAt = failures.map((item) => providerState?.getProviderCooldown?.(item.provider)?.cooldownUntil).filter(Number.isFinite).sort((a, b) => a - b)[0];
+            exhausted.retryAfterMs = retryAt ? Math.max(1000, retryAt - Date.now()) : 30000;
             throw exhausted;
           }
         }
@@ -144,6 +146,8 @@ export function createMultiModelRouter({
       unavailable.code = 'provider_failover_unavailable';
       unavailable.retryable = true;
       unavailable.failures = failures;
+      const retryAt = failures.map((item) => providerState?.getProviderCooldown?.(item.provider)?.cooldownUntil).filter(Number.isFinite).sort((a, b) => a - b)[0];
+      unavailable.retryAfterMs = retryAt ? Math.max(1000, retryAt - Date.now()) : 30000;
       throw unavailable;
     }
   });
