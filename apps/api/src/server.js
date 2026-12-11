@@ -132,8 +132,8 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
 
       if (request.method === 'GET' && url.pathname === '/api/v1/ai/providers') {
         return send(response, 200, {
-          defaultProvider: 'mock',
-          budgetUsd: 0,
+          ...aiRouter.getConfig(),
+          budgetUsd: aiRouter.getConfig().maxCostUsd,
           providers: aiRouter.listProviders()
         });
       }
