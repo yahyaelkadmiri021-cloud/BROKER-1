@@ -76,7 +76,7 @@ async function readJson(request) {
   }
   return raw ? JSON.parse(raw) : {};
 }
-export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner = runTaskWithModel, supplierResponseSlaMs = Number(process.env.BROKER_SUPPLIER_RESPONSE_SLA_MS ?? 24 * 60 * 60 * 1000) } = {}) {
+export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner = runTaskWithModel, supplierResponseSlaMs = Number(process.env.BROKER_SUPPLIER_RESPONSE_SLA_MS ?? 24 * 60 * 60 * 1000), supplierConnectorRegistry = null } = {}) {
   if (!Number.isSafeInteger(supplierResponseSlaMs) || supplierResponseSlaMs < 60_000 || supplierResponseSlaMs > 30 * 24 * 60 * 60 * 1000) {
     throw new TypeError('supplierResponseSlaMs must be an integer from 60000 to 2592000000');
   }
@@ -98,6 +98,13 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         workers: store.getWorkerHealth?.() ?? { activeCount: 0, staleCount: 0, lastHeartbeatAt: null, staleAfterMs: 30000 }
       });
       if (request.method === 'GET' && url.pathname === '/api/v1/meta') return send(response, 200, { name: 'BROKER', version: '0.1.0', status: 'mvp-foundation' });
+      if (request.method === 'GET' && url.pathname === '/api/v1/supplier-connectors') {
+        if (supplierConnectorRegistry && typeof supplierConnectorRegistry.list !== 'function') {
+          return send(response, 503, { error: 'supplier_connector_discovery_unavailable' });
+        }
+        const connectors = supplierConnectorRegistry?.list() ?? [];
+        return send(response, 200, { protocol: 'broker-supplier/1', connectors });
+      }
 
       if (request.method === 'POST' && url.pathname === '/api/v1/auth/register') {
         const body = await readJson(request);
