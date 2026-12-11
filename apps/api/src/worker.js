@@ -102,7 +102,8 @@ export async function runAssignedTasks(store, modelRunner = defaultAiRouter.run,
       ? await runOrchestrationTask(store, modelRunner, started, {
           ensureLease: () => !leaseLost && confirmLeaseOwnership(store, task.id, workerId, leaseMs, now()),
           roleProviderMap: options.roleProviderMap,
-          fallbackProviderIds: options.fallbackProviderIds ?? (process.env.BROKER_AI_FAILOVER_PROVIDERS || '').split(',').map((id) => id.trim()).filter(Boolean)
+          fallbackProviderIds: options.fallbackProviderIds ?? (process.env.BROKER_AI_FAILOVER_PROVIDERS || '').split(',').map((id) => id.trim()).filter(Boolean),
+          providerState: { getProviderCooldown: store.getProviderCooldown, setProviderCooldown: store.setProviderCooldown }
         })
       : await modelRunner({ agent, task: started });
     if (leaseLost || !confirmLeaseOwnership(store, task.id, workerId, leaseMs, now())) {
