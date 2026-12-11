@@ -1,0 +1,32 @@
+import { spawn } from 'node:child_process';
+
+if (!process.env.BROKER_AUTH_SECRET || process.env.BROKER_AUTH_SECRET.length < 32) {
+  process.stderr.write('Set BROKER_AUTH_SECRET to a random secret of at least 32 characters before offline startup.\\n');
+  process.exit(1);
+}
+
+const children = [
+  spawn(process.execPath, ['src/server.js'], { stdio: 'inherit', env: process.env }),
+  spawn(process.execPath, ['src/worker.js'], { stdio: 'inherit', env: process.env })
+];
+let stopping = false;
+function stop(signal = 'SIGTERM') {
+  if (stopping) return;
+  stopping = true;
+  for (const child of children) if (!child.killed) child.kill(signal);
+}
+for (const child of children) {
+  child.on('error', (error) => {
+    process.stderr.write('BROKER offline process error: ' + error.message + '\\n');
+    stop();
+  });
+  child.on('exit', (code) => {
+    if (!stopping && code !== 0) {
+      process.stderr.write('A BROKER offline process exited unexpectedly. Stopping the local stack.\\n');
+      stop();
+    }
+  });
+}
+process.once('SIGINT', () => stop());
+process.once('SIGTERM', () => stop());
+process.stdout.write('BROKER offline mode: local API + SQLite worker. No internet or paid API is required for local tools.\\n');
