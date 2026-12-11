@@ -1570,3 +1570,60 @@ test('supplier and offer creation reject anonymous ownerId spoofing even when op
   assert.equal(store.suppliers.size, 1);
   assert.equal(store.offers.size, 0);
 });
+
+test('public agent manifest exposes a stable read-only capability contract without private fields', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const store = createStore();
+  store.agents.set('manifest-agent', {
+    id: 'manifest-agent',
+    ownerId: 'private-manifest-owner',
+    name: 'Sourcing Agent',
+    description: 'Finds and compares supplier offers',
+    endpoint: 'https://private.example.test/agent',
+    capabilities: ['supplier.search', 'offer.compare', 'supplier.search', ''],
+    status: 'active',
+    createdAt: '2026-12-11T00:00:00.000Z'
+  });
+  store.agents.set('paused-manifest-agent', {
+    id: 'paused-manifest-agent',
+    ownerId: 'private-manifest-owner',
+    name: 'Paused Agent',
+    description: 'Not discoverable',
+    endpoint: 'https://private.example.test/paused',
+    capabilities: ['supplier.search'],
+    status: 'paused',
+    createdAt: '2026-12-11T00:00:00.000Z'
+  });
+
+  const server = createApiServer({ store });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+
+  const base = `http://127.0.0.1:${server.address().port}/api/v1/agents`;
+  const response = await fetch(base + '/manifest-agent/manifest');
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    schemaVersion: '1.0',
+    protocol: 'broker-ucp/1',
+    agent: {
+      id: 'manifest-agent',
+      name: 'Sourcing Agent',
+      description: 'Finds and compares supplier offers'
+    },
+    capabilities: ['offer.compare', 'supplier.search'],
+    discovery: {
+      profile: '/api/v1/agents',
+      manifest: '/api/v1/agents/manifest-agent/manifest'
+    },
+    security: {
+      commerceActionsRequirePrincipalAuthorization: true,
+      readOnlyDiscovery: true
+    }
+  });
+
+  const paused = await fetch(base + '/paused-manifest-agent/manifest');
+  assert.equal(paused.status, 404);
+  assert.deepEqual(await paused.json(), { error: 'agent_not_found' });
+});
+
