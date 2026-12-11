@@ -61,6 +61,26 @@ test('queues a durable orchestration and worker runs CEO, Engineering, and Netwo
   assert.equal(fetched.status, 'completed');
 });
 
+test('default background worker uses the local zero-cost mock for all orchestration roles', async (t) => {
+  const store = createStore();
+  t.after(() => store.close?.());
+  const api = await withServer(t, { store });
+  const created = await api.post('/api/v1/orchestrations', {
+    ownerId: 'owner-zero-cost',
+    prompt: 'Verify the default worker never requires a paid model API key'
+  });
+  assert.equal(created.status, 202);
+  const queued = await created.json();
+
+  const outcomes = await runAssignedTasks(store, undefined, 'zero-cost-worker');
+  assert.equal(outcomes[0].status, 'completed');
+  const completed = store.tasks.get(queued.id);
+  assert.equal(completed.status, 'completed');
+  assert.ok(completed.steps.every((step) => step.status === 'completed'));
+  assert.ok(completed.steps.every((step) => step.result.provider === 'mock'));
+  assert.ok(completed.steps.every((step) => step.result.content.includes('no external model was called')));
+});
+
 test('rejects empty orchestration prompts', async (t) => {
   const api = await withServer(t);
   const response = await api.post('/api/v1/orchestrations', { ownerId: 'owner-1', prompt: ' ' });
