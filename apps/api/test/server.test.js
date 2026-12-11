@@ -1627,3 +1627,63 @@ test('public agent manifest exposes a stable read-only capability contract witho
   assert.deepEqual(await paused.json(), { error: 'agent_not_found' });
 });
 
+test('public supplier discovery exposes only verified suppliers and an allowlisted profile', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const store = createStore();
+  store.suppliers.set('verified-public-supplier', {
+    id: 'verified-public-supplier',
+    ownerId: 'private-supplier-owner',
+    name: 'Verified Global Supplier',
+    category: 'wholesale',
+    description: 'Verified wholesale catalog',
+    countryCode: 'MA',
+    serviceAreas: ['Morocco'],
+    languages: ['ar', 'fr'],
+    verificationStatus: 'verified',
+    status: 'active',
+    verifiedAt: '2026-12-11T10:00:00.000Z',
+    createdAt: '2026-12-10T10:00:00.000Z',
+    updatedAt: '2026-12-11T10:00:00.000Z',
+    endpoint: 'https://private.example.test/supplier',
+    apiKey: 'must-never-be-public'
+  });
+  store.suppliers.set('active-but-unverified', {
+    id: 'active-but-unverified',
+    ownerId: 'another-private-owner',
+    name: 'Unverified Supplier',
+    category: 'wholesale',
+    verificationStatus: 'unverified',
+    status: 'active'
+  });
+
+  const server = createApiServer({ store });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/suppliers`);
+  assert.equal(response.status, 200);
+  const suppliers = await response.json();
+  assert.deepEqual(suppliers, [{
+    id: 'verified-public-supplier',
+    name: 'Verified Global Supplier',
+    category: 'wholesale',
+    description: 'Verified wholesale catalog',
+    countryCode: 'MA',
+    serviceAreas: ['Morocco'],
+    languages: ['ar', 'fr'],
+    verificationStatus: 'verified',
+    status: 'active',
+    createdAt: '2026-12-10T10:00:00.000Z',
+    updatedAt: '2026-12-11T10:00:00.000Z',
+    verifiedAt: '2026-12-11T10:00:00.000Z',
+    ratingAverage: null,
+    ratingCount: 0
+  }]);
+  const serialized = JSON.stringify(suppliers);
+  assert.equal(serialized.includes('private-supplier-owner'), false);
+  assert.equal(serialized.includes('private.example.test'), false);
+  assert.equal(serialized.includes('must-never-be-public'), false);
+  assert.equal(serialized.includes('active-but-unverified'), false);
+});
+
