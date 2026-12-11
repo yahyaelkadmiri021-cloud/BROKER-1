@@ -158,7 +158,7 @@ export function createMetaMuseModelApiProvider(options = {}) {
   const apiKey = options.apiKey ?? env.BROKER_META_MODEL_API_KEY;
   const estimatedCostUsd = options.estimatedCostUsd ?? parseEstimate(env.BROKER_META_MUSE_ESTIMATED_COST_USD);
   return createHttpProvider({
-    id: 'meta_muse_model_api',
+    id: 'meta-muse-model-api',
     displayName: 'Meta Muse Model API (not the Muse app)',
     model,
     apiKey,
