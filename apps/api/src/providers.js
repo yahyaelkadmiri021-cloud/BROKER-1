@@ -177,6 +177,84 @@ export function createMetaMuseModelApiProvider(options = {}) {
   });
 }
 
+export function createOllamaProvider(options = {}) {
+  const env = options.env ?? process.env;
+  const model = options.model ?? env.BROKER_OLLAMA_MODEL ?? 'qwen2.5:3b';
+  const baseUrl = options.baseUrl ?? env.BROKER_OLLAMA_BASE_URL ?? 'http://127.0.0.1:11434';
+  const enabled = options.enabled ?? env.BROKER_OLLAMA_ENABLED === 'true';
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const timeoutMs = options.timeoutMs ?? 120_000;
+  let endpoint;
+  try {
+    const parsed = new URL(baseUrl);
+    const localHosts = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+    if (parsed.protocol !== 'http:' || !localHosts.has(parsed.hostname)) throw new Error('Ollama must use a loopback HTTP address');
+    endpoint = parsed.origin + '/api/chat';
+  } catch (error) {
+    throw new TypeError('BROKER_OLLAMA_BASE_URL must be a local loopback HTTP URL: ' + error.message);
+  }
+  return Object.freeze({
+    id: 'ollama',
+    displayName: 'Ollama local model',
+    enabled: Boolean(enabled && model && typeof fetchImpl === 'function'),
+    capabilities: ['planning', 'engineering', 'research', 'review', 'synthesis', 'offline-development'],
+    estimatedCostUsd: 0,
+    model,
+    async generate(request = {}) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        let response;
+        try {
+          response = await fetchImpl(endpoint, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              model,
+              messages: [{ role: 'user', content: taskPrompt(request) }],
+              stream: false,
+              options: { num_predict: MAX_OUTPUT_TOKENS }
+            }),
+            signal: controller.signal
+          });
+        } catch (cause) {
+          const error = new Error('Local Ollama server is unavailable. Start Ollama and verify the model is downloaded.');
+          error.code = 'local_model_unavailable';
+          error.retryable = true;
+          error.cause = cause;
+          throw error;
+        }
+        if (!response.ok) {
+          const error = new Error(response.status === 404
+            ? 'Ollama model or API endpoint not found. Pull the configured model once while online.'
+            : 'Ollama local request failed with HTTP ' + response.status);
+          error.code = response.status === 404 ? 'local_model_missing' : 'local_model_request_failed';
+          error.retryable = response.status === 429 || response.status >= 500;
+          throw error;
+        }
+        const payload = await response.json();
+        const content = payload?.message?.content;
+        if (typeof content !== 'string' || !content.trim()) {
+          const error = new Error('Ollama returned no message content');
+          error.code = 'local_model_invalid_result';
+          throw error;
+        }
+        return {
+          content: content.trim(),
+          model: payload.model || model,
+          usage: {
+            inputTokens: Number.isFinite(payload.prompt_eval_count) ? payload.prompt_eval_count : null,
+            outputTokens: Number.isFinite(payload.eval_count) ? payload.eval_count : null,
+            estimatedCostUsd: 0
+          }
+        };
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+  });
+}
+
 function createMusePlaceholder() {
   return Object.freeze({
     id: 'muse',
@@ -203,6 +281,7 @@ export function createConfiguredMultiModelRouter({
     createGeminiProvider({ env, fetchImpl }),
     createGrokProvider({ env, fetchImpl }),
     createMetaMuseModelApiProvider({ env, fetchImpl }),
+    createOllamaProvider({ env, fetchImpl }),
     createMusePlaceholder()
   ];
   const parsedBudget = parseEstimate(env.BROKER_AI_MAX_COST_USD_PER_RUN);
