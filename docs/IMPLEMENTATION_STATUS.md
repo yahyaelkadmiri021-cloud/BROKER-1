@@ -35,7 +35,7 @@ Last verified code slice: supplier catalog, quote, approval, approved-order flow
 
 ## Verification evidence
 
-- GitHub Actions CI passed on commit 53404d23c39f7ef49669a1b885204bf0e88cdcb8 for both push and pull-request runs; all per-file Node tests, Compose validation, and Docker image build completed successfully.
+- GitHub Actions CI passed on commit cdf81d6f418c19fefbc3a0c27891ffe9b1785987 for both push and pull-request runs; all per-file Node tests, Compose validation, and Docker image build completed successfully. The orchestration test fixture now authenticates requests consistently with the API's required-auth policy.
 - Core-domain tests cover offer validation/search, quote expiry, and approval binding.
 - API tests cover supplier onboarding, admin verification, offer publication ownership, quote creation, stale availability rejection, approval binding, order replay, approval reuse rejection, and supplier/buyer lifecycle permissions.
 - SQLite tests cover migration from an earlier records schema and atomic one-time order creation across separate store instances.
