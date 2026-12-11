@@ -79,7 +79,8 @@ export function createMultiModelRouter({
 
     async run(request = {}) {
       const primaryId = request.providerId || defaultProvider;
-      const fallbackIds = Array.isArray(request.fallbackProviderIds) ? request.fallbackProviderIds : [];
+      const { providerState, fallbackProviderIds: requestedFallbacks, ...providerRequest } = request;
+      const fallbackIds = Array.isArray(requestedFallbacks) ? requestedFallbacks : [];
       const candidates = [...new Set([primaryId, ...fallbackIds])];
       const failures = [];
       for (const providerId of candidates) {
@@ -87,6 +88,11 @@ export function createMultiModelRouter({
         const provider = registry.get(providerId);
         if (!provider) {
           if (providerId === primaryId) throw providerError('provider_not_registered', 'Requested provider is not registered');
+          continue;
+        }
+        const cooldown = providerState?.getProviderCooldown?.(providerId);
+        if (cooldown) {
+          failures.push({ provider: providerId, code: 'provider_cooling_down', cooldownUntil: cooldown.cooldownUntil });
           continue;
         }
         if (provider.enabled === false) {
@@ -104,7 +110,7 @@ export function createMultiModelRouter({
           continue;
         }
         try {
-          const result = await provider.generate({ ...request, providerId });
+          const result = await provider.generate({ ...providerRequest, providerId });
           if (!result || typeof result.content !== 'string' || !result.content.trim()) {
             throw providerError('provider_invalid_result', 'Provider returned an invalid result');
           }
@@ -120,7 +126,11 @@ export function createMultiModelRouter({
             error?.code === 'provider_http_503' || error?.code === 'provider_http_502' ||
             error?.code === 'provider_http_500';
           if (!retryable) throw error;
-          failures.push({ provider: providerId, code: typeof error.code === 'string' ? error.code : 'provider_transient_error' });
+          const failureCode = typeof error.code === 'string' ? error.code : 'provider_transient_error';
+          const quotaFailure = failureCode === 'provider_rate_limited' || failureCode === 'provider_quota_exhausted' || failureCode === 'provider_http_429';
+          const cooldownMs = quotaFailure ? 15 * 60 * 1000 : 30 * 1000;
+          providerState?.setProviderCooldown?.(providerId, Date.now() + cooldownMs, failureCode);
+          failures.push({ provider: providerId, code: failureCode });
           if (providerId === candidates[candidates.length - 1]) {
             const exhausted = new Error('All eligible providers failed for this request');
             exhausted.code = 'provider_failover_exhausted';
