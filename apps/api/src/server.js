@@ -6,6 +6,8 @@ import { createStore } from './store.js';
 import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken } from './auth.js';
 import { createConfiguredMultiModelRouter } from './providers.js';
 import { runAssignedTasks } from './worker.js';
+import { listOfflineTools, runOfflineTool } from './offline-tools.js';
+import { buildDevelopmentPrompt, validateDevelopmentInputs, validateUnifiedDiffProposal } from './self-development.js';
 import { ORCHESTRATION_AGENT_ID, ORCHESTRATION_ROLES, createOrchestrationTask } from './orchestration-runner.js';
 
 const SECURITY_HEADERS = Object.freeze({
@@ -125,6 +127,17 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         return send(response, 200, { id: request.user.id, email: request.user.email, role: request.user.role });
       }
+      if (request.method === 'GET' && url.pathname === '/api/v1/tools') {
+        return send(response, 200, { mode: 'offline', networkRequired: false, tools: listOfflineTools() });
+      }
+      if (request.method === 'POST' && url.pathname === '/api/v1/tools/run') {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        if (enforceRateLimit(store, request, response, 'offline-tool-run', 60, 60 * 60 * 1000, request.user.id)) return;
+        const body = await readJson(request);
+        const result = runOfflineTool(body.tool, body.input ?? {}, store);
+        recordAudit(store, request, 'offline_tool.executed', 'offline_tool', body.tool, { mode: 'offline' });
+        return send(response, 200, { mode: 'offline', networkRequired: false, result });
+      }
       if (request.method === 'GET' && url.pathname === '/api/v1/audit') {
         const events = [...store.audit.values()].filter((event) => !request.user || event.userId === request.user.id).slice(-200).reverse();
         return send(response, 200, events);
@@ -136,6 +149,49 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           budgetUsd: aiRouter.getConfig().maxCostUsd,
           providers: aiRouter.listProviders()
         });
+      }
+      if (request.method === 'POST' && url.pathname === '/api/v1/development/proposals') {
+        const body = await readJson(request);
+        const ownerId = request.user?.id ?? (typeof body.ownerId === 'string' ? body.ownerId : '');
+        if (!ownerId) return send(response, 400, { error: 'owner_required' });
+        if (aiRouter.getConfig?.().defaultProvider !== 'ollama' ||
+            !aiRouter.listProviders().some((provider) => provider.id === 'ollama' && provider.enabled)) {
+          return send(response, 409, { error: 'local_ollama_not_active', message: 'Enable and select the local Ollama provider before requesting offline code proposals.' });
+        }
+        if (enforceIdentityRateLimit(store, response, 'development-proposal-owner', ownerId, 10, 60 * 60 * 1000)) return;
+        if (enforceRateLimit(store, request, response, 'development-proposal-ip', 10, 60 * 60 * 1000)) return;
+        let validated;
+        try {
+          validated = validateDevelopmentInputs(body.objective, body.files);
+        } catch (error) {
+          return send(response, 400, { error: 'invalid_development_input', message: error.message });
+        }
+        const prompt = buildDevelopmentPrompt(validated.objective, validated.files);
+        const result = await effectiveModelRunner({
+          providerId: 'ollama',
+          agent: { name: 'BROKER Local Self-Development Engineer', capabilities: ['engineering', 'offline-development'] },
+          task: { title: 'Prepare a reviewed code change proposal', description: prompt }
+        });
+        if (!validateUnifiedDiffProposal(result.content)) {
+          return send(response, 502, { error: 'invalid_patch_proposal', message: 'The local model did not return a valid unified diff. No files were changed.' });
+        }
+        const proposal = {
+          id: randomUUID(),
+          status: 'proposal_only',
+          applied: false,
+          ownerId,
+          provider: result.provider,
+          model: result.model,
+          objective: validated.objective,
+          filesReviewed: validated.files.map((file) => file.path),
+          patch: result.content,
+          createdAt: new Date().toISOString(),
+          requiresHumanApproval: true
+        };
+        recordAudit(store, request, 'development.proposal_created', 'development_proposal', proposal.id, {
+          provider: proposal.provider, model: proposal.model, filesReviewed: proposal.filesReviewed
+        });
+        return send(response, 201, proposal);
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/ai/execute') {
         const body = await readJson(request);

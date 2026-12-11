@@ -8,7 +8,8 @@
     "worker": "node src/worker.js",
     "backup": "node src/backup.js",
     "backup:scheduled": "node src/backup-scheduler.js",
-    "test": "node --test"
+    "test": "node --test",
+    "offline": "node src/offline.js"
   },
   "engines": {
     "node": ">=22.13"

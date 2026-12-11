@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createOpenAIProvider, createClaudeProvider, createGeminiProvider, createGrokProvider,
-  createMetaMuseModelApiProvider, createConfiguredMultiModelRouter
+  createMetaMuseModelApiProvider, createOllamaProvider, createConfiguredMultiModelRouter
 } from '../src/providers.js';
 
 function fakeFetch(payload, status = 200) {
@@ -111,4 +111,51 @@ test('paid provider cannot be enabled with a zero-dollar estimate', () => {
     apiKey: 'test-secret', model: 'test-model', enabled: true, estimatedCostUsd: 0
   });
   assert.equal(provider.enabled, false);
+});
+
+
+test('Ollama local adapter calls only the loopback API and normalizes generated text at zero cost', async () => {
+  const fake = fakeFetch({ model: 'qwen2.5:3b', message: { role: 'assistant', content: 'Local offline result' }, prompt_eval_count: 24, eval_count: 12 });
+  const provider = createOllamaProvider({
+    enabled: true, model: 'qwen2.5:3b', baseUrl: 'http://127.0.0.1:11434', fetchImpl: fake.fetchImpl
+  });
+  const result = await provider.generate({ agent: { name: 'Engineering' }, task: { title: 'Improve local worker', description: 'Analyze retry behavior' } });
+  assert.equal(provider.id, 'ollama');
+  assert.equal(provider.enabled, true);
+  assert.equal(provider.estimatedCostUsd, 0);
+  assert.equal(result.content, 'Local offline result');
+  assert.equal(result.usage.estimatedCostUsd, 0);
+  assert.equal(fake.calls[0].url, 'http://127.0.0.1:11434/api/chat');
+  const requestBody = JSON.parse(fake.calls[0].init.body);
+  assert.equal(requestBody.model, 'qwen2.5:3b');
+  assert.equal(requestBody.stream, false);
+  assert.match(requestBody.messages[0].content, /BROKER multi-model network/);
+  assert.equal(Object.hasOwn(fake.calls[0].init.headers, 'authorization'), false);
+});
+
+test('Ollama remains disabled by default and cannot be pointed at a remote host', () => {
+  assert.equal(createOllamaProvider({ env: {} }).enabled, false);
+  assert.throws(() => createOllamaProvider({ enabled: true, baseUrl: 'https://remote.example.com' }), /local loopback/);
+  assert.throws(() => createOllamaProvider({ enabled: true, baseUrl: 'http://192.168.1.10:11434' }), /local loopback/);
+});
+
+test('configured offline router can select Ollama with a zero-dollar budget while paid APIs stay disabled', async () => {
+  const fake = fakeFetch({ model: 'qwen2.5:3b', message: { content: 'Offline development result' } });
+  const router = createConfiguredMultiModelRouter({
+    env: {
+      BROKER_OLLAMA_ENABLED: 'true',
+      BROKER_OLLAMA_MODEL: 'qwen2.5:3b',
+      BROKER_AI_DEFAULT_PROVIDER: 'ollama',
+      BROKER_AI_ALLOW_PAID: 'false',
+      BROKER_AI_MAX_COST_USD_PER_RUN: '0'
+    },
+    fetchImpl: fake.fetchImpl
+  });
+  assert.equal(router.getConfig().maxCostUsd, 0);
+  assert.equal(router.getConfig().defaultProvider, 'ollama');
+  assert.equal(router.listProviders().find((item) => item.id === 'ollama').enabled, true);
+  assert.equal(router.listProviders().find((item) => item.id === 'openai').enabled, false);
+  const result = await router.run({ task: { title: 'Work offline' } });
+  assert.equal(result.provider, 'ollama');
+  assert.equal(result.content, 'Offline development result');
 });

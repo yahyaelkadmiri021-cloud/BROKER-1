@@ -7,6 +7,7 @@ import { issueToken } from '../src/auth.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createOrchestrationTask, resolveRoleProviderMap, runOrchestrationTask } from '../src/orchestration-runner.js';
 
 async function withServer(t, options = {}) {
   const server = createApiServer(options);
@@ -23,7 +24,45 @@ async function withServer(t, options = {}) {
   };
 }
 
-test('queues a durable orchestration and worker runs CEO, Engineering, and Network Manager sequentially', async (t) => {
+
+test('role provider mapping is validated and passed explicitly to the existing router boundary', async () => {
+  const mapping = resolveRoleProviderMap({
+    ceo: 'openai',
+    engineering: 'claude',
+    'independent-reviewer': 'gemini'
+  });
+  assert.deepEqual(mapping, {
+    ceo: 'openai',
+    engineering: 'claude',
+    'network-manager': 'mock',
+    'independent-reviewer': 'gemini',
+    synthesizer: 'mock'
+  });
+
+  const task = createOrchestrationTask({ ownerId: 'mapping-owner', prompt: 'Test role routing' });
+  const store = { tasks: new Map([[task.id, task]]) };
+  const calls = [];
+  await runOrchestrationTask(store, async (request) => {
+    calls.push({ role: request.agent.id, providerId: request.providerId });
+    return { content: request.agent.id + ' output', model: 'test-model', provider: request.providerId };
+  }, task, { roleProviderMap: mapping });
+
+  assert.deepEqual(calls, [
+    { role: 'ceo', providerId: 'openai' },
+    { role: 'engineering', providerId: 'claude' },
+    { role: 'network-manager', providerId: 'mock' },
+    { role: 'independent-reviewer', providerId: 'gemini' },
+    { role: 'synthesizer', providerId: 'mock' }
+  ]);
+});
+
+test('role provider mapping rejects malformed JSON, unknown roles, and invalid provider ids', () => {
+  assert.throws(() => resolveRoleProviderMap('{not-json'), /valid JSON/);
+  assert.throws(() => resolveRoleProviderMap({ unknown: 'mock' }), /unknown orchestration role/);
+  assert.throws(() => resolveRoleProviderMap({ ceo: 'Not A Provider' }), /invalid provider id/);
+});
+
+test('queues a durable orchestration and worker runs five roles sequentially, including independent review and synthesis', async (t) => {
   const store = createStore();
   t.after(() => store.close?.());
   const calls = [];
@@ -46,12 +85,14 @@ test('queues a durable orchestration and worker runs CEO, Engineering, and Netwo
   assert.equal(outcomes[0].status, 'completed');
   const run = store.tasks.get(queued.id);
   assert.equal(run.status, 'completed');
-  assert.deepEqual(run.steps.map((step) => step.role), ['ceo', 'engineering', 'network-manager']);
+  assert.deepEqual(run.steps.map((step) => step.role), ['ceo', 'engineering', 'network-manager', 'independent-reviewer', 'synthesizer']);
   assert.ok(run.steps.every((step) => step.status === 'completed'));
-  assert.equal(calls.length, 3);
-  assert.deepEqual(calls.map((call) => call.role), ['ceo', 'engineering', 'network-manager']);
+  assert.equal(calls.length, 5);
+  assert.deepEqual(calls.map((call) => call.role), ['ceo', 'engineering', 'network-manager', 'independent-reviewer', 'synthesizer']);
   assert.match(calls[1].description, /CEO output/);
   assert.match(calls[2].description, /Engineering output/);
+  assert.match(calls[3].description, /Network Manager output/);
+  assert.match(calls[4].description, /Independent Reviewer output/);
 
   const listed = await (await api.get('/api/v1/orchestrations')).json();
   assert.equal(listed.length, 1);
@@ -156,7 +197,7 @@ test('transient role failure retries only that role and resumes saved orchestrat
   run = store.tasks.get(queued.id);
   assert.equal(run.status, 'completed');
   assert.ok(run.steps.every((step) => step.status === 'completed'));
-  assert.deepEqual(calls.map((call) => call.role), ['ceo', 'engineering', 'engineering', 'network-manager']);
+  assert.deepEqual(calls.map((call) => call.role), ['ceo', 'engineering', 'engineering', 'network-manager', 'independent-reviewer', 'synthesizer']);
   assert.match(calls[2].description, /CEO output/);
   assert.equal(calls.some((call) => call.role === 'ceo' && calls.indexOf(call) > 0), false);
 });

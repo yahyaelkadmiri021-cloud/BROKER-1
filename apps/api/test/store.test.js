@@ -316,3 +316,29 @@ test('worker heartbeat is shared across store instances and detects stale worker
   second.stopWorker('worker-health-1', new Date(base + 41000).toISOString());
   assert.equal(first.getWorkerHealth({ now: base + 42000 }).activeCount, 0);
 });
+
+
+test('provider quota cooldown persists across SQLite store instances and expires', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-provider-cooldown-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  first.setProviderCooldown('claude', 9000, 'provider_rate_limited', '1970-01-01T00:00:01.000Z');
+  first.close();
+  const second = createStore({ dbPath });
+  t.after(() => second.close());
+  assert.deepEqual(second.getProviderCooldown('claude', 8000), {
+    providerId: 'claude',
+    cooldownUntil: 9000,
+    errorCode: 'provider_rate_limited',
+    updatedAt: '1970-01-01T00:00:01.000Z'
+  });
+  assert.equal(second.getProviderCooldown('claude', 9000), null);
+});
+
+test('in-memory provider cooldown can be set, read, and expires', () => {
+  const store = createStore();
+  store.setProviderCooldown('gemini', 5000, 'provider_rate_limited');
+  assert.equal(store.getProviderCooldown('gemini', 4999).errorCode, 'provider_rate_limited');
+  assert.equal(store.getProviderCooldown('gemini', 5000), null);
+});

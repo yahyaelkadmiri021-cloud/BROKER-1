@@ -78,32 +78,77 @@ export function createMultiModelRouter({
     },
 
     async run(request = {}) {
-      const providerId = request.providerId || defaultProvider;
-      if (!safeProviderId(providerId)) throw providerError('invalid_provider_id', 'Provider id is invalid');
-      const provider = registry.get(providerId);
-      if (!provider) throw providerError('provider_not_registered', 'Requested provider is not registered');
-      if (provider.enabled === false) throw providerError('provider_disabled', 'Requested provider is disabled');
-
-      const estimate = typeof provider.estimateCost === 'function'
-        ? provider.estimateCost(request)
-        : provider.estimatedCostUsd;
-      if (!Number.isFinite(estimate) || estimate < 0) {
-        throw providerError('provider_cost_unknown', 'Provider cost must be known before execution');
+      const primaryId = request.providerId || defaultProvider;
+      const { providerState, fallbackProviderIds: requestedFallbacks, ...providerRequest } = request;
+      const fallbackIds = Array.isArray(requestedFallbacks) ? requestedFallbacks : [];
+      const candidates = [...new Set([primaryId, ...fallbackIds])];
+      const failures = [];
+      for (const providerId of candidates) {
+        if (!safeProviderId(providerId)) throw providerError('invalid_provider_id', 'Provider id is invalid');
+        const provider = registry.get(providerId);
+        if (!provider) {
+          if (providerId === primaryId) throw providerError('provider_not_registered', 'Requested provider is not registered');
+          continue;
+        }
+        const cooldown = providerState?.getProviderCooldown?.(providerId);
+        if (cooldown) {
+          failures.push({ provider: providerId, code: 'provider_cooling_down', cooldownUntil: cooldown.cooldownUntil });
+          continue;
+        }
+        if (provider.enabled === false) {
+          if (providerId === primaryId) throw providerError('provider_disabled', 'Requested provider is disabled');
+          continue;
+        }
+        const estimate = typeof provider.estimateCost === 'function'
+          ? provider.estimateCost(request)
+          : provider.estimatedCostUsd;
+        if (!Number.isFinite(estimate) || estimate < 0 || estimate > maxCostUsd) {
+          if (providerId === primaryId) {
+            throw providerError(!Number.isFinite(estimate) || estimate < 0 ? 'provider_cost_unknown' : 'provider_budget_exceeded',
+              'Provider is not eligible under the configured cost budget');
+          }
+          continue;
+        }
+        try {
+          const result = await provider.generate({ ...providerRequest, providerId });
+          if (!result || typeof result.content !== 'string' || !result.content.trim()) {
+            throw providerError('provider_invalid_result', 'Provider returned an invalid result');
+          }
+          return {
+            content: result.content.trim(),
+            model: typeof result.model === 'string' ? result.model : provider.id,
+            provider: provider.id,
+            usage: result.usage && typeof result.usage === 'object' ? result.usage : null
+          };
+        } catch (error) {
+          const retryable = error?.retryable === true || error?.code === 'provider_rate_limited' ||
+            error?.code === 'provider_quota_exhausted' || error?.code === 'provider_http_429' ||
+            error?.code === 'provider_http_503' || error?.code === 'provider_http_502' ||
+            error?.code === 'provider_http_500';
+          if (!retryable) throw error;
+          const failureCode = typeof error.code === 'string' ? error.code : 'provider_transient_error';
+          const quotaFailure = failureCode === 'provider_rate_limited' || failureCode === 'provider_quota_exhausted' || failureCode === 'provider_http_429';
+          const cooldownMs = quotaFailure ? 15 * 60 * 1000 : 30 * 1000;
+          providerState?.setProviderCooldown?.(providerId, Date.now() + cooldownMs, failureCode);
+          failures.push({ provider: providerId, code: failureCode });
+          if (providerId === candidates[candidates.length - 1]) {
+            const exhausted = new Error('All eligible providers failed for this request');
+            exhausted.code = 'provider_failover_exhausted';
+            exhausted.retryable = true;
+            exhausted.failures = failures;
+            const retryAt = failures.map((item) => providerState?.getProviderCooldown?.(item.provider)?.cooldownUntil).filter(Number.isFinite).sort((a, b) => a - b)[0];
+            exhausted.retryAfterMs = retryAt ? Math.max(1000, retryAt - Date.now()) : 30000;
+            throw exhausted;
+          }
+        }
       }
-      if (estimate > maxCostUsd) {
-        throw providerError('provider_budget_exceeded', 'Provider call exceeds the configured run budget');
-      }
-
-      const result = await provider.generate(request);
-      if (!result || typeof result.content !== 'string' || !result.content.trim()) {
-        throw providerError('provider_invalid_result', 'Provider returned an invalid result');
-      }
-      return {
-        content: result.content.trim(),
-        model: typeof result.model === 'string' ? result.model : provider.id,
-        provider: provider.id,
-        usage: result.usage && typeof result.usage === 'object' ? result.usage : null
-      };
+      const unavailable = new Error('No eligible fallback provider is available');
+      unavailable.code = 'provider_failover_unavailable';
+      unavailable.retryable = true;
+      unavailable.failures = failures;
+      const retryAt = failures.map((item) => providerState?.getProviderCooldown?.(item.provider)?.cooldownUntil).filter(Number.isFinite).sort((a, b) => a - b)[0];
+      unavailable.retryAfterMs = retryAt ? Math.max(1000, retryAt - Date.now()) : 30000;
+      throw unavailable;
     }
   });
 }

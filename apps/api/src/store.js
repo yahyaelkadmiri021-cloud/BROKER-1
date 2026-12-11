@@ -41,6 +41,18 @@ export function createStore({ dbPath = null } = {}) {
       tasks: new Map(), users: new Map(), audit: new Map(), close() {}
     };
     memory.rateLimits = new Map();
+    memory.providerCooldowns = new Map();
+    memory.getProviderCooldown = (providerId, now = Date.now()) => {
+      const item = memory.providerCooldowns.get(providerId);
+      if (!item || item.cooldownUntil <= now) { memory.providerCooldowns.delete(providerId); return null; }
+      return { ...item };
+    };
+    memory.setProviderCooldown = (providerId, cooldownUntil, errorCode, at = new Date().toISOString()) => {
+      if (typeof providerId !== 'string' || !providerId || !Number.isFinite(cooldownUntil)) throw new TypeError('provider cooldown fields are invalid');
+      const item = { providerId, cooldownUntil, errorCode: String(errorCode || 'provider_unavailable').slice(0, 64), updatedAt: at };
+      memory.providerCooldowns.set(providerId, item);
+      return { ...item };
+    };
     memory.workers = new Map();
     memory.startWorker = (workerId, at = new Date().toISOString()) => {
       memory.workers.set(workerId, { workerId, status: 'running', startedAt: at, lastSeenAt: at });
@@ -155,6 +167,10 @@ export function createStore({ dbPath = null } = {}) {
       worker_id TEXT PRIMARY KEY, status TEXT NOT NULL, started_at TEXT NOT NULL, last_seen_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS worker_heartbeats_seen ON worker_heartbeats(status, last_seen_at);
+    CREATE TABLE IF NOT EXISTS provider_cooldowns (
+      provider_id TEXT PRIMARY KEY, cooldown_until INTEGER NOT NULL, error_code TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS provider_cooldowns_expiry ON provider_cooldowns(cooldown_until);
   `);
   const schema = database.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='records'").get()?.sql ?? '';
   if (!schema.includes("'audit'")) {
@@ -182,8 +198,24 @@ export function createStore({ dbPath = null } = {}) {
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (2, ?)').run(new Date().toISOString());
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (3, ?)').run(new Date().toISOString());
   database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (4, ?)').run(new Date().toISOString());
+  database.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (5, ?)').run(new Date().toISOString());
   const store = Object.fromEntries(collections.map((name) => [name, new PersistentMap(database, name)]));
   store.refresh = (...names) => { for (const name of names.length ? names : collections) store[name]?.refresh(); };
+  store.getProviderCooldown = (providerId, now = Date.now()) => {
+    const row = database.prepare('SELECT provider_id, cooldown_until, error_code, updated_at FROM provider_cooldowns WHERE provider_id = ?').get(providerId);
+    if (!row || row.cooldown_until <= now) {
+      if (row) database.prepare('DELETE FROM provider_cooldowns WHERE provider_id = ? AND cooldown_until <= ?').run(providerId, now);
+      return null;
+    }
+    return { providerId: row.provider_id, cooldownUntil: row.cooldown_until, errorCode: row.error_code, updatedAt: row.updated_at };
+  };
+  store.setProviderCooldown = (providerId, cooldownUntil, errorCode, at = new Date().toISOString()) => {
+    if (typeof providerId !== 'string' || !providerId || !Number.isFinite(cooldownUntil)) throw new TypeError('provider cooldown fields are invalid');
+    const safeCode = String(errorCode || 'provider_unavailable').slice(0, 64);
+    database.prepare('INSERT INTO provider_cooldowns(provider_id, cooldown_until, error_code, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(provider_id) DO UPDATE SET cooldown_until=excluded.cooldown_until, error_code=excluded.error_code, updated_at=excluded.updated_at')
+      .run(providerId, cooldownUntil, safeCode, at);
+    return { providerId, cooldownUntil, errorCode: safeCode, updatedAt: at };
+  };
   store.startWorker = (workerId, at = new Date().toISOString()) => {
     database.prepare("INSERT INTO worker_heartbeats(worker_id, status, started_at, last_seen_at) VALUES (?, 'running', ?, ?) ON CONFLICT(worker_id) DO UPDATE SET status='running', started_at=excluded.started_at, last_seen_at=excluded.last_seen_at")
       .run(workerId, at, at);
