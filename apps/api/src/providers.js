@@ -39,7 +39,7 @@ function createHttpProvider({
     id,
     displayName,
     model,
-    enabled: Boolean(enabled && apiKey && model && Number.isFinite(estimatedCostUsd)),
+    enabled: Boolean(enabled && apiKey && model && Number.isFinite(estimatedCostUsd) && estimatedCostUsd > 0),
     capabilities: ['planning', 'engineering', 'research', 'review', 'synthesis'],
     estimatedCostUsd,
     async generate(request = {}) {
