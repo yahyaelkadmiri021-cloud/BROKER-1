@@ -105,3 +105,10 @@ test('Meta Muse Model API is not activated without explicit cost and paid opt-in
   });
   assert.equal(provider.enabled, false);
 });
+
+test('paid provider cannot be enabled with a zero-dollar estimate', () => {
+  const provider = createOpenAIProvider({
+    apiKey: 'test-secret', model: 'test-model', enabled: true, estimatedCostUsd: 0
+  });
+  assert.equal(provider.enabled, false);
+});
