@@ -259,7 +259,7 @@ The API and worker now use the configured provider router. The following server-
 - xAI Chat Completions: `https://api.x.ai/v1/chat/completions`
 - Meta Muse Model API Responses: `https://api.meta.ai/v1/responses`
 
-Every live adapter remains disabled unless all of the following are true: `BROKER_AI_ALLOW_PAID=true`, a provider API key exists, a model ID is configured, and a known per-call estimate is configured. A positive `BROKER_AI_MAX_COST_USD_PER_RUN` is also required for any positive-cost call. The default provider remains `mock`; there is no automatic paid fallback. Secrets are read only from server environment variables and are never returned by the provider status endpoint.
+Every live adapter remains disabled unless all of the following are true: `BROKER_AI_ALLOW_PAID=true`, a provider API key exists, a model ID is configured, and a strictly positive per-call cost estimate is configured. A positive `BROKER_AI_MAX_COST_USD_PER_RUN` is also required for any positive-cost call. The default provider remains `mock`; there is no automatic paid fallback. Secrets are read only from server environment variables and are never returned by the provider status endpoint.
 
 Environment variables are documented in the repository-root `.env.example`. Estimates are operator-supplied safety limits, not automatically verified provider prices; keep them conservative and update them when pricing changes. This code does not prove that any provider account/key is active.
 
