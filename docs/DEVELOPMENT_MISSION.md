@@ -69,6 +69,49 @@ Do not claim:
 - the platform is 24/7 unless deployed monitoring and operational ownership exist;
 - a supplier was contacted, stock reserved, an order placed, or payment completed without a confirmed downstream result.
 
+
+## Owner's expanded delegation: complete the remaining build
+
+The owner has authorized the coordinated development team to take responsibility for **all remaining engineering and product-building work** in the roadmap, not just the Ollama adapter. This is an ongoing engineering mandate within the permissions below; it is not permission to merge, deploy, spend money, or perform external commerce actions.
+
+The team must maintain a dependency-ordered backlog and work continuously on the next unblocked item. Do not stop after writing plans: implement code, add tests, update docs, run CI, and record evidence. If a task requires unavailable credentials, hardware, paid services, a human decision, or an external partner, implement the safe local/mock interface and mark the blocked integration explicitly.
+
+### Expanded delivery roadmap
+
+1. **Local-first development engine**
+   - Ollama setup, model availability/health checks, model selection by detected RAM/VRAM, and offline inference.
+   - Local repository scanner with strict allowlists, secret exclusion, file-size limits, and path-traversal protection.
+   - Self-development cycles: inspect → plan → propose patch → apply only to an isolated worktree after owner-configured policy → run tests → independent review → produce a report.
+   - Never execute model-authored shell commands directly. Use a deterministic allowlisted test-command registry.
+   - Human approval for protected paths, dependencies, auth, payments, credentials, deployment, and production settings.
+   - Offline task queue, resumable checkpoints, idempotency, and controlled online sync when connectivity returns.
+
+2. **Core agent runtime**
+   - Durable task queue, scheduler, leases, cancellation, retries, deadlines, budgets, structured tool registry, event log, and resumable multi-agent workflows.
+   - Role-based permissions, owner approval inbox, policy engine, audit trail, and tenant isolation.
+   - Real provider health and capability checks; keep local Ollama and deterministic mock as zero-cost options.
+
+3. **Agentic-commerce foundation**
+   - External agent gateway/API and documented protocol adapters.
+   - Agent identity, scoped credentials, catalog search, listing details, supplier discovery, and non-binding quotes.
+   - Pricing, currencies, commissions, margin calculations, idempotency, inventory freshness, and fraud/risk checks.
+   - No binding purchase, supplier outreach, payment, or reservation without explicit transaction-level approval and verified provider support.
+
+4. **Marketplace and supplier network**
+   - Supplier onboarding and verification workflows, supplier portal, product/service catalog, wholesale, reverse sourcing, subscriptions, logistics, and fulfillment status.
+   - Agent marketplace, partner agents, teams, referrals, affiliate tiers, trust/reputation, and dispute evidence.
+   - Global/localization architecture for languages, regions, currencies, tax/shipping rules, and regional compliance. Do not fabricate suppliers or inventory.
+
+5. **Operations and launch readiness**
+   - Web dashboard, API documentation, admin controls, monitoring, backups, restore drills, observability, rate limits, abuse prevention, and security threat model.
+   - Containerized deployment profiles and reproducible local setup.
+   - CI coverage, integration contract tests, migration tests, load tests, and release checklist.
+   - Deployment remains blocked until the owner explicitly approves the target and release.
+
+### Delivery discipline
+
+For every roadmap item, record: owner role, dependencies, branch/PR, acceptance criteria, tests, CI run, security review, and blocked external requirements. Split work into small reviewable PRs. Parallelize only independent work; coordinate changes to shared files serially. Keep PRs draft until implementation and review evidence are complete. Never claim that an AI provider performed work unless its authenticated output is present in the run record.
+
 ## First action
 
 Inspect the current repository and all open PRs, including PR #14, #15, and #16. Report dependency and CI status. Then select the highest-priority unblocked engineering task, implement it in a new branch or existing authorized draft branch, test it, and open a draft PR. Do not merge it.
