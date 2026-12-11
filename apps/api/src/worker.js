@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { createStore } from './store.js';
 import { transitionTask } from '../../../packages/core/src/index.js';
-import { runTaskWithModel } from './model-client.js';
+import { createZeroCostMultiModelRouter } from './multi-model-router.js';
+
+const defaultAiRouter = createZeroCostMultiModelRouter();
 import { runOrchestrationTask } from './orchestration-runner.js';
 
 const DEFAULT_MAX_ATTEMPTS = 3;
@@ -42,7 +44,7 @@ function confirmLeaseOwnership(store, taskId, workerId, leaseMs, at = Date.now()
   }
 }
 
-export async function runAssignedTasks(store, modelRunner = runTaskWithModel, workerId = randomUUID(), options = {}) {
+export async function runAssignedTasks(store, modelRunner = defaultAiRouter.run, workerId = randomUUID(), options = {}) {
   store.refresh?.('agents');
   const leaseMs = boundedInteger(process.env.BROKER_WORKER_LEASE_MS, 600000, 10, 3600000);
   const now = typeof options.now === 'function' ? options.now : Date.now;
@@ -244,7 +246,7 @@ if (isDirectRun) {
   try {
     while (!stopping) {
       store.refresh('tasks');
-      const outcomes = await runAssignedTasks(store, runTaskWithModel, workerId);
+      const outcomes = await runAssignedTasks(store, defaultAiRouter.run, workerId);
       for (const outcome of outcomes) process.stdout.write(JSON.stringify(outcome) + '\n');
       if (!outcomes.length) await new Promise((resolve) => setTimeout(resolve, intervalMs));
     }
