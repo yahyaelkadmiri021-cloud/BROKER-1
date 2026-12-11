@@ -90,7 +90,7 @@ test('AI execute validates task input before provider invocation', async (t) => 
       estimatedCostUsd: 0,
       async generate() { calls += 1; return { content: 'unexpected' }; }
     }]
-  });
+  , defaultProvider: 'counter' });
   const api = await withApi(t, { aiRouter: router });
   const response = await api.post('/api/v1/ai/execute', {
     ownerId: 'owner-1',
