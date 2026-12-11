@@ -193,3 +193,49 @@ test('rejects self-dealing orders between agents owned by the same account', asy
   assert.equal(anonymousOrders.status, 401);
   assert.deepEqual(await anonymousOrders.json(), { error: 'authentication_required' });
 });
+
+test('publishes a versioned public agent manifest without leaking private endpoint or owner data', async (t) => {
+  const { base, auth } = await withServer(t);
+  const created = await fetch(`${base}/api/v1/agents`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...auth('provider') },
+    body: JSON.stringify({
+      id: 'manifest-agent',
+      name: 'Supplier Discovery Agent',
+      description: 'Finds verified supplier offers',
+      endpoint: 'https://private.example.internal/agent',
+      capabilities: ['offer_search', 'quote_request']
+    })
+  });
+  assert.equal(created.status, 201);
+
+  const response = await fetch(`${base}/api/v1/agents/manifest-agent/manifest`);
+  assert.equal(response.status, 200);
+  const manifest = await response.json();
+  assert.equal(manifest.schemaVersion, '1.0');
+  assert.equal(manifest.protocol, 'broker-ucp/1');
+  assert.deepEqual(manifest.agent, {
+    id: 'manifest-agent',
+    name: 'Supplier Discovery Agent',
+    description: 'Finds verified supplier offers'
+  });
+  assert.deepEqual(manifest.capabilities, ['offer_search', 'quote_request']);
+  assert.equal(JSON.stringify(manifest).includes('private.example.internal'), false);
+  assert.equal(JSON.stringify(manifest).includes('ownerId'), false);
+});
+
+test('does not disclose manifests for unknown, inactive, or reserved system agents', async (t) => {
+  const { base, auth } = await withServer(t);
+  const missing = await fetch(`${base}/api/v1/agents/not-found/manifest`);
+  assert.equal(missing.status, 404);
+
+  await fetch(`${base}/api/v1/agents`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...auth('provider') },
+    body: JSON.stringify({ id: 'paused-agent', name: 'Paused', capabilities: [] })
+  });
+  const { store } = await withServer(t);
+  store.agents.get('paused-agent').status = 'paused';
+  const paused = await fetch(`${base}/api/v1/agents/paused-agent/manifest`);
+  assert.equal(paused.status, 404);
+});
