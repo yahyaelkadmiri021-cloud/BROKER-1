@@ -1,6 +1,6 @@
 # BROKER Multi-Model Network — Architecture and Delivery Plan
 
-**Status:** Design proposal; not yet implemented as a runtime.
+**Status:** Phase 1 foundation implemented: deterministic mock provider, provider-neutral router, and guarded API endpoints. Live external provider adapters and durable multi-model run workflows remain future phases.
 **Branch:** `feat/multi-model-orchestrator-design`
 **Budget constraint:** USD 0 for external model/API usage at the initial stage.
 **Product decision:** Automatic collaboration for reversible internal work; explicit owner approval for sensitive or externally consequential actions.
@@ -179,6 +179,18 @@ Add migrations only after reviewing the current store conventions. Candidate tab
 - `ai_audit_events`: append-only security-relevant actions
 
 Prefer reusing existing tasks/audit tables if their semantics fit. Avoid duplicating the existing durable queue.
+
+## 10A. Current runtime implementation
+
+The first zero-cost runtime slice is implemented in:
+- `apps/api/src/multi-model-router.js`: provider registry contract, deterministic mock provider, normalized result envelope, and pre-invocation cost/availability guards.
+- `GET /api/v1/ai/providers`: returns safe provider metadata, default provider, and the current zero-dollar budget.
+- `POST /api/v1/ai/execute`: executes one bounded provider task. The default registry contains only the local mock provider; it does not call an external model.
+- `apps/api/test/multi-model-router.test.js` and `apps/api/test/multi-model-api.test.js`: router and HTTP boundary tests.
+
+The API endpoint uses the existing API authentication mode. When authentication is enabled, normal bearer-token authentication applies. In local development mode, an ownerId is required. Inputs are bounded and execution attempts are audited. An unknown, disabled, unknown-cost, or over-budget provider is rejected before its adapter is invoked.
+
+This is a provider-routing foundation, not yet a multi-provider autonomous workflow. The mock output is explicitly labeled and must not be presented as model-generated reasoning. The existing CEO/Engineering/Network Manager orchestration remains unchanged until a later phase safely integrates provider selection into durable worker execution.
 
 ## 11. Delivery phases and acceptance criteria
 

@@ -5,6 +5,7 @@ import { createAgent, findAgents, createListing, searchListings, createOrder, tr
 import { createStore } from './store.js';
 import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken } from './auth.js';
 import { runTaskWithModel } from './model-client.js';
+import { createZeroCostMultiModelRouter } from './multi-model-router.js';
 import { runAssignedTasks } from './worker.js';
 import { ORCHESTRATION_AGENT_ID, ORCHESTRATION_ROLES, createOrchestrationTask } from './orchestration-runner.js';
 
@@ -70,7 +71,7 @@ async function readJson(request) {
   }
   return raw ? JSON.parse(raw) : {};
 }
-export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner = runTaskWithModel } = {}) {
+export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner = runTaskWithModel, aiRouter = createZeroCostMultiModelRouter() } = {}) {
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
@@ -127,6 +128,58 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       if (request.method === 'GET' && url.pathname === '/api/v1/audit') {
         const events = [...store.audit.values()].filter((event) => !request.user || event.userId === request.user.id).slice(-200).reverse();
         return send(response, 200, events);
+      }
+
+      if (request.method === 'GET' && url.pathname === '/api/v1/ai/providers') {
+        return send(response, 200, {
+          defaultProvider: 'mock',
+          budgetUsd: 0,
+          providers: aiRouter.listProviders()
+        });
+      }
+      if (request.method === 'POST' && url.pathname === '/api/v1/ai/execute') {
+        const body = await readJson(request);
+        const title = typeof body.task?.title === 'string' ? body.task.title.trim() : '';
+        const description = typeof body.task?.description === 'string' ? body.task.description.trim() : '';
+        const agentName = typeof body.agent?.name === 'string' ? body.agent.name.trim() : 'BROKER AI';
+        if (!title || title.length > 200 || description.length > 8000 || agentName.length > 100) {
+          return send(response, 400, { error: 'invalid_ai_task' });
+        }
+        const ownerId = request.user?.id ?? (typeof body.ownerId === 'string' ? body.ownerId : '');
+        if (!ownerId) return send(response, 400, { error: 'owner_required' });
+        if (enforceIdentityRateLimit(store, response, 'ai-execute-owner', ownerId, 20, 60 * 60 * 1000)) return;
+        if (enforceRateLimit(store, request, response, 'ai-execute-ip', 30, 60 * 60 * 1000)) return;
+        const capabilities = Array.isArray(body.agent?.capabilities)
+          ? body.agent.capabilities.filter((item) => typeof item === 'string').slice(0, 10)
+          : [];
+        try {
+          const result = await aiRouter.run({
+            providerId: typeof body.providerId === 'string' ? body.providerId : undefined,
+            agent: { name: agentName, capabilities },
+            task: {
+              title,
+              description,
+              requiredCapability: typeof body.task?.requiredCapability === 'string'
+                ? body.task.requiredCapability.slice(0, 80)
+                : 'general'
+            }
+          });
+          recordAudit(store, request, 'ai.execution_completed', 'ai_execution', randomUUID(), {
+            provider: result.provider,
+            model: result.model
+          });
+          return send(response, 200, result);
+        } catch (error) {
+          const status = error.code === 'provider_budget_exceeded' ? 409
+            : error.code === 'provider_disabled' || error.code === 'provider_not_registered' ? 503
+              : 400;
+          recordAudit(store, request, 'ai.execution_rejected', 'ai_execution', randomUUID(), {
+            errorCode: typeof error.code === 'string' ? error.code : 'provider_execution_failed'
+          });
+          return send(response, status, {
+            error: typeof error.code === 'string' ? error.code : 'provider_execution_failed'
+          });
+        }
       }
 
       if (request.method === 'POST' && url.pathname === '/api/v1/agents') {
