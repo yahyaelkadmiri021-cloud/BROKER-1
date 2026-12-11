@@ -20,6 +20,18 @@ export const ORCHESTRATION_ROLES = [
     name: 'Network Manager',
     capability: 'network-management',
     instruction: 'Act as BROKER Network Manager. Review the goal and prior role outputs. Propose agent/provider/customer network actions, matching criteria, trust evidence, onboarding, and marketplace implications. Do not contact anyone or make commitments.'
+  },
+  {
+    id: 'independent-reviewer',
+    name: 'Independent Reviewer',
+    capability: 'review',
+    instruction: 'Act as an independent adversarial reviewer. Challenge the prior plan and technical design. Identify concrete defects, unsupported assumptions, security and tenant-isolation risks, missing tests, cost risks, and acceptance gaps. Do not merely agree with previous roles.'
+  },
+  {
+    id: 'synthesizer',
+    name: 'Final Synthesizer',
+    capability: 'synthesis',
+    instruction: 'Act as BROKER final synthesizer. Reconcile all previous role outputs and reviewer findings. Produce a prioritized final decision, verified facts versus assumptions, unresolved disagreements, next implementation steps, acceptance criteria, and owner approval gates. Never claim code was changed or external actions occurred unless evidenced.'
   }
 ];
 
@@ -30,7 +42,7 @@ export function createOrchestrationTask({ id = randomUUID(), ownerId, prompt, cr
     kind: 'orchestration',
     ownerId,
     prompt,
-    title: 'CEO, Engineering, and Network Manager review',
+    title: 'Five-role BROKER planning, engineering, network, review, and synthesis',
     description: prompt,
     requiredCapability: 'orchestration',
     createdBy: ORCHESTRATION_AGENT_ID,
