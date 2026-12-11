@@ -379,18 +379,31 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const category = url.searchParams.get('category');
         const countryCode = url.searchParams.get('countryCode')?.toUpperCase();
         const query = (url.searchParams.get('q') ?? '').trim().toLowerCase();
-        const rows = [...store.suppliers.values()].filter((supplier) =>
-          (supplier.status === 'active' || request.user?.role === 'admin' || (request.user && supplier.ownerId === request.user.id)) &&
-          (!category || supplier.category.toLowerCase() === category.toLowerCase()) &&
-          (!countryCode || supplier.countryCode === countryCode) &&
-          (!query || (supplier.name + ' ' + supplier.description + ' ' + supplier.category).toLowerCase().includes(query))
-        );
-        return send(response, 200, rows.map(({ ownerId, ...supplier }) => {
+        const rows = [...store.suppliers.values()].filter((supplier) => {
+          const publicVerified = supplier.status === 'active' && supplier.verificationStatus === 'verified';
+          const canViewUnlisted = request.user?.role === 'admin' || request.user?.id === supplier.ownerId;
+          return (publicVerified || canViewUnlisted) &&
+            (!category || supplier.category.toLowerCase() === category.toLowerCase()) &&
+            (!countryCode || supplier.countryCode === countryCode) &&
+            (!query || (supplier.name + ' ' + supplier.description + ' ' + supplier.category).toLowerCase().includes(query));
+        });
+        return send(response, 200, rows.map((supplier) => {
           const ratings = [...store.orders.values()]
             .filter((order) => order.providerId === supplier.id && order.status === 'completed' && order.customerReview)
             .map((order) => order.customerReview.rating);
           return {
-            ...supplier,
+            id: supplier.id,
+            name: supplier.name,
+            category: supplier.category,
+            description: supplier.description ?? '',
+            countryCode: supplier.countryCode ?? null,
+            serviceAreas: supplier.serviceAreas ?? [],
+            languages: supplier.languages ?? [],
+            verificationStatus: supplier.verificationStatus,
+            status: supplier.status,
+            createdAt: supplier.createdAt ?? null,
+            updatedAt: supplier.updatedAt ?? null,
+            verifiedAt: supplier.verifiedAt ?? null,
             ratingAverage: ratings.length ? Math.round((ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length) * 100) / 100 : null,
             ratingCount: ratings.length
           };
