@@ -7,6 +7,7 @@ import { issueToken } from '../src/auth.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createOrchestrationTask, resolveRoleProviderMap, runOrchestrationTask } from '../src/orchestration-runner.js';
 
 async function withServer(t, options = {}) {
   const server = createApiServer(options);
@@ -22,6 +23,44 @@ async function withServer(t, options = {}) {
     })
   };
 }
+
+
+test('role provider mapping is validated and passed explicitly to the existing router boundary', async () => {
+  const mapping = resolveRoleProviderMap({
+    ceo: 'openai',
+    engineering: 'claude',
+    'independent-reviewer': 'gemini'
+  });
+  assert.deepEqual(mapping, {
+    ceo: 'openai',
+    engineering: 'claude',
+    'network-manager': 'mock',
+    'independent-reviewer': 'gemini',
+    synthesizer: 'mock'
+  });
+
+  const task = createOrchestrationTask({ ownerId: 'mapping-owner', prompt: 'Test role routing' });
+  const store = { tasks: new Map([[task.id, task]]) };
+  const calls = [];
+  await runOrchestrationTask(store, async (request) => {
+    calls.push({ role: request.agent.id, providerId: request.providerId });
+    return { content: request.agent.id + ' output', model: 'test-model', provider: request.providerId };
+  }, task, { roleProviderMap: mapping });
+
+  assert.deepEqual(calls, [
+    { role: 'ceo', providerId: 'openai' },
+    { role: 'engineering', providerId: 'claude' },
+    { role: 'network-manager', providerId: 'mock' },
+    { role: 'independent-reviewer', providerId: 'gemini' },
+    { role: 'synthesizer', providerId: 'mock' }
+  ]);
+});
+
+test('role provider mapping rejects malformed JSON, unknown roles, and invalid provider ids', () => {
+  assert.throws(() => resolveRoleProviderMap('{not-json'), /valid JSON/);
+  assert.throws(() => resolveRoleProviderMap({ unknown: 'mock' }), /unknown orchestration role/);
+  assert.throws(() => resolveRoleProviderMap({ ceo: 'Not A Provider' }), /invalid provider id/);
+});
 
 test('queues a durable orchestration and worker runs five roles sequentially, including independent review and synthesis', async (t) => {
   const store = createStore();
