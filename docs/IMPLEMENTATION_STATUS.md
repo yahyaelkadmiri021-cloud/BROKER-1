@@ -7,6 +7,7 @@ Last verified code slice: supplier catalog, quote, approval, approved-order flow
 - Public, read-only agent capability manifests with a versioned `broker-ucp/1` identifier; manifests expose only public identity and sorted capabilities, never owner IDs or private endpoints.
 - A versioned `broker-supplier/1` connector contract for read-only catalog search and availability checks, with declared-operation validation, safe public manifests, and abort-signal propagation. This is an adapter interface only; no live supplier connector or credential integration is implied.
 - An in-memory supplier connector registry with duplicate-ID protection, safe sorted manifest discovery, lookup, and removal; registry operations are local only and do not establish external supplier connectivity.
+- A read-only `GET /api/v1/supplier-connectors` discovery endpoint exposes only versioned public manifests from an explicitly injected registry; it returns an empty list when no registry is configured and never exposes operation handlers or private connector data.
 - Validated supplier offer domain objects with product, physical service, digital service, booking, and wholesale types.
 - Offer validation for integer minor-unit prices, ISO currency codes, fulfillment methods, geographic coverage, and availability provenance.
 - Search over published offers by query, category, type, currency, price ceiling, fulfillment, availability, service area, and shipping country.
