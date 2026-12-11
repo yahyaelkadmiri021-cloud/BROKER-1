@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createOpenAIProvider, createClaudeProvider, createGeminiProvider, createGrokProvider,
-  createMetaMuseModelApiProvider, createConfiguredMultiModelRouter
+  createMetaMuseModelApiProvider, createOllamaProvider, createConfiguredMultiModelRouter
 } from '../src/providers.js';
 
 function fakeFetch(payload, status = 200) {
