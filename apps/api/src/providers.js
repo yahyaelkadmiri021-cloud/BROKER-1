@@ -151,6 +151,32 @@ export function createGrokProvider(options = {}) {
   });
 }
 
+
+export function createMetaMuseModelApiProvider(options = {}) {
+  const env = options.env ?? process.env;
+  const model = options.model ?? env.BROKER_META_MUSE_MODEL ?? 'muse-spark-1.3';
+  const apiKey = options.apiKey ?? env.BROKER_META_MODEL_API_KEY;
+  const estimatedCostUsd = options.estimatedCostUsd ?? parseEstimate(env.BROKER_META_MUSE_ESTIMATED_COST_USD);
+  return createHttpProvider({
+    id: 'meta_muse_model_api',
+    displayName: 'Meta Muse Model API (not the Muse app)',
+    model,
+    apiKey,
+    estimatedCostUsd,
+    enabled: options.enabled ?? env.BROKER_AI_ALLOW_PAID === 'true',
+    endpoint: options.endpoint ?? 'https://api.meta.ai/v1/responses',
+    headers: (key) => ({ authorization: 'Bearer ' + key }),
+    body: (selectedModel, prompt) => ({ model: selectedModel, input: prompt }),
+    extract: (data) => {
+      if (typeof data.output_text === 'string') return data.output_text;
+      return (data.output ?? []).flatMap((item) => item.content ?? [])
+        .map((part) => typeof part.text === 'string' ? part.text : '')
+        .filter(Boolean).join('\\n');
+    },
+    ...options
+  });
+}
+
 function createMusePlaceholder() {
   return Object.freeze({
     id: 'muse',
@@ -176,6 +202,7 @@ export function createConfiguredMultiModelRouter({
     createClaudeProvider({ env, fetchImpl }),
     createGeminiProvider({ env, fetchImpl }),
     createGrokProvider({ env, fetchImpl }),
+    createMetaMuseModelApiProvider({ env, fetchImpl }),
     createMusePlaceholder()
   ];
   const parsedBudget = parseEstimate(env.BROKER_AI_MAX_COST_USD_PER_RUN);
