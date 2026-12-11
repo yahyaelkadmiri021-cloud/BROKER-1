@@ -20,7 +20,9 @@ The repository contains an early MVP foundation:
 - Initial order lifecycle, capability-based task assignment, model-backed task execution endpoint, and commission quote calculation.
 - Unit and API integration tests executed by GitHub Actions.
 - Role contracts for CEO, Engineering, and Network Manager agents.
-- Local offline runtime that starts the API and worker together, forces zero-cost mock routing, and exposes network-independent tools (calculator, commission, local catalog, inventory, quote drafts, and text slugging).
+- Local offline runtime that starts the API and worker together, forces paid providers off, and exposes network-independent tools.
+- Optional Ollama local model provider with zero API cost, one-time model download, and offline inference.
+- Guarded local self-development proposal endpoint that produces reviewable unified diffs without automatically changing files.
 - Durable background CEO, Engineering, and Network Manager orchestration with saved per-role checkpoints, retry/resume behavior, owner-scoped reads, and cancellation.
 - Dockerfile, persistent Docker Compose volume, and CI workflow.
 
@@ -67,7 +69,7 @@ Open `http://localhost:3000`. SQLite data is stored in the named `broker_data` v
 - Execute an assigned task on demand through an explicitly configured model provider; direct requests share leases with background workers to prevent duplicate execution.
 - Run a polling worker for automatic execution of assigned tasks and orchestrations, with bounded retry/backoff, dead-letter handling, and resumable role checkpoints (see [worker operations](docs/worker.md)).
 
-For the local offline runtime and its limits, see [docs/OFFLINE_MODE.md](docs/OFFLINE_MODE.md). See [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), and [docs/roadmap.md](docs/roadmap.md). To enable model task execution, configure the optional `BROKER_LLM_*` variables; provider usage may cost money.
+For the local offline runtime, Ollama setup, and guarded self-development workflow, see [docs/OFFLINE_MODE.md](docs/OFFLINE_MODE.md). See [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), and [docs/roadmap.md](docs/roadmap.md). To enable model task execution, configure the optional `BROKER_LLM_*` variables; provider usage may cost money.
 
 ## Security
 
