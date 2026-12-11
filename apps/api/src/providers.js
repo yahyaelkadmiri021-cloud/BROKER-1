@@ -232,7 +232,9 @@ export function createOllamaProvider(options = {}) {
           error.retryable = response.status === 429 || response.status >= 500;
           throw error;
         }
-        const payload = await response.json();
+        const raw = await response.text();
+        let payload;
+        try { payload = raw ? JSON.parse(raw) : {}; } catch { payload = {}; }
         const content = payload?.message?.content;
         if (typeof content !== 'string' || !content.trim()) {
           const error = new Error('Ollama returned no message content');
