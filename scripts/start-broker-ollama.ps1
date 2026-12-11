@@ -5,6 +5,17 @@ if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) {
   throw 'Ollama is not installed. Install it once from https://ollama.com/download, reopen PowerShell, then run this script again.'
 }
 
+$ollamaReady = $false
+try { Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 2 | Out-Null; $ollamaReady = $true } catch {}
+if (-not $ollamaReady) {
+  Start-Process -FilePath (Get-Command ollama).Source -ArgumentList 'serve' -WindowStyle Hidden
+  for ($i = 0; $i -lt 30; $i++) {
+    Start-Sleep -Seconds 1
+    try { Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 2 | Out-Null; $ollamaReady = $true; break } catch {}
+  }
+}
+if (-not $ollamaReady) { throw 'Ollama server did not start on 127.0.0.1:11434.' }
+
 Write-Host "Downloading/verifying local model: $model"
 ollama pull $model
 if ($LASTEXITCODE -ne 0) { throw 'Ollama model download failed.' }
@@ -21,7 +32,11 @@ ollama run $model 'Reply with exactly: BROKER OFFLINE MODEL READY'
 if ($LASTEXITCODE -ne 0) { throw 'Local model inference failed. Ensure the Ollama app/server is running.' }
 
 if (-not $env:BROKER_AUTH_SECRET -or $env:BROKER_AUTH_SECRET.Length -lt 32) {
-  $env:BROKER_AUTH_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Maximum 256 }))
+  $bytes = New-Object byte[] 48
+  $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+  $rng.GetBytes($bytes)
+  $rng.Dispose()
+  $env:BROKER_AUTH_SECRET = [Convert]::ToBase64String($bytes)
 }
 Write-Host 'Starting BROKER in local Ollama mode. Internet is no longer needed after the model is downloaded.'
 npm --workspace @broker/api run offline
