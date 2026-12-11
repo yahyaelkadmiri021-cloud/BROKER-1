@@ -116,3 +116,83 @@ test('router validates provider ids, duplicates, defaults, and budget', () => {
   assert.throws(() => createMultiModelRouter({ providers: [createMockProvider()], defaultProvider: 'missing' }), /default provider/);
   assert.throws(() => createMultiModelRouter({ maxCostUsd: -1 }), /maxCostUsd/);
 });
+
+
+test('quota or transient failure fails over to the next eligible provider', async () => {
+  const attempts = [];
+  const primary = {
+    id: 'primary',
+    estimatedCostUsd: 0,
+    async generate() {
+      attempts.push('primary');
+      const error = new Error('quota exhausted');
+      error.code = 'provider_rate_limited';
+      error.retryable = true;
+      throw error;
+    }
+  };
+  const secondary = {
+    id: 'secondary',
+    estimatedCostUsd: 0,
+    async generate(request) {
+      attempts.push('secondary:' + request.providerId);
+      return { content: 'resumed by secondary', model: 'secondary-model' };
+    }
+  };
+  const router = createMultiModelRouter({
+    providers: [createMockProvider(), primary, secondary],
+    defaultProvider: 'primary',
+    maxCostUsd: 0
+  });
+  const result = await router.run({ providerId: 'primary', fallbackProviderIds: ['secondary'], task: { title: 'same task' } });
+  assert.equal(result.provider, 'secondary');
+  assert.equal(result.content, 'resumed by secondary');
+  assert.deepEqual(attempts, ['primary', 'secondary:secondary']);
+});
+
+test('failover never calls paid or unknown-cost providers under a zero-dollar budget', async () => {
+  let paidCalls = 0;
+  const primary = {
+    id: 'primary',
+    estimatedCostUsd: 0,
+    async generate() {
+      const error = new Error('temporary outage');
+      error.code = 'provider_rate_limited';
+      error.retryable = true;
+      throw error;
+    }
+  };
+  const paid = {
+    id: 'paid',
+    estimatedCostUsd: 0.02,
+    async generate() { paidCalls += 1; return { content: 'must not run' }; }
+  };
+  const router = createMultiModelRouter({ providers: [createMockProvider(), primary, paid], maxCostUsd: 0 });
+  await assert.rejects(
+    router.run({ providerId: 'primary', fallbackProviderIds: ['paid'] }),
+    (error) => error.code === 'provider_failover_unavailable'
+  );
+  assert.equal(paidCalls, 0);
+});
+
+test('non-retryable authentication failures do not fail over', async () => {
+  let secondaryCalls = 0;
+  const primary = {
+    id: 'primary',
+    estimatedCostUsd: 0,
+    async generate() {
+      const error = new Error('invalid credentials');
+      error.code = 'provider_http_401';
+      throw error;
+    }
+  };
+  const secondary = {
+    id: 'secondary',
+    estimatedCostUsd: 0,
+    async generate() { secondaryCalls += 1; return { content: 'must not run' }; }
+  };
+  const router = createMultiModelRouter({ providers: [createMockProvider(), primary, secondary], maxCostUsd: 0 });
+  await assert.rejects(router.run({ providerId: 'primary', fallbackProviderIds: ['secondary'] }),
+    (error) => error.code === 'provider_http_401');
+  assert.equal(secondaryCalls, 0);
+});
