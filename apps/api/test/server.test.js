@@ -1685,5 +1685,12 @@ test('public supplier discovery exposes only verified suppliers and an allowlist
   assert.equal(serialized.includes('private.example.test'), false);
   assert.equal(serialized.includes('must-never-be-public'), false);
   assert.equal(serialized.includes('active-but-unverified'), false);
+
+  const detailResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/suppliers/verified-public-supplier`);
+  assert.equal(detailResponse.status, 200);
+  assert.deepEqual(await detailResponse.json(), suppliers[0]);
+  const hiddenDetail = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/suppliers/active-but-unverified`);
+  assert.equal(hiddenDetail.status, 404);
+  assert.deepEqual(await hiddenDetail.json(), { error: 'supplier_not_found' });
 });
 
