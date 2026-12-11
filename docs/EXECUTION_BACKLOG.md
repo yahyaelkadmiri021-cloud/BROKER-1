@@ -123,7 +123,7 @@ Still incomplete within P0: full landed-cost breakdowns, quote revision snapshot
 - [x] Append-only commission ledger controls: immutable entries, admin-only ledger reads, balanced idempotent adjustments, and read-only reconciliation with duplicate/missing/orphan detection. This is not a complete accounting ledger and does not move money.
 - [x] SQLite backup and restore verification: backup integrity checks and restore tests preserving marketplace records, orders, quotes, approvals, commission accruals, adjustments, and reconciliation totals.
 - [x] Durable orchestration acceptance slice: sequential role execution, transient retry/resume, owner isolation, separate-worker persistence, lease fencing, cancellation, and authenticated rate limits.
-- [x] CI validation on commit 53404d23c39f7ef49669a1b885204bf0e88cdcb8: push and pull-request workflows passed, including per-file test execution, Compose validation, and Docker image build.
+- [x] CI validation on commit cdf81d6f418c19fefbc3a0c27891ffe9b1785987: push and pull-request workflows passed, including authenticated orchestration tests, per-file test execution, Compose validation, and Docker image build.
 
 These verified slices do not complete the broader finance, autonomous operations, supplier integration, or global launch workstreams.
 
