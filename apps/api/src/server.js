@@ -6,6 +6,7 @@ import { createStore } from './store.js';
 import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken } from './auth.js';
 import { createConfiguredMultiModelRouter } from './providers.js';
 import { runAssignedTasks } from './worker.js';
+import { listOfflineTools, runOfflineTool } from './offline-tools.js';
 import { ORCHESTRATION_AGENT_ID, ORCHESTRATION_ROLES, createOrchestrationTask } from './orchestration-runner.js';
 
 const SECURITY_HEADERS = Object.freeze({
@@ -124,6 +125,17 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       if (request.method === 'GET' && url.pathname === '/api/v1/auth/me') {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         return send(response, 200, { id: request.user.id, email: request.user.email, role: request.user.role });
+      }
+      if (request.method === 'GET' && url.pathname === '/api/v1/tools') {
+        return send(response, 200, { mode: 'offline', networkRequired: false, tools: listOfflineTools() });
+      }
+      if (request.method === 'POST' && url.pathname === '/api/v1/tools/run') {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        if (enforceRateLimit(store, request, response, 'offline-tool-run', 60, 60 * 60 * 1000, request.user.id)) return;
+        const body = await readJson(request);
+        const result = runOfflineTool(body.tool, body.input ?? {}, store);
+        recordAudit(store, request, 'offline_tool.executed', 'offline_tool', body.tool, { mode: 'offline' });
+        return send(response, 200, { mode: 'offline', networkRequired: false, result });
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/audit') {
         const events = [...store.audit.values()].filter((event) => !request.user || event.userId === request.user.id).slice(-200).reverse();
