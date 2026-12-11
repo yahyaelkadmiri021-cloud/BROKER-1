@@ -1694,3 +1694,44 @@ test('public supplier discovery exposes only verified suppliers and an allowlist
   assert.deepEqual(await hiddenDetail.json(), { error: 'supplier_not_found' });
 });
 
+
+
+test('supplier connector discovery returns only public manifests in stable registry order', async (t) => {
+  const { createSupplierConnector, createSupplierConnectorRegistry } = await import('../../../packages/core/src/index.js');
+  const registry = createSupplierConnectorRegistry({
+    connectors: [
+      createSupplierConnector({
+        id: 'zeta', name: 'Zeta Supplier', capabilities: ['catalog.search'],
+        operations: { searchCatalog: async () => ({ privateResult: true }) }
+      }),
+      createSupplierConnector({
+        id: 'alpha', name: 'Alpha Supplier', capabilities: ['availability.check'],
+        operations: { checkAvailability: async () => ({ privateResult: true }) }
+      })
+    ]
+  });
+  const server = createApiServer({ supplierConnectorRegistry: registry });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/supplier-connectors`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    protocol: 'broker-supplier/1',
+    connectors: [
+      { protocol: 'broker-supplier/1', connector: { id: 'alpha', name: 'Alpha Supplier' }, capabilities: ['availability.check'] },
+      { protocol: 'broker-supplier/1', connector: { id: 'zeta', name: 'Zeta Supplier' }, capabilities: ['catalog.search'] }
+    ]
+  });
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+});
+
+test('supplier connector discovery safely returns an empty manifest list when no registry is configured', async (t) => {
+  const server = createApiServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/supplier-connectors`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { protocol: 'broker-supplier/1', connectors: [] });
+});
