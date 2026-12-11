@@ -1,6 +1,6 @@
 # BROKER Multi-Model Network — Architecture and Delivery Plan
 
-**Status:** Phase 1 foundation implemented: deterministic mock provider, provider-neutral router, and guarded API endpoints. Live external provider adapters and durable multi-model run workflows remain future phases.
+**Status:** Provider adapters implemented for OpenAI, Anthropic Claude, Google Gemini, and xAI Grok; they remain disabled by default. Muse is a disabled placeholder pending verification of an official integration interface. Live credentials and end-to-end provider connectivity have not been configured or verified.
 **Branch:** `feat/multi-model-orchestrator-design`
 **Budget constraint:** USD 0 for external model/API usage at the initial stage.
 **Product decision:** Automatic collaboration for reversible internal work; explicit owner approval for sensitive or externally consequential actions.
@@ -248,3 +248,20 @@ This is a provider-routing foundation, not yet a multi-provider autonomous workf
 - No paid API call in zero-dollar mode.
 - No unrestricted agent shell, arbitrary URL fetch, email, purchasing, payment, publishing, or deployment access.
 - No 24/7 autonomy claim before live operational evidence.
+
+
+## 11. Implemented provider adapters (current branch)
+
+The API and worker now use the configured provider router. The following server-side adapters are implemented with native HTTP requests and no additional runtime package:
+- OpenAI Chat Completions: `https://api.openai.com/v1/chat/completions`
+- Anthropic Messages: `https://api.anthropic.com/v1/messages`
+- Gemini generateContent: `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`
+- xAI Chat Completions: `https://api.x.ai/v1/chat/completions`
+
+Every live adapter remains disabled unless all of the following are true: `BROKER_AI_ALLOW_PAID=true`, a provider API key exists, a model ID is configured, and a known per-call estimate is configured. A positive `BROKER_AI_MAX_COST_USD_PER_RUN` is also required for any positive-cost call. The default provider remains `mock`; there is no automatic paid fallback. Secrets are read only from server environment variables and are never returned by the provider status endpoint.
+
+Environment variables are documented in the repository-root `.env.example`. Estimates are operator-supplied safety limits, not automatically verified provider prices; keep them conservative and update them when pricing changes. This code does not prove that any provider account/key is active.
+
+Muse remains intentionally unavailable: no API URL, MCP server, webhook contract, or authentication mechanism has been confirmed from the installed product context. Do not guess a Muse endpoint or scrape its browser session. Once official documentation or an authorized integration endpoint is available, add a dedicated adapter and tests.
+
+The adapters are covered by mocked HTTP contract tests. Those tests validate request construction and response normalization; they do not make real provider calls. A real connection is verified only after deployment secrets are configured and a controlled owner-authorized smoke test succeeds.

@@ -27,6 +27,36 @@ test('executes an assigned task and stores the model result', async (t) => {
   assert.equal(calls.length, 1);
 });
 
+test('default task execution uses the local mock router without external model credentials', async (t) => {
+  const server = createApiServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const post = async (path, body) => fetch(base + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+
+  await post('/api/v1/agents', {
+    id: 'mock-engineer', name: 'Mock Engineering Agent',
+    ownerId: 'owner-mock', capabilities: ['engineering']
+  });
+  await post('/api/v1/tasks', {
+    id: 'mock-task', title: 'Check zero-cost default',
+    description: 'This must run through the mock provider',
+    requiredCapability: 'engineering', createdBy: 'mock-engineer'
+  });
+  await post('/api/v1/tasks/mock-task/claim', { agentId: 'mock-engineer' });
+
+  const response = await post('/api/v1/tasks/mock-task/execute', { agentId: 'mock-engineer' });
+  assert.equal(response.status, 200);
+  const task = await response.json();
+  assert.equal(task.status, 'completed');
+  assert.equal(task.result.provider, 'mock');
+  assert.match(task.result.content, /no external model was called/);
+});
+
 test('marks a task failed when the model provider fails', async (t) => {
   const server = createApiServer({ modelRunner: async () => { throw new Error('provider unavailable'); } });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

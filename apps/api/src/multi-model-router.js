@@ -63,6 +63,8 @@ export function createMultiModelRouter({
   }
 
   return Object.freeze({
+    getConfig() { return { defaultProvider, maxCostUsd }; },
+
     listProviders() {
       return [...registry.values()].map((provider) => ({
         id: provider.id,
