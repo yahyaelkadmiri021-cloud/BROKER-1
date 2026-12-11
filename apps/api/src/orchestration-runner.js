@@ -2,6 +2,40 @@ import { randomUUID } from 'node:crypto';
 
 export const ORCHESTRATION_AGENT_ID = 'broker-orchestration-system';
 
+export const DEFAULT_ROLE_PROVIDER_MAP = Object.freeze({
+  ceo: 'mock',
+  engineering: 'mock',
+  'network-manager': 'mock',
+  'independent-reviewer': 'mock',
+  synthesizer: 'mock'
+});
+
+const ROLE_IDS = new Set(['ceo', 'engineering', 'network-manager', 'independent-reviewer', 'synthesizer']);
+
+export function resolveRoleProviderMap(value = process.env.BROKER_AI_ROLE_PROVIDER_MAP) {
+  let supplied = value;
+  if (typeof supplied === 'string') {
+    if (!supplied.trim()) supplied = undefined;
+    else {
+      try { supplied = JSON.parse(supplied); }
+      catch { throw new TypeError('BROKER_AI_ROLE_PROVIDER_MAP must be valid JSON'); }
+    }
+  }
+  if (supplied === undefined || supplied === null) return { ...DEFAULT_ROLE_PROVIDER_MAP };
+  if (typeof supplied !== 'object' || Array.isArray(supplied)) {
+    throw new TypeError('role provider map must be a JSON object');
+  }
+  const resolved = { ...DEFAULT_ROLE_PROVIDER_MAP };
+  for (const [roleId, providerId] of Object.entries(supplied)) {
+    if (!ROLE_IDS.has(roleId)) throw new TypeError('unknown orchestration role in provider map: ' + roleId);
+    if (typeof providerId !== 'string' || !/^[a-z][a-z0-9-]{0,47}$/.test(providerId)) {
+      throw new TypeError('invalid provider id for orchestration role: ' + roleId);
+    }
+    resolved[roleId] = providerId;
+  }
+  return resolved;
+}
+
 export const ORCHESTRATION_ROLES = [
   {
     id: 'ceo',
@@ -64,7 +98,8 @@ function safeErrorCode(error) {
   return /^[a-z0-9_]{1,64}$/.test(value) ? value : 'model_execution_failed';
 }
 
-export async function runOrchestrationTask(store, modelRunner, task, { ensureLease } = {}) {
+export async function runOrchestrationTask(store, modelRunner, task, { ensureLease, roleProviderMap } = {}) {
+  const providerMap = resolveRoleProviderMap(roleProviderMap);
   const latest = () => {
     store.refresh?.('tasks');
     return store.tasks.get(task.id) ?? task;
@@ -116,6 +151,7 @@ export async function runOrchestrationTask(store, modelRunner, task, { ensureLea
 
     try {
       const result = await modelRunner({
+        providerId: providerMap[role.id],
         agent: { id: role.id, name: role.name, capabilities: [role.capability] },
         task: {
           title: role.name + ' orchestration review',
