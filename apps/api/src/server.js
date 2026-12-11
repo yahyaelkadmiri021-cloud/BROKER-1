@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
 import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken } from './auth.js';
-import { createZeroCostMultiModelRouter } from './multi-model-router.js';
+import { createConfiguredMultiModelRouter } from './providers.js';
 import { runAssignedTasks } from './worker.js';
 import { ORCHESTRATION_AGENT_ID, ORCHESTRATION_ROLES, createOrchestrationTask } from './orchestration-runner.js';
 
@@ -70,7 +70,7 @@ async function readJson(request) {
   }
   return raw ? JSON.parse(raw) : {};
 }
-export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner = null, aiRouter = createZeroCostMultiModelRouter() } = {}) {
+export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner = null, aiRouter = createConfiguredMultiModelRouter() } = {}) {
   const effectiveModelRunner = modelRunner ?? ((input) => aiRouter.run(input));
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
