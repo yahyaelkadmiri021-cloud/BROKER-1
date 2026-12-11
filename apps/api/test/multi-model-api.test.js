@@ -31,7 +31,7 @@ test('provider status endpoint exposes only safe provider metadata and zero budg
   const body = await response.json();
   assert.equal(body.defaultProvider, 'mock');
   assert.equal(body.budgetUsd, 0);
-  assert.deepEqual(body.providers.map((item) => item.id), ['mock', 'openai', 'claude', 'gemini', 'grok', 'meta-muse-model-api', 'muse']);
+  assert.deepEqual(body.providers.map((item) => item.id), ['mock', 'openai', 'claude', 'gemini', 'grok', 'meta-muse-model-api', 'ollama', 'muse']);
   assert.equal(body.providers.find((item) => item.id === 'mock').enabled, true);
   for (const id of ['openai', 'claude', 'gemini', 'grok', 'meta-muse-model-api', 'muse']) {
     assert.equal(body.providers.find((item) => item.id === id).enabled, false);
