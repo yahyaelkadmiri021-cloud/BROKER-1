@@ -7,6 +7,18 @@ if ! command -v ollama >/dev/null 2>&1; then
   exit 1
 fi
 
+if ! curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+  nohup ollama serve >/tmp/broker-ollama.log 2>&1 &
+  for _ in $(seq 1 30); do
+    if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then break; fi
+    sleep 1
+  done
+fi
+if ! curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+  echo "Ollama server did not start on 127.0.0.1:11434; see /tmp/broker-ollama.log" >&2
+  exit 1
+fi
+
 echo "Downloading/verifying local model: $MODEL"
 ollama pull "$MODEL"
 export BROKER_OLLAMA_ENABLED=true
