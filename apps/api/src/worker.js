@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { createStore } from './store.js';
 import { transitionTask } from '../../../packages/core/src/index.js';
-import { createZeroCostMultiModelRouter } from './multi-model-router.js';
+import { createConfiguredMultiModelRouter } from './providers.js';
 
-const defaultAiRouter = createZeroCostMultiModelRouter();
+const defaultAiRouter = createConfiguredMultiModelRouter();
 import { runOrchestrationTask } from './orchestration-runner.js';
 
 const DEFAULT_MAX_ATTEMPTS = 3;
