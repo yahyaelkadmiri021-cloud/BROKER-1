@@ -165,7 +165,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           throw error;
         }
       }
-      const knowledgeDeleteMatch = url.pathname.match(/^\\/api\\/v1\\/knowledge\\/documents\\/([^/]+)$/);
+      const knowledgeDeleteMatch = url.pathname.match(/^\/api\/v1\/knowledge\/documents\/([^/]+)$/);
       if (request.method === 'DELETE' && knowledgeDeleteMatch) {
         const ownerId = request.user?.id;
         if (!ownerId) return send(response, 401, { error: 'authentication_required' });
