@@ -282,7 +282,26 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/listings') {
         const max = url.searchParams.get('maxPriceMinor');
-        return send(response, 200, searchListings([...store.listings.values()], { query: url.searchParams.get('q') ?? undefined, category: url.searchParams.get('category') ?? undefined, maxPriceMinor: max === null ? undefined : Number(max) }));
+        const limitRaw = url.searchParams.get('limit');
+        const offsetRaw = url.searchParams.get('offset');
+        const limit = limitRaw === null ? 50 : Number(limitRaw);
+        const offset = offsetRaw === null ? 0 : Number(offsetRaw);
+        const sortBy = url.searchParams.get('sortBy') ?? 'createdAt';
+        const sortOrder = url.searchParams.get('sortOrder') ?? 'desc';
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) {
+          return send(response, 400, { error: 'invalid_pagination' });
+        }
+        try {
+          return send(response, 200, searchListings([...store.listings.values()], {
+            query: url.searchParams.get('q') ?? undefined,
+            category: url.searchParams.get('category') ?? undefined,
+            maxPriceMinor: max === null ? undefined : Number(max),
+            limit, offset, sortBy, sortOrder
+          }));
+        } catch (error) {
+          if (error instanceof TypeError) return send(response, 400, { error: 'invalid_listing_search', message: error.message });
+          throw error;
+        }
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/orders') {
         const body = await readJson(request);
