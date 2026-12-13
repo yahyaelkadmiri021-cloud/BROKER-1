@@ -31,6 +31,9 @@ test('provider status endpoint exposes only safe provider metadata and zero budg
   const body = await response.json();
   assert.equal(body.defaultProvider, 'mock');
   assert.equal(body.budgetUsd, 0);
+  assert.equal(body.budgetSpentUsd, 0);
+  assert.equal(body.budgetReservedUsd, 0);
+  assert.equal(body.budgetRemainingUsd, 0);
   assert.deepEqual(body.providers.map((item) => item.id), ['mock']);
   assert.equal(JSON.stringify(body).includes('API_KEY'), false);
 });
@@ -47,6 +50,9 @@ test('provider status endpoint reflects injected router configuration', async (t
   const body = await response.json();
   assert.equal(body.defaultProvider, 'mock');
   assert.equal(body.budgetUsd, 2.5);
+  assert.equal(body.budgetSpentUsd, 0);
+  assert.equal(body.budgetReservedUsd, 0);
+  assert.equal(body.budgetRemainingUsd, 2.5);
 });
 
 test('AI execute endpoint runs the local mock provider and records an audit event', async (t) => {
