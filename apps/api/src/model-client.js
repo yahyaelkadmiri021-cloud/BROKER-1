@@ -94,7 +94,12 @@ export function createModelClient({
       error.code = 'provider_empty_completion';
       throw error;
     }
-    return { content: content.trim(), model: data.model ?? model, provider: endpoint.origin };
+    const usage = data.usage && typeof data.usage === 'object' ? {
+      inputTokens: Number.isFinite(data.usage.prompt_tokens) ? data.usage.prompt_tokens : undefined,
+      outputTokens: Number.isFinite(data.usage.completion_tokens) ? data.usage.completion_tokens : undefined,
+      totalTokens: Number.isFinite(data.usage.total_tokens) ? data.usage.total_tokens : undefined
+    } : null;
+    return { content: content.trim(), model: data.model ?? model, provider: endpoint.origin, usage };
   };
 }
 
