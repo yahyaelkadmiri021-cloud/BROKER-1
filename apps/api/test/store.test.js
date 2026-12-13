@@ -108,6 +108,28 @@ test('task assignment is atomic and a second agent cannot overwrite the winner',
 });
 
 
+test('in-memory task completion requires the current unexpired worker lease', () => {
+  const store = createStore();
+  store.tasks.set('task-memory', {
+    id: 'task-memory', status: 'assigned', assignedTo: 'agent-1',
+    events: [], nextAttemptAt: null
+  });
+  const now = Date.UTC(2026, 0, 1);
+  assert.equal(store.claimTaskById('task-memory', 'worker-current', 1000, now).id, 'task-memory');
+  assert.equal(store.claimTaskById('task-memory', 'worker-other', 1000, now), null);
+  store.tasks.set('task-memory', { ...store.tasks.get('task-memory'), status: 'in_progress' });
+  const stale = store.completeTaskWithLease('task-memory', 'worker-other', { content: 'stale' }, new Date(now + 10).toISOString());
+  assert.equal(stale.status, 'lease_lost');
+  const expired = store.completeTaskWithLease('task-memory', 'worker-current', { content: 'expired' }, new Date(now + 1000).toISOString());
+  assert.equal(expired.status, 'lease_lost');
+  assert.equal(store.renewTaskLease('task-memory', 'worker-current', 1000, now + 100), false);
+  assert.equal(store.claimTaskById('task-memory', 'worker-next', 1000, now + 1001).id, 'task-memory');
+  const completed = store.completeTaskWithLease('task-memory', 'worker-next', { content: 'valid' }, new Date(now + 1100).toISOString());
+  assert.equal(completed.status, 'completed');
+  assert.equal(completed.task.result.content, 'valid');
+  assert.equal(store.completeTaskWithLease('task-memory', 'worker-next', { content: 'duplicate' }, new Date(now + 1200).toISOString()).status, 'lease_lost');
+});
+
 test('in-memory rate limits block excess attempts and reset after the window', () => {
   const store = createStore();
   const first = store.consumeRateLimit('login-key', 2, 1000, 10000);
