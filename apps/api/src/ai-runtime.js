@@ -1,4 +1,5 @@
 import { createModelClient } from './model-client.js';
+import { createAnthropicModelClient, createGeminiModelClient } from './model-provider-clients.js';
 import { createMockProvider, createMultiModelRouter } from './multi-model-router.js';
 
 function positiveNumber(value) {
@@ -14,35 +15,60 @@ export function createConfiguredAiRouter({
   budgetLedger = null
 } = {}) {
   const maxCostUsd = positiveNumber(env.BROKER_AI_MAX_COST_USD);
-  const estimatedCostUsd = positiveNumber(env.BROKER_LLM_ESTIMATED_COST_USD);
-  const configured = Boolean(
-    env.BROKER_LLM_API_KEY &&
-    env.BROKER_LLM_MODEL &&
-    maxCostUsd > 0 &&
-    estimatedCostUsd > 0
-  );
-  const modelRunner = createModelClient({
-    apiKey: env.BROKER_LLM_API_KEY,
-    baseUrl: env.BROKER_LLM_BASE_URL ?? 'https://api.openai.com/v1',
-    model: env.BROKER_LLM_MODEL,
-    fetchImpl,
-    knowledgeBase
-  });
-  const modelProvider = {
-    id: 'openai-compatible',
-    displayName: 'OpenAI-compatible model endpoint',
-    enabled: configured,
-    capabilities: ['planning', 'engineering', 'research', 'review', 'synthesis', 'network-management'],
-    ...(estimatedCostUsd > 0 ? { estimatedCostUsd } : {}),
-    generate: modelRunner
-  };
+  const openAiEstimate = positiveNumber(env.BROKER_LLM_ESTIMATED_COST_USD);
+  const anthropicEstimate = positiveNumber(env.ANTHROPIC_ESTIMATED_COST_USD);
+  const geminiEstimate = positiveNumber(env.GEMINI_ESTIMATED_COST_USD);
+  const openAiConfigured = Boolean(env.BROKER_LLM_API_KEY && env.BROKER_LLM_MODEL && maxCostUsd > 0 && openAiEstimate > 0);
+  const anthropicConfigured = Boolean(env.ANTHROPIC_API_KEY && env.ANTHROPIC_MODEL && maxCostUsd > 0 && anthropicEstimate > 0);
+  const geminiConfigured = Boolean(env.GEMINI_API_KEY && env.GEMINI_MODEL && maxCostUsd > 0 && geminiEstimate > 0);
+
+  const providers = [
+    createMockProvider(),
+    {
+      id: 'openai-compatible',
+      displayName: 'OpenAI-compatible model endpoint',
+      enabled: openAiConfigured,
+      capabilities: ['planning', 'engineering', 'research', 'review', 'synthesis', 'network-management'],
+      ...(openAiEstimate > 0 ? { estimatedCostUsd: openAiEstimate } : {}),
+      generate: createModelClient({
+        apiKey: env.BROKER_LLM_API_KEY,
+        baseUrl: env.BROKER_LLM_BASE_URL ?? 'https://api.openai.com/v1',
+        model: env.BROKER_LLM_MODEL,
+        fetchImpl,
+        knowledgeBase
+      })
+    },
+    {
+      id: 'anthropic',
+      displayName: 'Anthropic Claude',
+      enabled: anthropicConfigured,
+      capabilities: ['planning', 'engineering', 'research', 'review', 'synthesis'],
+      ...(anthropicEstimate > 0 ? { estimatedCostUsd: anthropicEstimate } : {}),
+      generate: createAnthropicModelClient({
+        apiKey: env.ANTHROPIC_API_KEY,
+        model: env.ANTHROPIC_MODEL,
+        baseUrl: env.ANTHROPIC_BASE_URL ?? 'https://api.anthropic.com/v1',
+        fetchImpl,
+        knowledgeBase
+      })
+    },
+    {
+      id: 'gemini',
+      displayName: 'Google Gemini',
+      enabled: geminiConfigured,
+      capabilities: ['planning', 'engineering', 'research', 'review', 'synthesis'],
+      ...(geminiEstimate > 0 ? { estimatedCostUsd: geminiEstimate } : {}),
+      generate: createGeminiModelClient({
+        apiKey: env.GEMINI_API_KEY,
+        model: env.GEMINI_MODEL,
+        baseUrl: env.GEMINI_BASE_URL ?? 'https://generativelanguage.googleapis.com/v1beta',
+        fetchImpl,
+        knowledgeBase
+      })
+    }
+  ];
   const defaultProvider = env.BROKER_AI_DEFAULT_PROVIDER || 'mock';
-  return createMultiModelRouter({
-    providers: [createMockProvider(), modelProvider],
-    defaultProvider,
-    maxCostUsd,
-    budgetLedger
-  });
+  return createMultiModelRouter({ providers, defaultProvider, maxCostUsd, budgetLedger });
 }
 
 export function createRouterModelRunner(router, { providerId } = {}) {
