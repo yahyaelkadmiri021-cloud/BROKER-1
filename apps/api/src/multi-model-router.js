@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 const DEFAULT_MAX_COST_USD = 0;
 
 function safeProviderId(value) {
@@ -41,7 +43,8 @@ export function createMockProvider() {
 export function createMultiModelRouter({
   providers = [createMockProvider()],
   defaultProvider = process.env.BROKER_AI_DEFAULT_PROVIDER || 'mock',
-  maxCostUsd = DEFAULT_MAX_COST_USD
+  maxCostUsd = DEFAULT_MAX_COST_USD,
+  budgetLedger = null
 } = {}) {
   if (!Array.isArray(providers) || providers.length === 0) {
     throw new TypeError('at least one provider must be registered');
@@ -68,12 +71,12 @@ export function createMultiModelRouter({
 
   return Object.freeze({
     getStatus() {
+      const ledger = typeof budgetLedger?.getAiBudgetStatus === 'function' ? budgetLedger.getAiBudgetStatus() : { spentCostUsd, reservedCostUsd };
       return {
-        defaultProvider,
-        maxCostUsd,
-        spentCostUsd: Number(spentCostUsd.toFixed(8)),
-        reservedCostUsd: Number(reservedCostUsd.toFixed(8)),
-        remainingCostUsd: Number(Math.max(0, maxCostUsd - spentCostUsd - reservedCostUsd).toFixed(8))
+        defaultProvider, maxCostUsd,
+        spentCostUsd: Number(ledger.spentCostUsd.toFixed(8)),
+        reservedCostUsd: Number(ledger.reservedCostUsd.toFixed(8)),
+        remainingCostUsd: Number(Math.max(0, maxCostUsd - ledger.spentCostUsd - ledger.reservedCostUsd).toFixed(8))
       };
     },
 
@@ -102,13 +105,15 @@ export function createMultiModelRouter({
       if (!Number.isFinite(estimate) || estimate < 0) {
         throw providerError('provider_cost_unknown', 'Provider cost must be known before execution');
       }
-      const available = maxCostUsd - spentCostUsd - reservedCostUsd;
-      if (estimate > available + 1e-10) {
-        throw providerError('provider_budget_exceeded', 'Provider call exceeds the remaining cumulative budget');
+      const reservationId = randomUUID();
+      if (typeof budgetLedger?.reserveAiBudget === 'function') {
+        const accepted = budgetLedger.reserveAiBudget(reservationId, estimate, maxCostUsd, Date.now() + 600000);
+        if (!accepted) throw providerError('provider_budget_exceeded', 'Provider call exceeds the remaining cumulative budget');
+      } else {
+        const available = maxCostUsd - spentCostUsd - reservedCostUsd;
+        if (estimate > available + 1e-10) throw providerError('provider_budget_exceeded', 'Provider call exceeds the remaining cumulative budget');
+        reservedCostUsd += estimate;
       }
-
-      // Reserve before the first await: concurrent requests share one budget safely.
-      reservedCostUsd += estimate;
       let chargedCostUsd = estimate;
       try {
         const result = await provider.generate(request);
@@ -132,8 +137,8 @@ export function createMultiModelRouter({
         };
       } finally {
         // Conservatively charge the estimate even when the provider errors after dispatch.
-        reservedCostUsd = Math.max(0, reservedCostUsd - estimate);
-        spentCostUsd += chargedCostUsd;
+        if (typeof budgetLedger?.settleAiBudget === 'function') budgetLedger.settleAiBudget(reservationId, chargedCostUsd);
+        else { reservedCostUsd = Math.max(0, reservedCostUsd - estimate); spentCostUsd += chargedCostUsd; }
       }
     }
   });
