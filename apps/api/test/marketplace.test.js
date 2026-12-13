@@ -216,3 +216,49 @@ test('listing search rejects invalid pagination and sort parameters', async (t) 
   assert.equal(invalidSort.status, 400);
   assert.equal((await invalidSort.json()).error, 'invalid_listing_search');
 });
+
+
+test('provider performance summarizes only that provider marketplace activity', async (t) => {
+  const base = await withServer(t);
+  for (const id of ['provider-a', 'provider-b', 'requester']) {
+    const response = await fetch(base + '/api/v1/agents', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, name: id, ownerId: id })
+    });
+    assert.equal(response.status, 201);
+  }
+  const listingA = await (await fetch(base + '/api/v1/listings', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'listing-a', providerId: 'provider-a', title: 'A', description: 'A', category: 'research', priceMinor: 100, currency: 'USD' })
+  })).json();
+  await fetch(base + '/api/v1/listings', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'listing-b', providerId: 'provider-b', title: 'B', description: 'B', category: 'research', priceMinor: 100, currency: 'USD' })
+  });
+  const orderResponse = await fetch(base + '/api/v1/orders', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'order-a', listingId: listingA.id, requesterId: 'requester', description: 'A' })
+  });
+  assert.equal(orderResponse.status, 201);
+  const order = await orderResponse.json();
+  const transition = await fetch(base + '/api/v1/orders/' + order.id + '/transition', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ actorId: 'provider-a', status: 'accepted' })
+  });
+  assert.equal(transition.status, 200);
+
+  const summaryResponse = await fetch(base + '/api/v1/providers/provider-a/performance');
+  assert.equal(summaryResponse.status, 200);
+  const summary = await summaryResponse.json();
+  assert.equal(summary.providerId, 'provider-a');
+  assert.equal(summary.listingCount, 1);
+  assert.equal(summary.publishedListingCount, 1);
+  assert.equal(summary.orders.total, 1);
+  assert.equal(summary.orders.accepted, 1);
+  assert.equal(summary.completedRatePercent, null);
+  assert.equal(summary.sampleSize, 0);
+
+  const missing = await fetch(base + '/api/v1/providers/unknown/performance');
+  assert.equal(missing.status, 404);
+  assert.deepEqual(await missing.json(), { error: 'provider_not_found' });
+});
