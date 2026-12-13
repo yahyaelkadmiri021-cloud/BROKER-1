@@ -104,7 +104,7 @@ export async function runOrchestrationTask(store, modelRunner, task, { ensureLea
 
     try {
       const result = await modelRunner({
-        agent: { id: role.id, name: role.name, capabilities: [role.capability] },
+        agent: { id: role.id, name: role.name, ownerId: run.ownerId, capabilities: [role.capability] },
         task: {
           title: role.name + ' orchestration review',
           requiredCapability: role.capability,
