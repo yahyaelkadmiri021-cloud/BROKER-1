@@ -208,3 +208,45 @@ test('router conservatively charges the estimate when a dispatched call fails', 
   assert.equal(router.getStatus().spentCostUsd, 0.2);
   assert.equal(router.getStatus().reservedCostUsd, 0);
 });
+
+
+test('automatic routing selects the cheapest enabled provider matching task capability', async () => {
+  const calls = [];
+  const router = createMultiModelRouter({
+    providers: [
+      createMockProvider(),
+      { id: 'research-premium', enabled: true, capabilities: ['research'], estimatedCostUsd: 0.08,
+        async generate() { calls.push('research-premium'); return { content: 'premium research' }; } },
+      { id: 'research-budget', enabled: true, capabilities: ['research'], estimatedCostUsd: 0.02,
+        async generate() { calls.push('research-budget'); return { content: 'budget research' }; } },
+      { id: 'engineering-only', enabled: true, capabilities: ['engineering'], estimatedCostUsd: 0.001,
+        async generate() { calls.push('engineering-only'); return { content: 'engineering' }; } }
+    ],
+    maxCostUsd: 1
+  });
+  const result = await router.run({
+    providerId: 'auto',
+    task: { requiredCapability: 'research' }
+  });
+  assert.equal(result.provider, 'research-budget');
+  assert.deepEqual(calls, ['research-budget']);
+  assert.equal(router.getStatus().spentCostUsd, 0.02);
+});
+
+test('automatic routing uses configured default when no enabled provider matches capability', async () => {
+  const router = createMultiModelRouter({
+    providers: [
+      createMockProvider(),
+      { id: 'research-only', enabled: true, capabilities: ['research'], estimatedCostUsd: 0.01,
+        async generate() { return { content: 'research' }; } }
+    ],
+    defaultProvider: 'mock',
+    maxCostUsd: 1
+  });
+  const result = await router.run({
+    providerId: 'auto',
+    task: { requiredCapability: 'engineering' }
+  });
+  assert.equal(result.provider, 'mock');
+  assert.match(result.content, /no external model was called/);
+});
