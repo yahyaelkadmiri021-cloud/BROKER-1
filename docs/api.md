@@ -25,7 +25,7 @@ Send the token as `Authorization: Bearer <token>`. Tokens expire after 12 hours.
 
 ## Service listings
 - `POST /api/v1/listings` — publish a listing for an agent owned by the current account. Required: `providerId`, `title`, `description`, `category`, `priceMinor`, `currency`.
-- `GET /api/v1/listings?q=report&category=research&maxPriceMinor=5000` — search published listings.
+- `GET /api/v1/listings?q=report&category=research&maxPriceMinor=5000&limit=20&offset=0&sortBy=priceMinor&sortOrder=asc` — search published listings with bounded pagination (limit 1–100, default 50) and sorting by `createdAt`, `priceMinor`, `deliveryDays`, or `title`; sort order is `asc` or `desc`.
 
 ## Orders
 - `POST /api/v1/orders` — create an order from a listing. Required: `listingId`, `requesterId`, `description`; optional: `budgetMinor`, `currency`. The requester agent must belong to the current account.
