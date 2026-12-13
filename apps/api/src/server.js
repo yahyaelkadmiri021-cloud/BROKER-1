@@ -72,7 +72,7 @@ async function readJson(request) {
   return raw ? JSON.parse(raw) : {};
 }
 export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner, aiRouter, knowledgeBase = createKnowledgeBase() } = {}) {
-  const activeRouter = aiRouter ?? createConfiguredAiRouter({ knowledgeBase });
+  const activeRouter = aiRouter ?? createConfiguredAiRouter({ knowledgeBase, budgetLedger: store });
   const activeModelRunner = modelRunner ?? createRouterModelRunner(activeRouter);
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
