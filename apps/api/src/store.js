@@ -102,6 +102,22 @@ export function createStore({ dbPath = null } = {}) {
       memory.tasks.set(taskId, updated);
       return { accepted: true, status: updated.status, cancellationRequested: !immediate };
     };
+    memory.aiBudget = { spentCostUsd: 0, reservations: new Map() };
+    memory.reserveAiBudget = (reservationId, amountUsd, maxCostUsd, expiresAt = Date.now() + 600000, now = Date.now()) => {
+      if (!reservationId || !Number.isFinite(amountUsd) || amountUsd < 0 || !Number.isFinite(maxCostUsd) || maxCostUsd < 0) throw new TypeError('invalid AI budget reservation');
+      for (const [id, reservation] of memory.aiBudget.reservations) if (reservation.expiresAt <= now) memory.aiBudget.reservations.delete(id);
+      const reserved = [...memory.aiBudget.reservations.values()].reduce((sum, item) => sum + item.amountUsd, 0);
+      if (memory.aiBudget.spentCostUsd + reserved + amountUsd > maxCostUsd + 1e-10) return false;
+      memory.aiBudget.reservations.set(reservationId, { amountUsd, expiresAt }); return true;
+    };
+    memory.settleAiBudget = (reservationId, chargedCostUsd) => {
+      if (!Number.isFinite(chargedCostUsd) || chargedCostUsd < 0) throw new TypeError('invalid AI budget settlement');
+      memory.aiBudget.reservations.delete(reservationId); memory.aiBudget.spentCostUsd += chargedCostUsd;
+    };
+    memory.getAiBudgetStatus = (now = Date.now()) => {
+      for (const [id, reservation] of memory.aiBudget.reservations) if (reservation.expiresAt <= now) memory.aiBudget.reservations.delete(id);
+      return { spentCostUsd: memory.aiBudget.spentCostUsd, reservedCostUsd: [...memory.aiBudget.reservations.values()].reduce((sum, item) => sum + item.amountUsd, 0) };
+    };
     memory.taskLeases = new Map();
     memory.claimTaskById = (taskId, workerId, leaseMs = 600000, now = Date.now()) => {
       if (typeof taskId !== 'string' || !taskId) throw new TypeError('taskId is required');
@@ -218,6 +234,10 @@ export function createStore({ dbPath = null } = {}) {
       worker_id TEXT PRIMARY KEY, status TEXT NOT NULL, started_at TEXT NOT NULL, last_seen_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS worker_heartbeats_seen ON worker_heartbeats(status, last_seen_at);
+    CREATE TABLE IF NOT EXISTS ai_budget_state (id INTEGER PRIMARY KEY CHECK(id = 1), spent_cost_usd REAL NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
+    INSERT OR IGNORE INTO ai_budget_state(id, spent_cost_usd, updated_at) VALUES (1, 0, CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS ai_budget_reservations (reservation_id TEXT PRIMARY KEY, amount_usd REAL NOT NULL, expires_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS ai_budget_reservations_expiry ON ai_budget_reservations(expires_at);
   `);
   const schema = database.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='records'").get()?.sql ?? '';
   if (!schema.includes("'audit'")) {
@@ -518,6 +538,33 @@ export function createStore({ dbPath = null } = {}) {
   };
   store.releaseTaskLease = (taskId, workerId) => database.prepare('DELETE FROM task_leases WHERE task_id = ? AND worker_id = ?').run(taskId, workerId).changes > 0;
   store.renewTaskLease = (taskId, workerId, leaseMs = 600000, now = Date.now()) => database.prepare('UPDATE task_leases SET expires_at = ? WHERE task_id = ? AND worker_id = ? AND expires_at > ?').run(now + leaseMs, taskId, workerId, now).changes > 0;
+  store.reserveAiBudget = (reservationId, amountUsd, maxCostUsd, expiresAt = Date.now() + 600000, now = Date.now()) => {
+    if (!reservationId || !Number.isFinite(amountUsd) || amountUsd < 0 || !Number.isFinite(maxCostUsd) || maxCostUsd < 0 || !Number.isFinite(expiresAt) || !Number.isFinite(now)) throw new TypeError('invalid AI budget reservation');
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      database.prepare('DELETE FROM ai_budget_reservations WHERE expires_at <= ?').run(now);
+      const state = database.prepare('SELECT spent_cost_usd FROM ai_budget_state WHERE id = 1').get();
+      const reserved = database.prepare('SELECT COALESCE(SUM(amount_usd), 0) AS total FROM ai_budget_reservations').get().total;
+      if (state.spent_cost_usd + reserved + amountUsd > maxCostUsd + 1e-10) { database.exec('COMMIT'); return false; }
+      database.prepare('INSERT INTO ai_budget_reservations(reservation_id, amount_usd, expires_at) VALUES (?, ?, ?)').run(reservationId, amountUsd, expiresAt);
+      database.exec('COMMIT'); return true;
+    } catch (error) { try { database.exec('ROLLBACK'); } catch {} throw error; }
+  };
+  store.settleAiBudget = (reservationId, chargedCostUsd) => {
+    if (!Number.isFinite(chargedCostUsd) || chargedCostUsd < 0) throw new TypeError('invalid AI budget settlement');
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      database.prepare('DELETE FROM ai_budget_reservations WHERE reservation_id = ?').run(reservationId);
+      database.prepare('UPDATE ai_budget_state SET spent_cost_usd = spent_cost_usd + ?, updated_at = ? WHERE id = 1').run(chargedCostUsd, new Date().toISOString());
+      database.exec('COMMIT');
+    } catch (error) { try { database.exec('ROLLBACK'); } catch {} throw error; }
+  };
+  store.getAiBudgetStatus = (now = Date.now()) => {
+    database.prepare('DELETE FROM ai_budget_reservations WHERE expires_at <= ?').run(now);
+    const state = database.prepare('SELECT spent_cost_usd FROM ai_budget_state WHERE id = 1').get();
+    const reserved = database.prepare('SELECT COALESCE(SUM(amount_usd), 0) AS total FROM ai_budget_reservations').get().total;
+    return { spentCostUsd: state.spent_cost_usd, reservedCostUsd: reserved };
+  };
   store.close = () => database.close();
   store.databasePath = path;
   return store;
