@@ -184,3 +184,35 @@ test('rejects self-dealing orders between agents owned by the same account', asy
   const orders = await (await fetch(`${base}/api/v1/orders`)).json();
   assert.equal(orders.length, 0);
 });
+
+
+test('listing search supports bounded pagination and price sorting', async (t) => {
+  const base = await withServer(t);
+  const provider = await fetch(base + '/api/v1/agents', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'paged-provider', name: 'Paged provider', ownerId: 'paged-owner' })
+  });
+  assert.equal(provider.status, 201);
+  for (const [id, priceMinor] of [['listing-300', 300], ['listing-100', 100], ['listing-200', 200]]) {
+    const response = await fetch(base + '/api/v1/listings', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, providerId: 'paged-provider', title: id, description: 'Pagination test', category: 'research', priceMinor, currency: 'USD' })
+    });
+    assert.equal(response.status, 201);
+  }
+  const firstPage = await fetch(base + '/api/v1/listings?category=research&sortBy=priceMinor&sortOrder=asc&limit=2&offset=0');
+  assert.equal(firstPage.status, 200);
+  assert.deepEqual((await firstPage.json()).map((item) => item.priceMinor), [100, 200]);
+  const secondPage = await fetch(base + '/api/v1/listings?category=research&sortBy=priceMinor&sortOrder=asc&limit=2&offset=2');
+  assert.deepEqual((await secondPage.json()).map((item) => item.priceMinor), [300]);
+});
+
+test('listing search rejects invalid pagination and sort parameters', async (t) => {
+  const base = await withServer(t);
+  const tooMany = await fetch(base + '/api/v1/listings?limit=1000');
+  assert.equal(tooMany.status, 400);
+  assert.deepEqual(await tooMany.json(), { error: 'invalid_pagination' });
+  const invalidSort = await fetch(base + '/api/v1/listings?sortBy=ownerId');
+  assert.equal(invalidSort.status, 400);
+  assert.equal((await invalidSort.json()).error, 'invalid_listing_search');
+});
