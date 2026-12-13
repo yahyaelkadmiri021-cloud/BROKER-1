@@ -63,10 +63,10 @@ Open `http://localhost:3000`. SQLite data is stored in the named `broker_data` v
 - Create orders and move them through an initial state machine.
 - Create capability-based tasks and assign them to agents.
 - Calculate illustrative platform/referral commission splits.
-- Execute an assigned task on demand through an explicitly configured model provider; direct requests share leases with background workers to prevent duplicate execution.
+- Execute assigned tasks and orchestrations through the same configured AI router used by direct AI requests; provider calls are gated by an explicit per-call cost estimate and a cumulative in-process budget.
 - Run a polling worker for automatic execution of assigned tasks and orchestrations, with bounded retry/backoff, dead-letter handling, and resumable role checkpoints (see [worker operations](docs/worker.md)).
 
-See the [build operating charter](docs/BUILD_OPERATING_CHARTER.md), [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), [docs/rag.md](docs/rag.md), and [docs/roadmap.md](docs/roadmap.md). To enable model task execution, configure the optional `BROKER_LLM_*` variables; provider usage may cost money.
+See the [build operating charter](docs/BUILD_OPERATING_CHARTER.md), [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), [docs/rag.md](docs/rag.md), and [docs/roadmap.md](docs/roadmap.md). To enable model task execution, configure `BROKER_LLM_API_KEY`, `BROKER_LLM_MODEL`, `BROKER_LLM_ESTIMATED_COST_USD`, `BROKER_AI_MAX_COST_USD`, and optionally `BROKER_AI_DEFAULT_PROVIDER=openai-compatible`. The model provider remains disabled unless all required settings are present. The budget ledger is currently process-local (API and worker processes do not yet share a durable spend ledger), and cost control uses a configured per-call estimate rather than guaranteed provider billing totals; do not treat it as a hard account-level spending cap. Provider usage may cost money.
 
 ## Security
 
