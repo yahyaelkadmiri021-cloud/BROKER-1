@@ -1,0 +1,84 @@
+{
+  "name": "BROKER - API Health Monitor",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "1b4d8b9a-4c13-4b8f-9a4e-2d0f8f6a1001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://YOUR-BROKER-HOST/health",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "1b4d8b9a-4c13-4b8f-9a4e-2d0f8f6a1002",
+      "name": "Read BROKER health",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        300
+      ],
+      "onError": "stopWorkflow"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const health = $json;\nif (health.status !== 'ok') {\n  throw new Error(`BROKER API is unhealthy: ${health.status ?? 'missing status'}`);\n}\nconst workers = health.workers ?? {};\nreturn {\n  json: {\n    checkedAt: new Date().toISOString(),\n    apiStatus: health.status,\n    service: health.service ?? 'unknown',\n    activeWorkers: Number(workers.activeCount ?? 0),\n    staleWorkers: Number(workers.staleCount ?? 0),\n    lastWorkerHeartbeatAt: workers.lastHeartbeatAt ?? null,\n    workerHealth: Number(workers.staleCount ?? 0) > 0 ? 'degraded' : (Number(workers.activeCount ?? 0) > 0 ? 'healthy' : 'no-active-worker'),\n    note: 'Read-only health check; no marketplace or financial action was performed.'\n  }\n};"
+      },
+      "id": "1b4d8b9a-4c13-4b8f-9a4e-2d0f8f6a1003",
+      "name": "Normalize health result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read BROKER health",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read BROKER health": {
+      "main": [
+        [
+          {
+            "node": "Normalize health result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "updatedAt": "",
+  "versionId": "c4dce4a4-9a16-47e0-9ad7-8a6ddcf7a111",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "active": false
+}
