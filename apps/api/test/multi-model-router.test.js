@@ -20,6 +20,15 @@ test('zero-cost router defaults to deterministic local mock provider', async () 
   assert.equal(externalCalls, 0);
 });
 
+test('router status reports configured default and budget without provider secrets', () => {
+  const router = createMultiModelRouter({
+    providers: [createMockProvider()],
+    defaultProvider: 'mock',
+    maxCostUsd: 1.25
+  });
+  assert.deepEqual(router.getStatus(), { defaultProvider: 'mock', maxCostUsd: 1.25 });
+});
+
 test('router rejects unregistered providers without fallback', async () => {
   let calls = 0;
   const router = createZeroCostMultiModelRouter();
