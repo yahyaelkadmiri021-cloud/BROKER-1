@@ -51,6 +51,10 @@ export function createMultiModelRouter({
   }
 
   const registry = new Map();
+  // This ledger is scoped to this router process. Reservations are synchronous,
+  // so concurrent calls cannot all spend the same remaining balance.
+  let spentCostUsd = 0;
+  let reservedCostUsd = 0;
   for (const provider of providers) {
     if (!provider || !safeProviderId(provider.id) || typeof provider.generate !== 'function') {
       throw new TypeError('provider must have a valid id and generate function');
@@ -64,7 +68,13 @@ export function createMultiModelRouter({
 
   return Object.freeze({
     getStatus() {
-      return { defaultProvider, maxCostUsd };
+      return {
+        defaultProvider,
+        maxCostUsd,
+        spentCostUsd: Number(spentCostUsd.toFixed(8)),
+        reservedCostUsd: Number(reservedCostUsd.toFixed(8)),
+        remainingCostUsd: Number(Math.max(0, maxCostUsd - spentCostUsd - reservedCostUsd).toFixed(8))
+      };
     },
 
     listProviders() {
@@ -92,20 +102,39 @@ export function createMultiModelRouter({
       if (!Number.isFinite(estimate) || estimate < 0) {
         throw providerError('provider_cost_unknown', 'Provider cost must be known before execution');
       }
-      if (estimate > maxCostUsd) {
-        throw providerError('provider_budget_exceeded', 'Provider call exceeds the configured run budget');
+      const available = maxCostUsd - spentCostUsd - reservedCostUsd;
+      if (estimate > available + 1e-10) {
+        throw providerError('provider_budget_exceeded', 'Provider call exceeds the remaining cumulative budget');
       }
 
-      const result = await provider.generate(request);
-      if (!result || typeof result.content !== 'string' || !result.content.trim()) {
-        throw providerError('provider_invalid_result', 'Provider returned an invalid result');
+      // Reserve before the first await: concurrent requests share one budget safely.
+      reservedCostUsd += estimate;
+      let chargedCostUsd = estimate;
+      try {
+        const result = await provider.generate(request);
+        if (!result || typeof result.content !== 'string' || !result.content.trim()) {
+          throw providerError('provider_invalid_result', 'Provider returned an invalid result');
+        }
+        const reportedCost = result.usage && typeof result.usage === 'object'
+          ? (Number.isFinite(result.usage.costUsd) ? result.usage.costUsd
+            : Number.isFinite(result.usage.estimatedCostUsd) ? result.usage.estimatedCostUsd
+              : null)
+          : null;
+        if (reportedCost !== null && reportedCost >= 0) {
+          // Never credit below the pre-call estimate; a higher actual cost is retained.
+          chargedCostUsd = Math.max(estimate, reportedCost);
+        }
+        return {
+          content: result.content.trim(),
+          model: typeof result.model === 'string' ? result.model : provider.id,
+          provider: provider.id,
+          usage: result.usage && typeof result.usage === 'object' ? result.usage : null
+        };
+      } finally {
+        // Conservatively charge the estimate even when the provider errors after dispatch.
+        reservedCostUsd = Math.max(0, reservedCostUsd - estimate);
+        spentCostUsd += chargedCostUsd;
       }
-      return {
-        content: result.content.trim(),
-        model: typeof result.model === 'string' ? result.model : provider.id,
-        provider: provider.id,
-        usage: result.usage && typeof result.usage === 'object' ? result.usage : null
-      };
     }
   });
 }
