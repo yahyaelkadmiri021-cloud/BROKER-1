@@ -13,8 +13,18 @@ services:
       BROKER_LLM_BASE_URL: ${BROKER_LLM_BASE_URL:-https://api.openai.com/v1}
       BROKER_LLM_MODEL: ${BROKER_LLM_MODEL:-}
       BROKER_LLM_API_KEY: ${BROKER_LLM_API_KEY:-}
+      BROKER_QDRANT_URL: ${BROKER_QDRANT_URL:-http://qdrant:6333}
+      BROKER_QDRANT_COLLECTION: ${BROKER_QDRANT_COLLECTION:-broker_knowledge}
+      BROKER_EMBEDDING_BASE_URL: ${BROKER_EMBEDDING_BASE_URL:-}
+      BROKER_EMBEDDING_MODEL: ${BROKER_EMBEDDING_MODEL:-}
+      BROKER_EMBEDDING_API_KEY: ${BROKER_EMBEDDING_API_KEY:-}
+      BROKER_RAG_CHUNK_SIZE: ${BROKER_RAG_CHUNK_SIZE:-1200}
+      BROKER_RAG_CHUNK_OVERLAP: ${BROKER_RAG_CHUNK_OVERLAP:-160}
     volumes:
       - broker_data:/app/data
+    depends_on:
+      qdrant:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s
@@ -63,5 +73,19 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  qdrant:
+    image: qdrant/qdrant:v1.13.2
+    volumes:
+      - qdrant_data:/qdrant/storage
+    expose:
+      - '6333'
+    healthcheck:
+      test: ['CMD', 'bash', '-c', "timeout 2 bash -c '</dev/tcp/127.0.0.1/6333'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
 volumes:
   broker_data:
+  qdrant_data:
