@@ -17,3 +17,38 @@ export function setAgentStatus(agent, status) {
   if (!allowedStatuses.has(status)) throw new TypeError('unsupported agent status');
   return { ...agent, status };
 }
+
+export function summarizeProviderPerformance({ providerId, listings = [], orders = [] }) {
+  if (typeof providerId !== 'string' || !providerId.trim()) {
+    throw new TypeError('providerId is required');
+  }
+  const providerListings = listings.filter((listing) => listing.providerId === providerId);
+  const providerOrders = orders.filter((order) => order.providerId === providerId);
+  const counts = {
+    total: providerOrders.length,
+    requested: 0,
+    accepted: 0,
+    inProgress: 0,
+    delivered: 0,
+    completed: 0,
+    disputed: 0,
+    cancelled: 0,
+    declined: 0
+  };
+  for (const order of providerOrders) {
+    const key = order.status === 'in_progress' ? 'inProgress' : order.status;
+    if (Object.hasOwn(counts, key) && key !== 'total') counts[key] += 1;
+  }
+  const terminalOrders = counts.completed + counts.disputed + counts.cancelled + counts.declined;
+  return {
+    providerId,
+    listingCount: providerListings.length,
+    publishedListingCount: providerListings.filter((listing) => listing.status === 'published').length,
+    orders: counts,
+    completedRatePercent: terminalOrders === 0
+      ? null
+      : Math.round((counts.completed / terminalOrders) * 100),
+    sampleSize: terminalOrders,
+    measuredAt: new Date().toISOString()
+  };
+}
