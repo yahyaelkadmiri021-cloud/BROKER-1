@@ -119,12 +119,34 @@ export function createStore({ dbPath = null } = {}) {
       return task;
     };
     memory.claimNextTask = (workerId, leaseMs = 600000, now = Date.now()) => {
-      const candidate = [...memory.tasks.values()].find((task) =>
-        task.status === 'assigned' && task.assignedTo &&
-        (!task.nextAttemptAt || !Number.isFinite(Date.parse(task.nextAttemptAt)) || Date.parse(task.nextAttemptAt) <= now) &&
-        (!memory.taskLeases.has(task.id) || memory.taskLeases.get(task.id).expiresAt <= now)
-      );
-      return candidate ? memory.claimTaskById(candidate.id, workerId, leaseMs, now) : null;
+      if (typeof workerId !== 'string' || !workerId) throw new TypeError('workerId is required');
+      if (!Number.isFinite(now) || !Number.isSafeInteger(leaseMs) || leaseMs < 1) throw new TypeError('invalid task lease');
+      for (const task of memory.tasks.values()) {
+        if (!['assigned', 'in_progress'].includes(task.status) || !task.assignedTo) continue;
+        if (task.status === 'assigned' && task.nextAttemptAt) {
+          const dueAt = Date.parse(task.nextAttemptAt);
+          if (Number.isFinite(dueAt) && dueAt > now) continue;
+        }
+        const current = memory.taskLeases.get(task.id);
+        if (current && current.expiresAt > now) continue;
+        let recovered = task;
+        if (task.status === 'in_progress') {
+          const recoveredAt = new Date(now).toISOString();
+          recovered = {
+            ...task,
+            status: 'assigned',
+            updatedAt: recoveredAt,
+            events: [...(task.events ?? []), {
+              type: 'task.recovered_after_worker_lease_expiry',
+              at: recoveredAt
+            }]
+          };
+          memory.tasks.set(task.id, recovered);
+        }
+        memory.taskLeases.set(task.id, { workerId, expiresAt: now + leaseMs });
+        return recovered;
+      }
+      return null;
     };
     memory.releaseTaskLease = (taskId, workerId) => {
       const lease = memory.taskLeases.get(taskId);
