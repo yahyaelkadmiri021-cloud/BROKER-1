@@ -187,6 +187,9 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 200, {
           defaultProvider: routerStatus.defaultProvider,
           budgetUsd: routerStatus.maxCostUsd,
+          budgetSpentUsd: Number.isFinite(routerStatus.spentCostUsd) ? routerStatus.spentCostUsd : 0,
+          budgetReservedUsd: Number.isFinite(routerStatus.reservedCostUsd) ? routerStatus.reservedCostUsd : 0,
+          budgetRemainingUsd: Number.isFinite(routerStatus.remainingCostUsd) ? routerStatus.remainingCostUsd : routerStatus.maxCostUsd,
           providers: aiRouter.listProviders()
         });
       }
