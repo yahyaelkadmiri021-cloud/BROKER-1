@@ -181,9 +181,12 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
 
       if (request.method === 'GET' && url.pathname === '/api/v1/ai/providers') {
+        const routerStatus = typeof aiRouter.getStatus === 'function'
+          ? aiRouter.getStatus()
+          : { defaultProvider: 'mock', maxCostUsd: 0 };
         return send(response, 200, {
-          defaultProvider: 'mock',
-          budgetUsd: 0,
+          defaultProvider: routerStatus.defaultProvider,
+          budgetUsd: routerStatus.maxCostUsd,
           providers: aiRouter.listProviders()
         });
       }
