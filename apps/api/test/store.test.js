@@ -128,6 +128,7 @@ test('in-memory task completion requires the current unexpired worker lease', ()
   assert.equal(recovered.id, 'task-memory');
   assert.equal(recovered.status, 'assigned');
   assert.equal(recovered.events.at(-1).type, 'task.recovered_after_worker_lease_expiry');
+  store.tasks.set('task-memory', { ...recovered, status: 'in_progress' });
   const completed = store.completeTaskWithLease('task-memory', 'worker-next', { content: 'valid' }, new Date(now + 1200).toISOString());
   assert.equal(completed.status, 'completed');
   assert.equal(completed.task.result.content, 'valid');
