@@ -26,7 +26,10 @@ test('router status reports configured default and budget without provider secre
     defaultProvider: 'mock',
     maxCostUsd: 1.25
   });
-  assert.deepEqual(router.getStatus(), { defaultProvider: 'mock', maxCostUsd: 1.25 });
+  assert.deepEqual(router.getStatus(), {
+    defaultProvider: 'mock', maxCostUsd: 1.25,
+    spentCostUsd: 0, reservedCostUsd: 0, remainingCostUsd: 1.25
+  });
 });
 
 test('router rejects unregistered providers without fallback', async () => {
@@ -124,4 +127,84 @@ test('router validates provider ids, duplicates, defaults, and budget', () => {
   assert.throws(() => createMultiModelRouter({ providers: [createMockProvider(), createMockProvider()] }), /duplicate provider/);
   assert.throws(() => createMultiModelRouter({ providers: [createMockProvider()], defaultProvider: 'missing' }), /default provider/);
   assert.throws(() => createMultiModelRouter({ maxCostUsd: -1 }), /maxCostUsd/);
+});
+
+
+test('router enforces a cumulative budget across sequential calls', async () => {
+  let calls = 0;
+  const metered = {
+    id: 'metered',
+    estimatedCostUsd: 0.6,
+    async generate() { calls += 1; return { content: 'ok' }; }
+  };
+  const router = createMultiModelRouter({
+    providers: [createMockProvider(), metered],
+    maxCostUsd: 1
+  });
+  await router.run({ providerId: 'metered' });
+  await assert.rejects(
+    router.run({ providerId: 'metered' }),
+    (error) => error.code === 'provider_budget_exceeded'
+  );
+  assert.equal(calls, 1);
+  assert.deepEqual(router.getStatus(), {
+    defaultProvider: 'mock', maxCostUsd: 1,
+    spentCostUsd: 0.6, reservedCostUsd: 0, remainingCostUsd: 0.4
+  });
+});
+
+test('router reserves budget before awaiting concurrent provider calls', async () => {
+  let calls = 0;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const metered = {
+    id: 'concurrent-metered',
+    estimatedCostUsd: 0.7,
+    async generate() { calls += 1; await gate; return { content: 'ok' }; }
+  };
+  const router = createMultiModelRouter({
+    providers: [createMockProvider(), metered],
+    maxCostUsd: 1
+  });
+  const first = router.run({ providerId: 'concurrent-metered' });
+  await assert.rejects(
+    router.run({ providerId: 'concurrent-metered' }),
+    (error) => error.code === 'provider_budget_exceeded'
+  );
+  assert.equal(calls, 1);
+  assert.equal(router.getStatus().reservedCostUsd, 0.7);
+  release();
+  await first;
+  assert.equal(router.getStatus().spentCostUsd, 0.7);
+  assert.equal(router.getStatus().reservedCostUsd, 0);
+});
+
+test('router reconciles higher provider-reported cost without undercounting', async () => {
+  const metered = {
+    id: 'reported-cost',
+    estimatedCostUsd: 0.1,
+    async generate() { return { content: 'ok', usage: { costUsd: 0.25 } }; }
+  };
+  const router = createMultiModelRouter({
+    providers: [createMockProvider(), metered],
+    maxCostUsd: 1
+  });
+  await router.run({ providerId: 'reported-cost' });
+  assert.equal(router.getStatus().spentCostUsd, 0.25);
+  assert.equal(router.getStatus().remainingCostUsd, 0.75);
+});
+
+test('router conservatively charges the estimate when a dispatched call fails', async () => {
+  const metered = {
+    id: 'failing-metered',
+    estimatedCostUsd: 0.2,
+    async generate() { throw new Error('upstream disconnected after dispatch'); }
+  };
+  const router = createMultiModelRouter({
+    providers: [createMockProvider(), metered],
+    maxCostUsd: 1
+  });
+  await assert.rejects(router.run({ providerId: 'failing-metered' }));
+  assert.equal(router.getStatus().spentCostUsd, 0.2);
+  assert.equal(router.getStatus().reservedCostUsd, 0);
 });
