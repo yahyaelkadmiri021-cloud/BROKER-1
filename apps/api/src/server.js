@@ -4,8 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
 import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken } from './auth.js';
-import { runTaskWithModel } from './model-client.js';
-import { createZeroCostMultiModelRouter } from './multi-model-router.js';
+import { createConfiguredAiRouter, createRouterModelRunner } from './ai-runtime.js';
 import { runAssignedTasks } from './worker.js';
 import { ORCHESTRATION_AGENT_ID, ORCHESTRATION_ROLES, createOrchestrationTask } from './orchestration-runner.js';
 import { createKnowledgeBase } from './knowledge-base.js';
@@ -72,7 +71,9 @@ async function readJson(request) {
   }
   return raw ? JSON.parse(raw) : {};
 }
-export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner = runTaskWithModel, aiRouter = createZeroCostMultiModelRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
+export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner, aiRouter, knowledgeBase = createKnowledgeBase() } = {}) {
+  const activeRouter = aiRouter ?? createConfiguredAiRouter({ knowledgeBase });
+  const activeModelRunner = modelRunner ?? createRouterModelRunner(activeRouter);
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
@@ -181,8 +182,8 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
 
       if (request.method === 'GET' && url.pathname === '/api/v1/ai/providers') {
-        const routerStatus = typeof aiRouter.getStatus === 'function'
-          ? aiRouter.getStatus()
+        const routerStatus = typeof activeRouter.getStatus === 'function'
+          ? activeRouter.getStatus()
           : { defaultProvider: 'mock', maxCostUsd: 0 };
         return send(response, 200, {
           defaultProvider: routerStatus.defaultProvider,
@@ -190,7 +191,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           budgetSpentUsd: Number.isFinite(routerStatus.spentCostUsd) ? routerStatus.spentCostUsd : 0,
           budgetReservedUsd: Number.isFinite(routerStatus.reservedCostUsd) ? routerStatus.reservedCostUsd : 0,
           budgetRemainingUsd: Number.isFinite(routerStatus.remainingCostUsd) ? routerStatus.remainingCostUsd : routerStatus.maxCostUsd,
-          providers: aiRouter.listProviders()
+          providers: activeRouter.listProviders()
         });
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/ai/execute') {
@@ -222,7 +223,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           }
         }
         try {
-          const result = await aiRouter.run({
+          const result = await activeRouter.run({
             providerId: typeof body.providerId === 'string' ? body.providerId : undefined,
             agent: { name: agentName, capabilities },
             task: {
@@ -446,7 +447,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (request.user && agent.ownerId !== request.user.id) return send(response, 403, { error: 'agent_not_owned_by_user' });
 
         const workerId = 'api-execution-' + randomUUID();
-        const outcomes = await runAssignedTasks(store, modelRunner, workerId, { taskId: task.id });
+        const outcomes = await runAssignedTasks(store, activeModelRunner, workerId, { taskId: task.id });
         const outcome = outcomes[0];
         store.refresh?.('tasks');
         const updated = store.tasks.get(task.id);
