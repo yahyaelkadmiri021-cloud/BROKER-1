@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createStore } from './store.js';
 import { transitionTask } from '../../../packages/core/src/index.js';
-import { runTaskWithModel } from './model-client.js';
+import { createConfiguredAiRouter, createRouterModelRunner } from './ai-runtime.js';
 import { runOrchestrationTask } from './orchestration-runner.js';
 
 const DEFAULT_MAX_ATTEMPTS = 3;
@@ -224,6 +224,8 @@ if (isDirectRun) {
     throw new Error('Set BROKER_AUTH_SECRET to a random secret of at least 32 characters before starting the worker.');
   }
   const store = createStore({ dbPath: process.env.BROKER_DB_PATH ?? './data/broker.sqlite' });
+  const aiRouter = createConfiguredAiRouter();
+  const modelRunner = createRouterModelRunner(aiRouter);
   const intervalMs = Math.max(2000, Number(process.env.BROKER_WORKER_INTERVAL_MS ?? 5000));
   const heartbeatIntervalMs = Math.max(1000, Number(process.env.BROKER_WORKER_HEARTBEAT_INTERVAL_MS ?? 10000));
   const workerId = process.env.BROKER_WORKER_ID ?? randomUUID();
@@ -244,7 +246,7 @@ if (isDirectRun) {
   try {
     while (!stopping) {
       store.refresh('tasks');
-      const outcomes = await runAssignedTasks(store, runTaskWithModel, workerId);
+      const outcomes = await runAssignedTasks(store, modelRunner, workerId);
       for (const outcome of outcomes) process.stdout.write(JSON.stringify(outcome) + '\n');
       if (!outcomes.length) await new Promise((resolve) => setTimeout(resolve, intervalMs));
     }
