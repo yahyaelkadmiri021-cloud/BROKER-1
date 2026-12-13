@@ -4,10 +4,13 @@ on:
     branches: ["**"]
   pull_request:
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   test:
+    name: Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,6 +19,12 @@ jobs:
           node-version: 24
       - run: npm install --ignore-scripts
       - run: npm test
+
+  container:
+    name: Container validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - name: Validate Compose configuration
         env:
           BROKER_AUTH_SECRET: ci-only-secret-at-least-32-characters-long
