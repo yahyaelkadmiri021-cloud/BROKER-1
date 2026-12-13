@@ -102,15 +102,56 @@ export function createStore({ dbPath = null } = {}) {
       memory.tasks.set(taskId, updated);
       return { accepted: true, status: updated.status, cancellationRequested: !immediate };
     };
-    memory.completeTaskWithLease = (taskId, workerId, result, at = new Date().toISOString()) => {
+    memory.taskLeases = new Map();
+    memory.claimTaskById = (taskId, workerId, leaseMs = 600000, now = Date.now()) => {
+      if (typeof taskId !== 'string' || !taskId) throw new TypeError('taskId is required');
+      if (typeof workerId !== 'string' || !workerId) throw new TypeError('workerId is required');
+      if (!Number.isFinite(now) || !Number.isSafeInteger(leaseMs) || leaseMs < 1) throw new TypeError('invalid task lease');
       const task = memory.tasks.get(taskId);
-      if (!task) return { status: 'lease_lost' };
+      if (!task || task.status !== 'assigned' || !task.assignedTo) return null;
+      if (task.nextAttemptAt) {
+        const dueAt = Date.parse(task.nextAttemptAt);
+        if (Number.isFinite(dueAt) && dueAt > now) return null;
+      }
+      const current = memory.taskLeases.get(taskId);
+      if (current && current.expiresAt > now) return null;
+      memory.taskLeases.set(taskId, { workerId, expiresAt: now + leaseMs });
+      return task;
+    };
+    memory.claimNextTask = (workerId, leaseMs = 600000, now = Date.now()) => {
+      const candidate = [...memory.tasks.values()].find((task) =>
+        task.status === 'assigned' && task.assignedTo &&
+        (!task.nextAttemptAt || !Number.isFinite(Date.parse(task.nextAttemptAt)) || Date.parse(task.nextAttemptAt) <= now) &&
+        (!memory.taskLeases.has(task.id) || memory.taskLeases.get(task.id).expiresAt <= now)
+      );
+      return candidate ? memory.claimTaskById(candidate.id, workerId, leaseMs, now) : null;
+    };
+    memory.releaseTaskLease = (taskId, workerId) => {
+      const lease = memory.taskLeases.get(taskId);
+      if (!lease || lease.workerId !== workerId) return false;
+      return memory.taskLeases.delete(taskId);
+    };
+    memory.renewTaskLease = (taskId, workerId, leaseMs = 600000, now = Date.now()) => {
+      const lease = memory.taskLeases.get(taskId);
+      if (!lease || lease.workerId !== workerId || lease.expiresAt <= now) return false;
+      lease.expiresAt = now + leaseMs;
+      return true;
+    };
+    memory.completeTaskWithLease = (taskId, workerId, result, at = new Date().toISOString()) => {
+      const now = Date.parse(at);
+      if (!Number.isFinite(now)) throw new TypeError('completion time must be valid');
+      const task = memory.tasks.get(taskId);
+      const lease = memory.taskLeases.get(taskId);
+      if (!task || !lease || lease.workerId !== workerId || lease.expiresAt <= now) return { status: 'lease_lost' };
       if (task.cancelRequestedAt || task.status === 'cancelled') return { status: 'cancel_requested', task };
       const completed = {
         ...transitionTask(task, 'completed', task.assignedTo, at),
         result: { ...result, completedAt: at }
       };
+      delete completed.nextAttemptAt;
+      delete completed.failure;
       memory.tasks.set(taskId, completed);
+      memory.taskLeases.delete(taskId);
       return { status: 'completed', task: completed };
     };
     memory.consumeRateLimit = (key, limit, windowMs, now = Date.now()) => {
