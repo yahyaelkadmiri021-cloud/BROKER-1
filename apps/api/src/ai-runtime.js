@@ -10,7 +10,8 @@ function positiveNumber(value) {
 export function createConfiguredAiRouter({
   env = process.env,
   fetchImpl = fetch,
-  knowledgeBase
+  knowledgeBase,
+  budgetLedger = null
 } = {}) {
   const maxCostUsd = positiveNumber(env.BROKER_AI_MAX_COST_USD);
   const estimatedCostUsd = positiveNumber(env.BROKER_LLM_ESTIMATED_COST_USD);
@@ -39,7 +40,8 @@ export function createConfiguredAiRouter({
   return createMultiModelRouter({
     providers: [createMockProvider(), modelProvider],
     defaultProvider,
-    maxCostUsd
+    maxCostUsd,
+    budgetLedger
   });
 }
 
