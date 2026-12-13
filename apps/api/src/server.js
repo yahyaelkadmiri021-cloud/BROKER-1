@@ -73,7 +73,9 @@ async function readJson(request) {
 }
 export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner, aiRouter, knowledgeBase = createKnowledgeBase() } = {}) {
   const activeRouter = aiRouter ?? createConfiguredAiRouter({ knowledgeBase, budgetLedger: store });
-  const activeModelRunner = modelRunner ?? createRouterModelRunner(activeRouter);
+  const activeModelRunner = modelRunner ?? createRouterModelRunner(activeRouter, {
+    providerId: process.env.BROKER_AI_ROUTING_MODE === 'auto' ? 'auto' : undefined
+  });
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
