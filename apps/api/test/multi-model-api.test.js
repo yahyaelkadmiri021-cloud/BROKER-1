@@ -34,7 +34,9 @@ test('provider status endpoint exposes only safe provider metadata and zero budg
   assert.equal(body.budgetSpentUsd, 0);
   assert.equal(body.budgetReservedUsd, 0);
   assert.equal(body.budgetRemainingUsd, 0);
-  assert.deepEqual(body.providers.map((item) => item.id), ['mock']);
+  assert.deepEqual(body.providers.map((item) => item.id), ['mock', 'openai-compatible']);
+  assert.equal(body.providers[1].enabled, false);
+  assert.equal(body.providers[1].costStatus, 'unknown');
   assert.equal(JSON.stringify(body).includes('API_KEY'), false);
 });
 
