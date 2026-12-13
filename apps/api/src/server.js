@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask } from '../../../packages/core/src/index.js';
+import { createAgent, findAgents, summarizeProviderPerformance, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
 import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken } from './auth.js';
 import { createConfiguredAiRouter, createRouterModelRunner } from './ai-runtime.js';
@@ -267,6 +267,20 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/agents') {
         return send(response, 200, findAgents([...store.agents.values()].filter((agent) => agent.id !== ORCHESTRATION_AGENT_ID), { capability: url.searchParams.get('capability') ?? undefined, query: url.searchParams.get('q') ?? undefined }));
+      }
+      const providerPerformanceMatch = url.pathname.match(/^\\/api\\/v1\\/providers\\/([^/]+)\\/performance$/);
+      if (request.method === 'GET' && providerPerformanceMatch) {
+        const providerId = decodeURIComponent(providerPerformanceMatch[1]);
+        const provider = store.agents.get(providerId);
+        if (!provider) return send(response, 404, { error: 'provider_not_found' });
+        if (request.user && provider.ownerId !== request.user.id) {
+          // Performance summaries are public marketplace metadata; ownership is not required.
+        }
+        return send(response, 200, summarizeProviderPerformance({
+          providerId,
+          listings: [...store.listings.values()],
+          orders: [...store.orders.values()]
+        }));
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/listings') {
         const body = await readJson(request);
