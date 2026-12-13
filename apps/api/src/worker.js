@@ -225,7 +225,9 @@ if (isDirectRun) {
   }
   const store = createStore({ dbPath: process.env.BROKER_DB_PATH ?? './data/broker.sqlite' });
   const aiRouter = createConfiguredAiRouter({ budgetLedger: store });
-  const modelRunner = createRouterModelRunner(aiRouter);
+  const modelRunner = createRouterModelRunner(aiRouter, {
+    providerId: process.env.BROKER_AI_ROUTING_MODE === 'auto' ? 'auto' : undefined
+  });
   const intervalMs = Math.max(2000, Number(process.env.BROKER_WORKER_INTERVAL_MS ?? 5000));
   const heartbeatIntervalMs = Math.max(1000, Number(process.env.BROKER_WORKER_HEARTBEAT_INTERVAL_MS ?? 10000));
   const workerId = process.env.BROKER_WORKER_ID ?? randomUUID();
