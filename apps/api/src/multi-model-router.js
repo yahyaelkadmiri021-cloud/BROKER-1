@@ -93,7 +93,23 @@ export function createMultiModelRouter({
     },
 
     async run(request = {}) {
-      const providerId = request.providerId || defaultProvider;
+      let providerId = request.providerId || defaultProvider;
+      if (providerId === 'auto') {
+        const capability = request.task?.requiredCapability;
+        const candidates = [...registry.values()]
+          .filter((item) => item.id !== 'mock' && item.enabled !== false)
+          .filter((item) => !capability || (Array.isArray(item.capabilities) && item.capabilities.includes(capability)))
+          .filter((item) => {
+            const estimate = typeof item.estimateCost === 'function' ? item.estimateCost(request) : item.estimatedCostUsd;
+            return Number.isFinite(estimate) && estimate >= 0;
+          })
+          .sort((a, b) => {
+            const costA = typeof a.estimateCost === 'function' ? a.estimateCost(request) : a.estimatedCostUsd;
+            const costB = typeof b.estimateCost === 'function' ? b.estimateCost(request) : b.estimatedCostUsd;
+            return costA - costB || a.id.localeCompare(b.id);
+          });
+        providerId = candidates[0]?.id ?? defaultProvider;
+      }
       if (!safeProviderId(providerId)) throw providerError('invalid_provider_id', 'Provider id is invalid');
       const provider = registry.get(providerId);
       if (!provider) throw providerError('provider_not_registered', 'Requested provider is not registered');
