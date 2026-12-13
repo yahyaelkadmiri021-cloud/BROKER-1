@@ -35,6 +35,20 @@ test('provider status endpoint exposes only safe provider metadata and zero budg
   assert.equal(JSON.stringify(body).includes('API_KEY'), false);
 });
 
+test('provider status endpoint reflects injected router configuration', async (t) => {
+  const router = createMultiModelRouter({
+    providers: [createMockProvider()],
+    defaultProvider: 'mock',
+    maxCostUsd: 2.5
+  });
+  const api = await withApi(t, { aiRouter: router });
+  const response = await api.get('/api/v1/ai/providers');
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.defaultProvider, 'mock');
+  assert.equal(body.budgetUsd, 2.5);
+});
+
 test('AI execute endpoint runs the local mock provider and records an audit event', async (t) => {
   const api = await withApi(t, { aiRouter: createZeroCostMultiModelRouter() });
   const response = await api.post('/api/v1/ai/execute', {
