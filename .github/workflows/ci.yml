@@ -8,21 +8,35 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: broker-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  test:
-    name: Tests
+  tests:
+    name: Tests / ${{ matrix.workspace }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        workspace:
+          - apps/api
+          - packages/core
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm install --ignore-scripts
-      - run: npm test
+      - name: Install dependencies
+        run: npm install --ignore-scripts
+      - name: Run workspace tests
+        run: npm test --workspace=${{ matrix.workspace }}
 
   container:
     name: Container validation
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Validate Compose configuration
