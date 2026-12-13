@@ -273,9 +273,6 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const providerId = decodeURIComponent(providerPerformanceMatch[1]);
         const provider = store.agents.get(providerId);
         if (!provider) return send(response, 404, { error: 'provider_not_found' });
-        if (request.user && provider.ownerId !== request.user.id) {
-          // Performance summaries are public marketplace metadata; ownership is not required.
-        }
         return send(response, 200, summarizeProviderPerformance({
           providerId,
           listings: [...store.listings.values()],
