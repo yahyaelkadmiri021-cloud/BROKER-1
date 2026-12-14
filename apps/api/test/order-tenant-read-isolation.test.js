@@ -74,6 +74,7 @@ test('authenticated order collections expose orders only to their requester and 
   const bob = await register(base, 'orders-bob@example.test');
   const carol = await register(base, 'orders-carol@example.test');
   const dave = await register(base, 'orders-dave@example.test');
+  const outsider = await register(base, 'orders-outsider@example.test');
 
   const firstOrder = await createOrderBetweenAccounts(base, alice, bob, 'first');
   const secondOrder = await createOrderBetweenAccounts(base, carol, dave, 'second');
@@ -82,4 +83,14 @@ test('authenticated order collections expose orders only to their requester and 
   assert.deepEqual((await listOrders(base, bob)).map((order) => order.id), [firstOrder.id]);
   assert.deepEqual((await listOrders(base, carol)).map((order) => order.id), [secondOrder.id]);
   assert.deepEqual((await listOrders(base, dave)).map((order) => order.id), [secondOrder.id]);
+  assert.deepEqual(await listOrders(base, outsider), []);
+
+  const forgedTransition = await post(
+    base,
+    `/api/v1/orders/${firstOrder.id}/transition`,
+    outsider.token,
+    { actorId: firstOrder.requesterId, status: 'accepted' }
+  );
+  assert.equal(forgedTransition.status, 403);
+  assert.equal((await listOrders(base, alice))[0].status, firstOrder.status);
 });
