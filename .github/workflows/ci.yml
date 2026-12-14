@@ -28,6 +28,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Validate deployment health checker
+        run: node --check scripts/check-live-health.mjs
       - name: Install dependencies
         run: npm install --ignore-scripts
       - name: Run workspace tests
