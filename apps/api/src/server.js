@@ -309,14 +309,18 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!actor || ![order.requesterId, order.providerId].includes(actor.id) || (request.user && actor.ownerId !== request.user.id)) return send(response, 403, { error: 'actor_not_authorized' });
         let updated;
         try {
-          updated = transitionOrder(order, body.status, { actorId: actor.id });
+          updated = store.transitionOrderAtomically
+            ? store.transitionOrderAtomically(order.id, body.status, actor.id)
+            : transitionOrder(order, body.status, { actorId: actor.id });
         } catch (error) {
+          if (error.code === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
+          if (error.code === 'actor_not_authorized') return send(response, 403, { error: 'actor_not_authorized' });
           if (error.message?.startsWith('Invalid order transition:')) {
             return send(response, 409, { error: 'invalid_order_transition' });
           }
           throw error;
         }
-        store.orders.set(updated.id, updated);
+        if (!store.transitionOrderAtomically) store.orders.set(updated.id, updated);
         recordAudit(store, request, 'order.status_changed', 'order', updated.id, { status: updated.status });
         return send(response, 200, updated);
       }
