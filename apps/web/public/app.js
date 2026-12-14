@@ -157,8 +157,10 @@ $('#agent-search').addEventListener('submit',async(event)=>{
     const params = new URLSearchParams();
     const q = $('#agent-query').value.trim();
     const category = $('#agent-category').value;
+    const availability = $('#agent-availability').value;
     if (q) params.set('q', q);
     if (category) params.set('category', category);
+    if (availability) params.set('availability', availability);
     renderAgents(await api('/api/v1/agents' + (params.size ? '?' + params.toString() : '')));
   } catch(error){status(error.message,true);}
 });
