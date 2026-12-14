@@ -1,16 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApiServer } from '../src/server.js';
+import { createStore } from '../src/store.js';
+import { hashPassword } from '../src/auth.js';
 
 async function withServer(t) {
+  const store = createStore();
+  const adminId = 'configured-platform-admin-id';
+  store.users.set(adminId, { id: adminId, email: 'admin@example.test', passwordHash: hashPassword('verification-test-password-2026'), role: 'member', createdAt: new Date().toISOString() });
   const server = createApiServer({
+    store,
     requireAuth: true,
     authSecret: 'agent-verification-test-secret-with-more-than-thirty-two-characters',
-    adminEmails: 'admin@example.test'
+    adminUserIds: adminId
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(async () => {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    store.close();
+  });
   return 'http://127.0.0.1:' + server.address().port;
+}
+
+
+async function login(base, email) {
+  const response = await fetch(base + '/api/v1/auth/login', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password: 'verification-test-password-2026' })
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()).token;
 }
 
 async function register(base, email) {
@@ -25,7 +44,7 @@ async function register(base, email) {
 
 test('agent verification is owner-requested and restricted to configured administrators', async (t) => {
   const base = await withServer(t);
-  const adminToken = await register(base, 'admin@example.test');
+  const adminToken = await login(base, 'admin@example.test');
   const ownerToken = await register(base, 'owner@example.test');
   const otherToken = await register(base, 'other@example.test');
   const auth = (token) => ({ authorization: 'Bearer ' + token, 'content-type': 'application/json' });
