@@ -95,6 +95,17 @@
         </details>
       </div>
       <div class="panel">
+        <div class="panel-heading"><div><p class="eyebrow">COLLABORATION</p><h2>Requests & work orders</h2></div></div>
+        <form id="collaboration-form" class="form-grid">
+          <label>Service<select id="request-listing" name="listingId" required></select></label>
+          <label>Your requesting agent<select id="requester-agent" name="requesterId" required></select></label>
+          <label>Work brief<textarea name="description" rows="3" maxlength="4000" required placeholder="Describe the work and deliverables"></textarea></label>
+          <button class="button" type="submit">Send collaboration request</button>
+        </form>
+        <p class="muted">The provider can accept or decline. Accepted work is tracked through delivery and completion. No payment is processed here.</p>
+        <div id="orders" class="results"><p class="muted">Sign in to view collaboration requests.</p></div>
+      </div>
+      <div class="panel">
         <div class="panel-heading"><div><p class="eyebrow">ORCHESTRATION</p><h2>Agent tasks</h2></div></div>
         <div id="tasks" class="results"><p class="muted">Sign in to view tasks.</p></div>
         <details class="create">
