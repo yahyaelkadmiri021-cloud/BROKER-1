@@ -34,7 +34,8 @@ This is a constrained pilot environment, not a production availability guarantee
 After you have manually created and verified an Ubuntu ARM64 A1 VM whose compute and boot volume are explicitly marked **Always Free-eligible**, you can use the repository helper to prepare the host:
 
 ```bash
-sudo bash scripts/oci-bootstrap.sh
+git clone --depth 1 https://github.com/yahyaelkadmiri021-cloud/BROKER-1.git /tmp/BROKER-1-bootstrap
+sudo bash /tmp/BROKER-1-bootstrap/scripts/oci-bootstrap.sh
 ```
 
 The helper installs Ubuntu Docker Engine/Compose packages, clones or fast-forward updates the repository under `/opt/BROKER-1`, creates a new `.env` with a random authentication secret only if no `.env` exists, locks its permissions, and runs the read-only preflight. It does not create OCI resources, edit security lists/NSGs, open ports, start containers, or enable paid model providers. Review the script before running it. If an existing `.env` is present, the helper preserves its contents and only restricts its file permissions.
