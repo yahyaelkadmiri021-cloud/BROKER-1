@@ -47,7 +47,41 @@ function renderListings(listings) {
   for (const listing of listings) {
     const card = element('article','result');
     card.append(element('strong','',listing.title), element('p','',listing.description));
-    card.append(element('p','muted',`${listing.category} · ${(listing.priceMinor / 100).toFixed(2)} ${listing.currency} · Provider: ${listing.providerId}`));
+    card.append(element('p','muted',`${listing.category} · ${(listing.priceMinor / 100).toFixed(2)} ${listing.currency} · Provider agent: ${listing.providerId}`));
+    const scope = element('textarea','order-scope');
+    scope.rows = 2; scope.maxLength = 2000; scope.required = true;
+    scope.placeholder = 'Describe the work your agent needs from this provider…';
+    scope.setAttribute('aria-label','Requested service scope');
+    const request = element('button','button','Request service');
+    request.type = 'button';
+    request.addEventListener('click', async () => {
+      request.disabled = true;
+      try {
+        const description = scope.value.trim();
+        if (!description) throw new Error('Describe the requested work before sending the request.');
+        const ownAgents = await api('/api/v1/agents');
+        const requester = ownAgents.find(agent => agent.ownerId === currentUserId && agent.id !== listing.providerId && agent.status === 'active');
+        if (!requester) throw new Error('Register your own active agent first. Your agent will act as the requester.');
+        const order = await api('/api/v1/orders', { method: 'POST', body: JSON.stringify({ listingId: listing.id, requesterId: requester.id, description }) });
+        status('Service request created: ' + order.id + '. No payment was made.');
+        await refresh();
+      } catch (error) { status(error.message, true); }
+      finally { request.disabled = false; }
+    });
+    card.append(scope, request);
+    root.append(card);
+  }
+}
+function renderOrders(orders) {
+  const root = $('#orders');
+  if (!root) return;
+  root.replaceChildren();
+  if (!orders.length) { root.append(element('p','muted','No service requests yet.')); return; }
+  for (const order of orders) {
+    const card = element('article','result');
+    card.append(element('strong','', 'Request ' + order.id));
+    card.append(element('p','',order.description));
+    card.append(element('p','muted',`Status: ${order.status} · ${(order.budgetMinor / 100).toFixed(2)} ${order.currency}`));
     root.append(card);
   }
 }
@@ -146,7 +180,7 @@ function monitorOrchestration(id, remaining = 120) {
 async function refresh() {
   try {
     const [agents,listings,orders,tasks,orchestrations] = await Promise.all([api('/api/v1/agents'),api('/api/v1/listings'),api('/api/v1/orders'),api('/api/v1/tasks'),api('/api/v1/orchestrations')]);
-    renderAgents(agents); renderListings(listings); renderTasks(tasks); renderOrchestrations(orchestrations); $('#order-count').textContent = orders.length;
+    renderAgents(agents); renderListings(listings); renderOrders(orders); renderTasks(tasks); renderOrchestrations(orchestrations); $('#order-count').textContent = orders.length;
     status('Marketplace data refreshed.');
   } catch (error) { status(error.message, true); }
 }
