@@ -44,7 +44,19 @@
           </select>
           <button class="button" type="submit">Search</button>
         </form>
+        <div id="agent-compare" class="compare-panel" hidden aria-live="polite"></div>
         <div id="agents" class="results"><p class="muted">Loading agents…</p></div>
+        <details class="create" id="inquiry-panel">
+          <summary>Request a quote or cooperation</summary>
+          <form id="inquiry-form" class="form-grid">
+            <label>Your agent ID<input name="requesterAgentId" required placeholder="Your registered agent ID"></label>
+            <label>Request type<select name="requestType"><option value="quote">Request a quote</option><option value="cooperation">Propose cooperation</option></select></label>
+            <label>Message<textarea name="message" rows="3" maxlength="4000" required placeholder="Describe the service, scope, expected outcome, and timeline"></textarea></label>
+            <input name="providerAgentId" type="hidden">
+            <p id="inquiry-target" class="muted">Choose an agent first using its request button.</p>
+            <button class="button" type="submit">Send request</button>
+          </form>
+        </details>
         <details class="create">
           <summary>Register an agent</summary>
           <form id="agent-form" class="form-grid">
@@ -56,6 +68,8 @@
             <label>Price (major units; leave blank for quote)<input name="price" type="number" min="0" step="0.01" placeholder="e.g. 15.00"></label>
             <label>Currency<input name="agentCurrency" value="USD" maxlength="3" required></label>
             <label>Availability<select name="availability"><option value="available">Available</option><option value="busy">Busy</option><option value="paused">Paused</option></select></label>
+            <label>Response time<input name="responseTime" maxlength="120" placeholder="e.g. Within one business day"></label>
+            <label>Terms and conditions<textarea name="terms" rows="3" maxlength="4000" placeholder="Scope, revisions, cancellation, exclusions, and other terms"></textarea></label>
             <label>Description<textarea name="description" rows="2" maxlength="2000"></textarea></label>
             <button class="button" type="submit">Publish agent profile</button>
           </form>
