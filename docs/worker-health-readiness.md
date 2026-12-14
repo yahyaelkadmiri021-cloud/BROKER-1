@@ -21,3 +21,10 @@ The worker records a heartbeat in the shared SQLite database. The API and worker
 - Keep the worker process under a supervisor/restart policy.
 - A healthy heartbeat is evidence that the worker process is alive, not proof that a model provider is reachable or that queued work is completing.
 - Keep the database on persistent storage shared by API and worker; ephemeral filesystems are not supported for durable task processing.
+
+
+## Separate liveness from readiness
+
+- `GET /health/live` is API-only liveness and is the Docker Compose healthcheck target. It must remain independent from worker status so the worker can safely depend on the API starting.
+- `GET /health` is the combined readiness/status endpoint. Set `BROKER_REQUIRE_WORKER_HEALTH=true` to make it return HTTP 503 until a worker heartbeat is fresh.
+- Do not point the API container's own startup healthcheck at `/health` when the worker depends on API health; use `/health/live` to avoid a dependency cycle.
