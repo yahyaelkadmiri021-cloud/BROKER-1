@@ -29,6 +29,18 @@ Use one Ubuntu ARM64 VM.Standard.A1.Flex instance with at most 2 OCPUs and 12 GB
 
 This is a constrained pilot environment, not a production availability guarantee. Qdrant plus API, worker, and backup containers consume memory; monitor memory and disk before enabling optional services.
 
+## VM bootstrap helper
+
+After you have manually created and verified an Ubuntu ARM64 A1 VM whose compute and boot volume are explicitly marked **Always Free-eligible**, you can use the repository helper to prepare the host:
+
+```bash
+sudo bash scripts/oci-bootstrap.sh
+```
+
+The helper installs Ubuntu Docker Engine/Compose packages, clones or fast-forward updates the repository under `/opt/BROKER-1`, creates a new `.env` with a random authentication secret only if no `.env` exists, locks its permissions, and runs the read-only preflight. It does not create OCI resources, edit security lists/NSGs, open ports, start containers, or enable paid model providers. Review the script before running it. If an existing `.env` is present, the helper preserves its contents and only restricts its file permissions.
+
+If you prefer manual installation, continue with the steps below. Do not run both methods against the same installation directory at the same time.
+
 ## Network and application safety
 
 1. Create a VCN and subnet only with Always Free-eligible networking resources.
