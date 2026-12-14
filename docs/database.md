@@ -22,7 +22,7 @@ This is an initial persistence milestone, not a substitute for production databa
 
 ## Backup and offline restore
 
-The Compose stack writes integrity-checked SQLite snapshots to `/app/data/backups` on the persistent `broker_data` volume. Run a one-shot backup with:
+The Compose stack writes integrity-checked SQLite snapshots to `/app/data/backups` on the persistent `broker_data` volume. Each generated snapshot is restricted to owner read/write permissions (`0600`) because it contains account data and password hashes. Run a one-shot backup with:
 
 ```bash
 docker compose exec broker node apps/api/src/backup.js
