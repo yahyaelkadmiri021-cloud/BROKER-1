@@ -80,7 +80,7 @@ jobs:
             -e BROKER_AUTH_SECRET="$BROKER_AUTH_SECRET" \
             broker-backup node --input-type=module -e '
             import assert from "node:assert/strict";
-            import { copyFileSync, rmSync } from "node:fs";
+            import { copyFileSync, rmSync, statSync } from "node:fs";
             import { tmpdir } from "node:os";
             import { join } from "node:path";
             import { DatabaseSync } from "node:sqlite";
@@ -88,6 +88,7 @@ jobs:
             import { createStore } from "./apps/api/src/store.js";
             import { createApiServer } from "./apps/api/src/server.js";
             const backup = backupDatabase();
+            assert.equal(statSync(backup.path).mode & 0o777, 0o600, "backup file permissions must be owner-only");
             const restoreCandidate = join(tmpdir(), "broker-restore-candidate-" + process.pid + ".sqlite");
             copyFileSync(backup.path, restoreCandidate);
             const verifyDb = new DatabaseSync(restoreCandidate, { readOnly: true });
@@ -116,7 +117,7 @@ jobs:
               assert.equal(response.status, 200, "API could not authenticate using the restored database");
               assert.equal(login.user.email, process.env.CI_EXPECTED_EMAIL);
               assert.ok(login.token, "restored API did not issue an auth token");
-              process.stdout.write(JSON.stringify({ backupBytes: backup.sizeBytes, integrity: backup.integrity, copiedRestoreVerified: true, restoredApiLogin: true }) + "\\n");
+              process.stdout.write(JSON.stringify({ backupBytes: backup.sizeBytes, integrity: backup.integrity, permissions: "0600", copiedRestoreVerified: true, restoredApiLogin: true }) + "\\n");
             } finally {
               await new Promise((resolve) => api.close(resolve));
               store.close();
