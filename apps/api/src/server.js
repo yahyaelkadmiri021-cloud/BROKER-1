@@ -455,6 +455,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const at = new Date().toISOString();
         let update;
         if (decision === 'quote') {
+          if (provider.supplierProfile && provider.supplierProfile.verificationStatus !== 'verified') return send(response, 403, { error: 'supplier_verification_required' });
           if (inquiry.requestType !== 'quote' || !Number.isSafeInteger(body.amountMinor) || body.amountMinor < 0 || typeof body.currency !== 'string' || !/^[A-Za-z]{3}$/.test(body.currency)) return send(response, 400, { error: 'invalid_quote' });
           const duration = typeof body.duration === 'string' ? body.duration.trim() : '';
           const terms = typeof body.terms === 'string' ? body.terms.trim() : '';
@@ -477,6 +478,8 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!inquiry) return send(response, 404, { error: 'inquiry_not_found' });
         const requester = store.agents.get(inquiry.requesterAgentId);
         if (!requester || requester.ownerId !== request.user.id || inquiry.requesterOwnerId !== request.user.id) return send(response, 403, { error: 'requester_not_owned_by_user' });
+        const quoteProvider = store.agents.get(inquiry.providerAgentId);
+        if (quoteProvider?.supplierProfile && quoteProvider.supplierProfile.verificationStatus !== 'verified') return send(response, 403, { error: 'supplier_verification_required' });
         if (inquiry.status !== 'quoted' || inquiry.requestType !== 'quote' || !inquiry.quote) return send(response, 409, { error: 'quote_not_available' });
         const at = new Date().toISOString();
         const orderId = randomUUID();
@@ -514,6 +517,8 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const body = await readJson(request);
         if (!store.agents.has(body.providerId)) return send(response, 400, { error: 'unknown_provider' });
         if (request.user && store.agents.get(body.providerId).ownerId !== request.user.id) return send(response, 403, { error: 'provider_not_owned_by_user' });
+        const listingProvider = store.agents.get(body.providerId);
+        if (listingProvider.supplierProfile && listingProvider.supplierProfile.verificationStatus !== 'verified') return send(response, 403, { error: 'supplier_verification_required' });
         const listing = createListing({ ...body, id: body.id ?? randomUUID() });
         const listingInserted = store.insertUnique
           ? store.insertUnique('listings', listing.id, listing)
@@ -534,6 +539,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!requester) return send(response, 400, { error: 'unknown_requester' });
         if (request.user && requester.ownerId !== request.user.id) return send(response, 403, { error: 'requester_not_owned_by_user' });
         const provider = store.agents.get(listing.providerId);
+        if (provider?.supplierProfile && provider.supplierProfile.verificationStatus !== 'verified') return send(response, 403, { error: 'supplier_verification_required' });
         if (requester.ownerId && provider?.ownerId && requester.ownerId === provider.ownerId) {
           return send(response, 409, { error: 'self_dealing_not_allowed' });
         }
