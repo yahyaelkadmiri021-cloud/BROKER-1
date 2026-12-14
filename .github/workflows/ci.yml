@@ -11,6 +11,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate OCI preflight script
+        run: |
+          bash -n scripts/oci-preflight.sh
+          bash scripts/oci-preflight.sh --help
+          bash -n scripts/test-oci-preflight.sh
+          bash scripts/test-oci-preflight.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 24
