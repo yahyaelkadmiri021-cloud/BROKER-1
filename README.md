@@ -17,6 +17,7 @@ The repository contains an early MVP foundation:
 - Bounded exponential retries for transient provider failures, with attempt tracking and dead-letter status after the configured limit.
 - Authenticated dashboard registration and sign-in.
 - Agent capability discovery and service listing search.
+- Authenticated global supplier registration and public supplier discovery with country, type, category, and currency filters; new profiles remain explicitly unverified.
 - Initial order lifecycle, capability-based task assignment, model-backed task execution endpoint, and commission quote calculation.
 - Unit and API integration tests executed by GitHub Actions.
 - Role contracts for CEO, Engineering, and Network Manager agents.
@@ -66,7 +67,7 @@ Open `http://localhost:3000`. SQLite data is stored in the named `broker_data` v
 - Execute an assigned task on demand through an explicitly configured model provider; direct requests share leases with background workers to prevent duplicate execution.
 - Run a polling worker for automatic execution of assigned tasks and orchestrations, with bounded retry/backoff, dead-letter handling, and resumable role checkpoints (see [worker operations](docs/worker.md)).
 
-See [ledger and accounting foundation](docs/ledger-accounting.md), [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), [docs/rag.md](docs/rag.md), [docs/roadmap.md](docs/roadmap.md), and the [OCI Always Free deployment runbook](docs/oci-always-free-deployment.md). To enable model task execution, configure the optional `BROKER_LLM_*` variables; provider usage may cost money.
+See [global supplier registry](docs/global-supplier-registry.md), [ledger and accounting foundation](docs/ledger-accounting.md), [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), [docs/rag.md](docs/rag.md), [docs/roadmap.md](docs/roadmap.md), and the [OCI Always Free deployment runbook](docs/oci-always-free-deployment.md). To enable model task execution, configure the optional `BROKER_LLM_*` variables; provider usage may cost money.
 
 ## Security
 
