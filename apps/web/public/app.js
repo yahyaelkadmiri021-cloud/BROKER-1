@@ -150,6 +150,7 @@ function renderInquiries(inquiries) {
       if (inquiry.quote.terms) card.append(element('p','muted','Terms: ' + inquiry.quote.terms));
     }
     if (inquiry.responseMessage) card.append(element('p','',inquiry.responseMessage));
+    if (inquiry.orderId) card.append(element('p','trust-label','Tracked work order: ' + inquiry.orderId));
     if (inquiry.status === 'submitted' && provider) {
       if (inquiry.requestType === 'quote') {
         const form = document.createElement('form'); form.className='form-grid';
