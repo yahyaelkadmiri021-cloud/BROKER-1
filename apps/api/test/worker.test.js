@@ -205,3 +205,49 @@ test('a worker that loses its lease cannot overwrite the next worker state', asy
   assert.equal(first.tasks.get('task-1').result, undefined);
   assert.equal(second.releaseTaskLease('task-1', 'worker-2'), true);
 });
+
+
+test('a fresh worker process recovers and completes a task after the previous process exits', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-process-restart-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const { DatabaseSync } = await import('node:sqlite');
+
+  const crashedWorker = createStore({ dbPath });
+  crashedWorker.agents.set('agent-1', {
+    id: 'agent-1', status: 'active', ownerId: 'restart-owner', capabilities: ['research']
+  });
+  crashedWorker.tasks.set('task-after-restart', {
+    id: 'task-after-restart',
+    assignedTo: 'agent-1',
+    status: 'in_progress',
+    events: [],
+    title: 'Resume after restart'
+  });
+  const direct = new DatabaseSync(dbPath);
+  direct.prepare('INSERT INTO task_leases(task_id, worker_id, expires_at) VALUES (?, ?, ?)')
+    .run('task-after-restart', 'crashed-worker', Date.now() - 1);
+  direct.close();
+  crashedWorker.close();
+
+  const replacementWorker = createStore({ dbPath });
+  t.after(() => replacementWorker.close());
+  const outcomes = await runAssignedTasks(replacementWorker, async ({ task }) => ({
+    content: 'Recovered: ' + task.title,
+    model: 'test-model',
+    provider: 'test'
+  }), 'replacement-worker');
+
+  assert.deepEqual(outcomes, [{
+    taskId: 'task-after-restart',
+    status: 'completed',
+    attemptCount: 1
+  }]);
+  assert.equal(
+    replacementWorker.tasks.get('task-after-restart').result.content,
+    'Recovered: Resume after restart'
+  );
+  assert.ok([...replacementWorker.tasks.get('task-after-restart').events].some(
+    (event) => event.type === 'task.recovered_after_worker_lease_expiry'
+  ));
+});
