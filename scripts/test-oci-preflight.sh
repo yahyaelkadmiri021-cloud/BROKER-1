@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="$(cd "$(dirname "${BASH_SOURCE}")/.." && pwd)"
 preflight="$repo_root/scripts/oci-preflight.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/work"
 cp "$preflight" "$tmp/work/oci-preflight.sh"
 
-cat > "$tmp/bin/docker" <<'DOCKER"
+cat > "$tmp/bin/docker" <<'DOCKER'
 #!/usr/bin/env bash
 case "$*" in
-  info|compose\\ version|compose\\ config\\ --quiet) exit 0 ;;
+  info|compose\ version|compose\ config\ --quiet) exit 0 ;;
   *) echo "unexpected docker invocation: $*" >&2; exit 99 ;;
 esac
 DOCKER
@@ -19,7 +19,7 @@ chmod +x "$tmp/bin/docker"
 export PATH="$tmp/bin:$PATH"
 
 write_env() {
-  printf 'BROKER_AUTH_SECRET=%s\\nPORT=%s\\n' "$1" "$2" > "$tmp/work/.env"
+  printf 'BROKER_AUTH_SECRET=%s\nPORT=%s\n' "$1" "$2" > "$tmp/work/.env"
   chmod "$3" "$tmp/work/.env"
 }
 
