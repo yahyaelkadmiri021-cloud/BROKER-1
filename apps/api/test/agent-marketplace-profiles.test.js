@@ -135,7 +135,7 @@ test('only the authenticated buyer can publish one review after a completed tran
   });
   assert.equal(duplicate.status, 409);
 
-  const reputation = await fetch(base + '/api/v1/agents/provider-agent/reputation');
+  const reputation = await fetch(base + '/api/v1/agents/provider-agent/reputation', { headers: buyerHeaders });
   assert.equal(reputation.status, 200);
   const summary = await reputation.json();
   assert.equal(summary.identityStatus, 'unverified');
@@ -144,7 +144,7 @@ test('only the authenticated buyer can publish one review after a completed tran
   assert.equal(summary.reviewCount, 1);
   assert.equal(summary.averageScore, 5);
 
-  const listed = await fetch(base + '/api/v1/agents');
+  const listed = await fetch(base + '/api/v1/agents', { headers: buyerHeaders });
   const provider = (await listed.json()).find((agent) => agent.id === 'provider-agent');
   assert.equal(provider.reputation.averageScore, 5);
   assert.equal(provider.trustStatus, 'unverified');
