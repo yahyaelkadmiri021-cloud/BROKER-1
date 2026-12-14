@@ -23,7 +23,7 @@ services:
       ANTHROPIC_ESTIMATED_COST_USD: ${ANTHROPIC_ESTIMATED_COST_USD:-0}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-}
-      GEMINI_BASE_URL: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta}
+      GEMINI_BASE_URL: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai/}
       GEMINI_ESTIMATED_COST_USD: ${GEMINI_ESTIMATED_COST_USD:-0}
       BROKER_QDRANT_URL: ${BROKER_QDRANT_URL:-http://qdrant:6333}
       BROKER_QDRANT_COLLECTION: ${BROKER_QDRANT_COLLECTION:-broker_knowledge}
