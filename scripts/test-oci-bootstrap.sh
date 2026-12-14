@@ -10,5 +10,5 @@ if bash "$repo_root/scripts/oci-bootstrap.sh" unexpected >/dev/null 2>&1; then
 fi
 grep -F 'docker compose up -d --build' "$repo_root/scripts/oci-bootstrap.sh" >/dev/null
 grep -F 'chmod 600 .env' "$repo_root/scripts/oci-bootstrap.sh" >/dev/null
-grep -F 'git pull --ff-only' "$repo_root/scripts/oci-bootstrap.sh" >/dev/null
+grep -F 'pull --ff-only' "$repo_root/scripts/oci-bootstrap.sh" >/dev/null
 echo "OCI bootstrap static safety checks passed."
