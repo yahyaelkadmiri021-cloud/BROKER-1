@@ -4,8 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
 import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken } from './auth.js';
-import { runTaskWithModel } from './model-client.js';
-import { createConfiguredAiRouter } from './ai-provider-config.js';
+import { createConfiguredAiRouter, createConfiguredTaskRunner } from './ai-provider-config.js';
 import { runAssignedTasks } from './worker.js';
 import { ORCHESTRATION_AGENT_ID, ORCHESTRATION_ROLES, createOrchestrationTask } from './orchestration-runner.js';
 import { createKnowledgeBase } from './knowledge-base.js';
@@ -72,7 +71,7 @@ async function readJson(request) {
   }
   return raw ? JSON.parse(raw) : {};
 }
-export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner = runTaskWithModel, aiRouter = createConfiguredAiRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
+export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner = createConfiguredTaskRunner(), aiRouter = createConfiguredAiRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
