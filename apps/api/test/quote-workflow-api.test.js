@@ -61,7 +61,13 @@ test('quote workflow enforces provider and requester ownership and accepts a pri
 
   const accepted = await post(`/api/v1/agent-inquiries/${inquiry.id}/accept`, {}, requesterUser.token);
   assert.equal(accepted.status, 200);
-  assert.equal((await accepted.json()).status, 'accepted');
+  const acceptedResult = await accepted.json();
+  assert.equal(acceptedResult.inquiry.status, 'accepted');
+  assert.equal(acceptedResult.order.status, 'accepted');
+  assert.equal(acceptedResult.order.budgetMinor, 12500);
+  assert.equal(acceptedResult.order.sourceInquiryId, inquiry.id);
+  assert.equal(store.orders.get(acceptedResult.order.id).providerId, provider.id);
+  assert.equal(store.inquiries.get(inquiry.id).orderId, acceptedResult.order.id);
 
   const duplicateAccept = await post(`/api/v1/agent-inquiries/${inquiry.id}/accept`, {}, requesterUser.token);
   assert.equal(duplicateAccept.status, 409);
