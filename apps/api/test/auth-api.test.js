@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApiServer } from '../src/server.js';
 import { createStore } from '../src/store.js';
+import { hashPassword } from '../src/auth.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -151,8 +152,9 @@ test('concurrent registrations for one email create only one account across API 
 test('agent identity verification is owner-requested and admin-approved only', async (t) => {
   const store = createStore();
   const secret = 'verification-test-secret-with-more-than-32-characters';
-  const adminEmails = 'trust-admin@example.test';
-  const server = createApiServer({ store, requireAuth: true, authSecret: secret, adminEmails });
+  const adminUserId = 'configured-platform-admin-id';
+  store.users.set(adminUserId, { id: adminUserId, email: 'trust-admin@example.test', passwordHash: hashPassword('strong-password-12345'), role: 'member', createdAt: new Date().toISOString() });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret, adminUserIds: adminUserId });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
@@ -171,7 +173,9 @@ test('agent identity verification is owner-requested and admin-approved only', a
   };
 
   const owner = await register('agent-owner@example.test');
-  const admin = await register(adminEmails);
+  const adminLogin = await post('/api/v1/auth/login', { email: 'trust-admin@example.test', password: 'strong-password-12345' });
+  assert.equal(adminLogin.status, 200);
+  const admin = await adminLogin.json();
   assert.equal(admin.user.role, 'admin');
   assert.equal(owner.user.role, 'member');
 
