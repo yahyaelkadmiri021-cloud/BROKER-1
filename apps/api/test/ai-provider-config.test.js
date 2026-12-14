@@ -39,7 +39,7 @@ test('Gemini activates only with key, model, positive estimate and positive inte
   assert.equal(router.defaultProvider, 'gemini');
   assert.equal(router.budgetUsd, 0.001);
   assert.equal(router.listProviders().find((item) => item.id === 'gemini').enabled, true);
-  const result = await router.run({ task: { title: 'test', description: 'hello' } });
+  const result = await router.run({ agent: { name: 'Test agent', capabilities: ['review'] }, task: { title: 'test', description: 'hello' } });
   assert.equal(result.provider, 'gemini');
   assert.equal(result.content, 'Gemini test result');
   assert.equal(calls.length, 1);
