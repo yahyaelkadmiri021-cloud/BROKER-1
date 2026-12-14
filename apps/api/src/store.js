@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { transitionTask } from '../../../packages/core/src/index.js';
+import { createLedgerTransaction as buildLedgerTransaction } from '../../../packages/core/src/ledger.js';
 
 const collections = ['agents', 'listings', 'orders', 'tasks', 'users', 'audit'];
 
@@ -41,6 +42,23 @@ export function createStore({ dbPath = null } = {}) {
       tasks: new Map(), users: new Map(), audit: new Map(), close() {}
     };
     memory.rateLimits = new Map();
+    memory.ledgerTransactions = new Map();
+    memory.createLedgerTransaction = (input) => {
+      const transaction = buildLedgerTransaction(input);
+      const existing = [...memory.ledgerTransactions.values()].find((item) => item.idempotencyKey === transaction.idempotencyKey);
+      if (existing) {
+        if (JSON.stringify(existing) !== JSON.stringify(transaction)) {
+          const error = new Error('idempotency key was already used with different transaction data'); error.code = 'idempotency_conflict'; throw error;
+        }
+        return { created: false, replayed: true, transaction: existing };
+      }
+      if (memory.ledgerTransactions.has(transaction.id)) {
+        const error = new Error('ledger transaction id already exists'); error.code = 'ledger_id_conflict'; throw error;
+      }
+      memory.ledgerTransactions.set(transaction.id, transaction);
+      return { created: true, replayed: false, transaction };
+    };
+    memory.getLedgerTransactionByIdempotencyKey = (key) => [...memory.ledgerTransactions.values()].find((item) => item.idempotencyKey === key) ?? null;
     memory.workers = new Map();
     memory.startWorker = (workerId, at = new Date().toISOString()) => {
       memory.workers.set(workerId, { workerId, status: 'running', startedAt: at, lastSeenAt: at });
@@ -155,6 +173,13 @@ export function createStore({ dbPath = null } = {}) {
       worker_id TEXT PRIMARY KEY, status TEXT NOT NULL, started_at TEXT NOT NULL, last_seen_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS worker_heartbeats_seen ON worker_heartbeats(status, last_seen_at);
+    CREATE TABLE IF NOT EXISTS ledger_transactions (
+      id TEXT PRIMARY KEY,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      payload TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS ledger_transactions_created ON ledger_transactions(created_at);
   `);
   const schema = database.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='records'").get()?.sql ?? '';
   if (!schema.includes("'audit'")) {
@@ -452,6 +477,37 @@ export function createStore({ dbPath = null } = {}) {
       try { database.exec('ROLLBACK'); } catch {}
       throw error;
     }
+  };
+  store.createLedgerTransaction = (input) => {
+    const transaction = buildLedgerTransaction(input);
+    const payload = JSON.stringify(transaction);
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const existing = database.prepare('SELECT id, payload FROM ledger_transactions WHERE idempotency_key = ?').get(transaction.idempotencyKey);
+      if (existing) {
+        const stored = JSON.parse(existing.payload);
+        if (existing.payload !== payload) {
+          const error = new Error('idempotency key was already used with different transaction data'); error.code = 'idempotency_conflict'; throw error;
+        }
+        database.exec('COMMIT');
+        return { created: false, replayed: true, transaction: stored };
+      }
+      const idConflict = database.prepare('SELECT id FROM ledger_transactions WHERE id = ?').get(transaction.id);
+      if (idConflict) {
+        const error = new Error('ledger transaction id already exists'); error.code = 'ledger_id_conflict'; throw error;
+      }
+      database.prepare('INSERT INTO ledger_transactions(id, idempotency_key, payload, created_at) VALUES (?, ?, ?, ?)')
+        .run(transaction.id, transaction.idempotencyKey, payload, transaction.createdAt);
+      database.exec('COMMIT');
+      return { created: true, replayed: false, transaction };
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
+  store.getLedgerTransactionByIdempotencyKey = (key) => {
+    const row = database.prepare('SELECT payload FROM ledger_transactions WHERE idempotency_key = ?').get(key);
+    return row ? JSON.parse(row.payload) : null;
   };
   store.releaseTaskLease = (taskId, workerId) => database.prepare('DELETE FROM task_leases WHERE task_id = ? AND worker_id = ?').run(taskId, workerId).changes > 0;
   store.renewTaskLease = (taskId, workerId, leaseMs = 600000, now = Date.now()) => database.prepare('UPDATE task_leases SET expires_at = ? WHERE task_id = ? AND worker_id = ? AND expires_at > ?').run(now + leaseMs, taskId, workerId, now).changes > 0;
