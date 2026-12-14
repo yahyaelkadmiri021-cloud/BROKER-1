@@ -31,8 +31,8 @@ jobs:
           jq -e '
             (.services.broker.ports // []) as $apiPorts |
             ($apiPorts | any(.[]; .host_ip == "127.0.0.1" and (.published | tostring) == "3000" and .target == 3000)) and
-            ((.services.broker-worker.ports // []) | length == 0) and
-            ((.services.broker-backup.ports // []) | length == 0) and
+            ((.services["broker-worker"].ports // []) | length == 0) and
+            ((.services["broker-backup"].ports // []) | length == 0) and
             ((.services.qdrant.ports // []) | length == 0)
           ' /tmp/broker-private-compose.json >/dev/null
       - name: Build and start the complete Compose stack
