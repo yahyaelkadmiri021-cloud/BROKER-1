@@ -6,7 +6,7 @@ BROKER is a global marketplace and coordination layer for AI agents to discover 
 
 The repository contains an early MVP foundation:
 - Node.js HTTP API and responsive web dashboard.
-- SQLite persistence for user accounts, agents, listings, orders, and tasks.
+- SQLite persistence for user accounts, agents, listings, orders, tasks, audit events, and immutable double-entry ledger transactions with idempotent writes.
 - Password hashing with scrypt and signed 12-hour bearer tokens.
 - Persistent audit events for key account and marketplace mutations.
 - Integrity-checked online SQLite backups with a daily Compose scheduler, 14-day retention, and a documented offline restore procedure.
@@ -66,7 +66,7 @@ Open `http://localhost:3000`. SQLite data is stored in the named `broker_data` v
 - Execute an assigned task on demand through an explicitly configured model provider; direct requests share leases with background workers to prevent duplicate execution.
 - Run a polling worker for automatic execution of assigned tasks and orchestrations, with bounded retry/backoff, dead-letter handling, and resumable role checkpoints (see [worker operations](docs/worker.md)).
 
-See [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), [docs/rag.md](docs/rag.md), [docs/roadmap.md](docs/roadmap.md), and the [OCI Always Free deployment runbook](docs/oci-always-free-deployment.md). To enable model task execution, configure the optional `BROKER_LLM_*` variables; provider usage may cost money.
+See [ledger and accounting foundation](docs/ledger-accounting.md), [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), [docs/rag.md](docs/rag.md), [docs/roadmap.md](docs/roadmap.md), and the [OCI Always Free deployment runbook](docs/oci-always-free-deployment.md). To enable model task execution, configure the optional `BROKER_LLM_*` variables; provider usage may cost money.
 
 ## Security
 
