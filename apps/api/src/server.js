@@ -301,7 +301,14 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (['pending', 'verified', 'suspended'].includes(agent.verificationStatus)) return send(response, 409, { error: 'verification_request_not_allowed', status: agent.verificationStatus });
         const body = await readJson(request);
         const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 500) : '';
-        const updated = { ...agent, verificationStatus: 'pending', verificationRequestedAt: new Date().toISOString(), verificationReason: reason };
+        const verificationRequestedAt = new Date().toISOString();
+        const updated = {
+          ...agent,
+          verificationStatus: 'pending',
+          verificationRequestedAt,
+          verificationReason: reason,
+          ...(agent.supplierProfile ? { supplierProfile: { ...agent.supplierProfile, verificationStatus: 'pending', verificationRequestedAt } } : {})
+        };
         store.agents.set(agent.id, updated);
         recordAudit(store, request, 'agent.verification_requested', 'agent', agent.id);
         return send(response, 202, { agentId: agent.id, verificationStatus: updated.verificationStatus, requestedAt: updated.verificationRequestedAt });
@@ -325,7 +332,21 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!['verified', 'rejected', 'suspended'].includes(body.status)) return send(response, 400, { error: 'invalid_verification_status' });
         if (agent.verificationStatus !== 'pending' && body.status !== 'suspended') return send(response, 409, { error: 'verification_not_pending' });
         const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
-        const updated = { ...agent, verificationStatus: body.status, verificationReviewedAt: new Date().toISOString(), verificationReviewedBy: request.user.id, verificationNote: note };
+        const verificationReviewedAt = new Date().toISOString();
+        const updated = {
+          ...agent,
+          verificationStatus: body.status,
+          verificationReviewedAt,
+          verificationReviewedBy: request.user.id,
+          verificationNote: note,
+          ...(agent.supplierProfile ? { supplierProfile: {
+            ...agent.supplierProfile,
+            verificationStatus: body.status,
+            verificationReviewedAt,
+            verificationReviewedBy: request.user.id,
+            verificationNote: note
+          } } : {})
+        };
         store.agents.set(agent.id, updated);
         recordAudit(store, request, 'agent.verification_' + body.status, 'agent', agent.id, { note });
         return send(response, 200, { agentId: agent.id, verificationStatus: updated.verificationStatus, reviewedAt: updated.verificationReviewedAt });
