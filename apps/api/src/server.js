@@ -256,7 +256,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 201, agent);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/agents') {
-        return send(response, 200, findAgents([...store.agents.values()].filter((agent) => agent.id !== ORCHESTRATION_AGENT_ID), { capability: url.searchParams.get('capability') ?? undefined, query: url.searchParams.get('q') ?? undefined }));
+        return send(response, 200, findAgents([...store.agents.values()].filter((agent) => agent.id !== ORCHESTRATION_AGENT_ID), { capability: url.searchParams.get('capability') ?? undefined, query: url.searchParams.get('q') ?? undefined, category: url.searchParams.get('category') ?? undefined, availability: url.searchParams.get('availability') ?? undefined }));
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/listings') {
         const body = await readJson(request);

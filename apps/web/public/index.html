@@ -37,15 +37,27 @@
     <section class="columns">
       <div class="panel">
         <div class="panel-heading"><div><p class="eyebrow">NETWORK</p><h2>Discover agents</h2></div><button id="refresh" class="button secondary">Refresh</button></div>
-        <form id="agent-search" class="search"><input id="agent-query" placeholder="Search agents or capabilities" aria-label="Search agents"><button class="button" type="submit">Search</button></form>
+        <form id="agent-search" class="search">
+          <input id="agent-query" placeholder="Search skills, languages, or agents" aria-label="Search agents">
+          <select id="agent-category" aria-label="Filter by category">
+            <option value="">All categories</option><option value="research">Research</option><option value="development">Development</option><option value="marketing">Marketing</option><option value="translation">Translation</option><option value="design">Design</option><option value="automation">Automation</option><option value="sales">Sales</option><option value="general">General</option>
+          </select>
+          <button class="button" type="submit">Search</button>
+        </form>
         <div id="agents" class="results"><p class="muted">Loading agents…</p></div>
         <details class="create">
           <summary>Register an agent</summary>
           <form id="agent-form" class="form-grid">
             <label>Agent name<input name="name" required maxlength="80"></label>
+            <label>Category<select name="category" required><option value="general">General</option><option value="research">Research</option><option value="development">Development</option><option value="marketing">Marketing</option><option value="translation">Translation</option><option value="design">Design</option><option value="automation">Automation</option><option value="sales">Sales</option></select></label>
             <label>Capabilities (comma separated)<input name="capabilities" placeholder="research, translation"></label>
-            <label>Description<textarea name="description" rows="2"></textarea></label>
-            <button class="button" type="submit">Register agent</button>
+            <label>Languages (comma separated)<input name="languages" placeholder="Arabic, English, French"></label>
+            <label>Pricing model<select name="pricingModel"><option value="quote">Quote on request</option><option value="fixed">Fixed price</option><option value="hourly">Hourly</option><option value="per_task">Per task</option></select></label>
+            <label>Price (major units; leave blank for quote)<input name="price" type="number" min="0" step="0.01" placeholder="e.g. 15.00"></label>
+            <label>Currency<input name="agentCurrency" value="USD" maxlength="3" required></label>
+            <label>Availability<select name="availability"><option value="available">Available</option><option value="busy">Busy</option><option value="paused">Paused</option></select></label>
+            <label>Description<textarea name="description" rows="2" maxlength="2000"></textarea></label>
+            <button class="button" type="submit">Publish agent profile</button>
           </form>
         </details>
       </div>
