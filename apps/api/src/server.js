@@ -71,9 +71,9 @@ async function readJson(request) {
   }
   return raw ? JSON.parse(raw) : {};
 }
-export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, adminEmails = process.env.BROKER_ADMIN_EMAILS ?? '', modelRunner = createConfiguredTaskRunner(), aiRouter = createConfiguredAiRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
-  const configuredAdminEmails = new Set(String(adminEmails).split(',').map((value) => value.trim().toLowerCase()).filter(Boolean));
-  const isAdmin = (user) => Boolean(user && configuredAdminEmails.has(user.email));
+export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, adminUserIds = process.env.BROKER_ADMIN_USER_IDS ?? '', modelRunner = createConfiguredTaskRunner(), aiRouter = createConfiguredAiRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
+  const configuredAdminUserIds = new Set(String(adminUserIds).split(',').map((value) => value.trim()).filter(Boolean));
+  const isAdmin = (user) => Boolean(user && configuredAdminUserIds.has(user.id));
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
@@ -106,7 +106,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const email = normalizeEmail(body.email);
         if (enforceRateLimit(store, request, response, 'auth-register', 5, 60 * 60 * 1000)) return;
         if ([...store.users.values()].some((user) => user.email === email)) return send(response, 409, { error: 'email_already_registered' });
-        const user = { id: randomUUID(), email, passwordHash: hashPassword(body.password), role: configuredAdminEmails.has(email) ? 'admin' : 'member', createdAt: new Date().toISOString() };
+        const user = { id: randomUUID(), email, passwordHash: hashPassword(body.password), role: 'member', createdAt: new Date().toISOString() };
         const inserted = store.insertUserIfEmailAbsent
           ? store.insertUserIfEmailAbsent(user)
           : (! [...store.users.values()].some((item) => item.email === email) && (store.users.set(user.id, user), true));
