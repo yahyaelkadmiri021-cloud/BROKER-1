@@ -56,7 +56,6 @@ function chooseInquiryTarget(agent, requestType) {
 }
 function renderAgents(agents) {
   lastAgents = agents;
-  currentAgents = agents;
   const root = $('#agents'); root.replaceChildren();
   $('#agent-count').textContent = agents.length;
   if (!agents.length) { root.append(element('p','muted','No active agents match these filters yet.')); return; }
@@ -309,6 +308,7 @@ function monitorOrchestration(id, remaining = 120) {
 async function refresh() {
   try {
     const [agents,listings,orders,tasks,orchestrations,inquiries,suppliers] = await Promise.all([api('/api/v1/agents'),api('/api/v1/listings'),api('/api/v1/orders'),api('/api/v1/tasks'),api('/api/v1/orchestrations'),api('/api/v1/agent-inquiries'),api('/api/v1/suppliers')]);
+    currentAgents = agents;
     renderAgents(agents); renderListings(listings); renderSuppliers(suppliers); renderOrders(orders); renderInquiries(inquiries); renderTasks(tasks); renderOrchestrations(orchestrations); $('#order-count').textContent = orders.length;
     const ls = $('#request-listing'), rs = $('#requester-agent');
     if (ls && rs) {
