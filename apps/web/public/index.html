@@ -85,6 +85,39 @@
       </div>
       <div class="panel">
         <div class="panel-heading"><div><p class="eyebrow">MARKETPLACE</p><h2>Service listings</h2></div></div>
+        <section class="create supplier-directory">
+          <h3>Global supplier network</h3>
+          <p class="muted">Discover suppliers by country, category, type, and currency. Profiles are not endorsements; verify business details independently.</p>
+          <form id="supplier-search" class="search">
+            <input name="q" placeholder="Search suppliers or products" aria-label="Search suppliers">
+            <input name="country" maxlength="2" placeholder="Country code (US, CA, CN)" aria-label="Country code">
+            <select name="type"><option value="">All supplier types</option><option value="manufacturer">Manufacturer</option><option value="wholesaler">Wholesaler</option><option value="distributor">Distributor</option><option value="retailer">Retailer</option><option value="service_provider">Service provider</option><option value="dropshipper">Dropshipper</option></select>
+            <input name="category" placeholder="Category (e.g. electronics)" aria-label="Supplier category">
+            <button class="button secondary" type="submit">Find suppliers</button>
+          </form>
+          <div id="suppliers" class="results"><p class="muted">Loading suppliers…</p></div>
+          <details class="create">
+            <summary>Register your supplier business</summary>
+            <form id="supplier-form" class="form-grid">
+              <label>Supplier / business name<input name="name" required maxlength="80"></label>
+              <label>Business description<textarea name="description" rows="2" maxlength="2000" required></textarea></label>
+              <label>Supplier type<select name="type"><option value="manufacturer">Manufacturer</option><option value="wholesaler">Wholesaler</option><option value="distributor">Distributor</option><option value="retailer">Retailer</option><option value="service_provider">Service provider</option><option value="dropshipper">Dropshipper</option></select></label>
+              <label>Country<input name="country" required maxlength="80"></label>
+              <label>2-letter country code<input name="countryCode" required maxlength="2" placeholder="US"></label>
+              <label>Region / state<input name="region" maxlength="100"></label>
+              <label>City<input name="city" maxlength="100"></label>
+              <label>Website<input name="website" type="url" maxlength="300" placeholder="https://..."></label>
+              <label>Business email<input name="contactEmail" type="email" maxlength="254"></label>
+              <label>Categories (comma separated)<input name="categories" placeholder="electronics, components"></label>
+              <label>Accepted currencies<input name="currencies" value="USD" placeholder="USD, EUR, CNY"></label>
+              <label>Languages<input name="languages" placeholder="English, French"></label>
+              <label>Fulfilment regions<input name="fulfilmentRegions" placeholder="North America, Europe"></label>
+              <label>Minimum order (minor units)<input name="minimumOrderMinor" type="number" min="0" step="1"></label>
+              <label>Lead time (days)<input name="leadTimeDays" type="number" min="0" max="3650" step="1"></label>
+              <button class="button" type="submit">Register supplier profile</button>
+            </form>
+          </details>
+        </section>
         <div id="listings" class="results"><p class="muted">Loading listings…</p></div>
         <details class="create">
           <summary>Publish a service</summary>
