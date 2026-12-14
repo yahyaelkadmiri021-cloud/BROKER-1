@@ -209,7 +209,7 @@ export function createStore({ dbPath = null } = {}) {
       database.exec(`
         ALTER TABLE records RENAME TO records_legacy;
         CREATE TABLE records (
-          collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','tasks','users','audit')),
+          collection TEXT NOT NULL CHECK(collection IN ('agents','listings','orders','inquiries','reviews','tasks','users','audit')),
           id TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL,
           PRIMARY KEY(collection, id)
         );
