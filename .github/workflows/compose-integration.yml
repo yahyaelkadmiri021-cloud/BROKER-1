@@ -69,6 +69,26 @@ jobs:
           done
           curl --silent --show-error --fail -H 'content-type: application/json' -d "$payload" http://127.0.0.1:3187/api/v1/auth/login >/tmp/broker-login.json
           jq -e '.token and .user.email == "'"$email"'"' /tmp/broker-login.json
+      - name: Verify SQLite backup can be restored and contains persisted account
+        shell: bash
+        run: |
+          set -euo pipefail
+          email="compose-ci-${{ github.run_id }}-${{ github.run_attempt }}@example.invalid"
+          docker compose exec -T -e CI_EXPECTED_EMAIL="$email" broker-backup node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import { DatabaseSync } from "node:sqlite";
+            import { backupDatabase } from "./apps/api/src/backup.js";
+            const backup = backupDatabase();
+            const restored = new DatabaseSync(backup.path, { readOnly: true });
+            try {
+              assert.equal(restored.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+              const rows = restored.prepare("SELECT value FROM records WHERE collection = ?").all("users");
+              assert.ok(rows.some((row) => JSON.parse(row.value).email === process.env.CI_EXPECTED_EMAIL), "restored backup is missing the registered account");
+              process.stdout.write(JSON.stringify({ backupBytes: backup.sizeBytes, integrity: backup.integrity, accountRestored: true }) + "\\n");
+            } finally {
+              restored.close();
+            }
+          '
       - name: Verify worker recovers after container restart
         shell: bash
         run: |
