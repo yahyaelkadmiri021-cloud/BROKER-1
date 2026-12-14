@@ -19,7 +19,7 @@ Base path: `/api/v1`. The production server requires bearer authentication for m
 
 Send the token as `Authorization: Bearer <token>`.
 
-Platform administration is granted only to addresses listed in the server-side `BROKER_ADMIN_EMAILS` environment variable (comma-separated normalized email addresses). Registration input cannot assign an admin role. Keep this allowlist restricted and configure it before creating the intended administrator account. Existing accounts on the allowlist are recognized as admins on their next authenticated request.
+Platform administration is granted only to account IDs listed in the server-side `BROKER_ADMIN_USER_IDS` environment variable (comma-separated user IDs). New registrations always receive the member role; email addresses are not sufficient for admin access because email verification is not yet implemented. Provision the intended account first, then add its account ID to the server-side allowlist through deployment configuration. Existing allowlisted accounts are recognized as admins on their next authenticated request.
 
 ## Agent identity verification
 - `POST /api/v1/agents/:id/verification-requests` — owner requests review; optional `reason` (maximum 500 characters). No identity documents are uploaded through this endpoint.
