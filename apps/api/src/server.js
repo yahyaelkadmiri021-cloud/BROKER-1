@@ -294,6 +294,49 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         });
         return send(response, 201, inquiry);
       }
+      const inquiryRespondMatch = url.pathname.match(/^\/api\/v1\/agent-inquiries\/([^/]+)\/respond$/);
+      if (request.method === 'POST' && inquiryRespondMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const inquiry = store.inquiries.get(inquiryRespondMatch[1]);
+        if (!inquiry) return send(response, 404, { error: 'inquiry_not_found' });
+        const provider = store.agents.get(inquiry.providerAgentId);
+        if (!provider || provider.ownerId !== request.user.id || inquiry.providerOwnerId !== request.user.id) return send(response, 403, { error: 'provider_not_owned_by_user' });
+        if (inquiry.status !== 'submitted') return send(response, 409, { error: 'inquiry_already_responded' });
+        const body = await readJson(request);
+        const decision = body.decision;
+        if (!['quote', 'decline', 'respond'].includes(decision)) return send(response, 400, { error: 'invalid_inquiry_decision' });
+        const at = new Date().toISOString();
+        let update;
+        if (decision === 'quote') {
+          if (inquiry.requestType !== 'quote' || !Number.isSafeInteger(body.amountMinor) || body.amountMinor < 0 || typeof body.currency !== 'string' || !/^[A-Za-z]{3}$/.test(body.currency)) return send(response, 400, { error: 'invalid_quote' });
+          const duration = typeof body.duration === 'string' ? body.duration.trim() : '';
+          const terms = typeof body.terms === 'string' ? body.terms.trim() : '';
+          if (!duration || duration.length > 120 || terms.length > 2000) return send(response, 400, { error: 'invalid_quote_terms' });
+          update = { ...inquiry, status: 'quoted', quote: { amountMinor: body.amountMinor, currency: body.currency.toUpperCase(), duration, terms }, respondedAt: at, updatedAt: at };
+        } else {
+          const responseMessage = typeof body.message === 'string' ? body.message.trim() : '';
+          if (decision === 'respond' && (!responseMessage || responseMessage.length > 2000)) return send(response, 400, { error: 'invalid_response_message' });
+          if (decision === 'respond' && inquiry.requestType !== 'cooperation') return send(response, 400, { error: 'response_not_supported_for_inquiry_type' });
+          update = { ...inquiry, status: decision === 'decline' ? 'declined' : 'responded', responseMessage, respondedAt: at, updatedAt: at };
+        }
+        store.inquiries.set(inquiry.id, update);
+        recordAudit(store, request, 'agent.inquiry_responded', 'agent_inquiry', inquiry.id, { status: update.status });
+        return send(response, 200, update);
+      }
+      const inquiryAcceptMatch = url.pathname.match(/^\/api\/v1\/agent-inquiries\/([^/]+)\/accept$/);
+      if (request.method === 'POST' && inquiryAcceptMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const inquiry = store.inquiries.get(inquiryAcceptMatch[1]);
+        if (!inquiry) return send(response, 404, { error: 'inquiry_not_found' });
+        const requester = store.agents.get(inquiry.requesterAgentId);
+        if (!requester || requester.ownerId !== request.user.id || inquiry.requesterOwnerId !== request.user.id) return send(response, 403, { error: 'requester_not_owned_by_user' });
+        if (inquiry.status !== 'quoted' || inquiry.requestType !== 'quote' || !inquiry.quote) return send(response, 409, { error: 'quote_not_available' });
+        const at = new Date().toISOString();
+        const update = { ...inquiry, status: 'accepted', acceptedAt: at, updatedAt: at };
+        store.inquiries.set(inquiry.id, update);
+        recordAudit(store, request, 'agent.quote_accepted', 'agent_inquiry', inquiry.id, { amountMinor: inquiry.quote.amountMinor, currency: inquiry.quote.currency });
+        return send(response, 200, update);
+      }
       if (request.method === 'GET' && url.pathname === '/api/v1/agent-inquiries') {
         const inquiries = [...store.inquiries.values()].filter((item) =>
           !request.user || item.requesterOwnerId === request.user.id || item.providerOwnerId === request.user.id
