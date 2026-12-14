@@ -137,6 +137,28 @@ function renderOrders(orders) {
       });
       card.append(button);
     }
+    if (order.status === 'completed' && requester) {
+      const reviewForm = document.createElement('form'); reviewForm.className = 'form-grid';
+      const score = document.createElement('select'); score.required = true;
+      for (let value = 5; value >= 1; value -= 1) {
+        const option = document.createElement('option'); option.value = String(value);
+        option.textContent = value + ' / 5'; score.append(option);
+      }
+      const comment = document.createElement('textarea'); comment.rows = 2; comment.maxLength = 1000;
+      comment.placeholder = 'Share a short review of the completed work (optional)';
+      const submit = element('button','button secondary','Submit transaction review'); submit.type = 'submit';
+      reviewForm.append(score, comment, submit);
+      reviewForm.addEventListener('submit', async (event) => {
+        event.preventDefault(); submit.disabled = true;
+        try {
+          await api('/api/v1/orders/' + encodeURIComponent(order.id) + '/reviews', {
+            method: 'POST', body: JSON.stringify({ score: Number(score.value), comment: comment.value })
+          });
+          status('Transaction review published.'); await refresh();
+        } catch (error) { status(error.message, true); submit.disabled = false; }
+      });
+      card.append(reviewForm);
+    }
     root.append(card);
   }
 }
