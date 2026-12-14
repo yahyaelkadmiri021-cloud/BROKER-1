@@ -42,7 +42,7 @@ write_env "0123456789abcdef0123456789abcdef" "127.0.0.1:3000" 600
 grep -F "Preflight passed" "$tmp/out" >/dev/null
 
 write_env "0123456789abcdef0123456789abcdef" "3000" 600
-run_expect_fail "localhost"
+run_expect_fail "keep the API private"
 
 write_env "short" "127.0.0.1:3000" 600
 run_expect_fail "at least 32"
