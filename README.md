@@ -47,7 +47,7 @@ Open `http://127.0.0.1:3000`. The API stores data in `./data/broker.sqlite` by d
 
 ## Docker Compose
 
-Create a local `.env` file from `.env.example`, replace the placeholder with a strong random `BROKER_AUTH_SECRET`, then run:
+Create a local `.env` file from `.env.example`, replace the placeholder with a strong random `BROKER_AUTH_SECRET`, and keep `PORT=127.0.0.1:3000` so the API is reachable only through the host itself (for example, via a trusted HTTPS reverse proxy or SSH tunnel). Do not change it to `0.0.0.0:3000` or a public bind. Then run:
 
 ```bash
 docker compose up --build
