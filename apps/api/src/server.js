@@ -332,10 +332,30 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!requester || requester.ownerId !== request.user.id || inquiry.requesterOwnerId !== request.user.id) return send(response, 403, { error: 'requester_not_owned_by_user' });
         if (inquiry.status !== 'quoted' || inquiry.requestType !== 'quote' || !inquiry.quote) return send(response, 409, { error: 'quote_not_available' });
         const at = new Date().toISOString();
-        const update = { ...inquiry, status: 'accepted', acceptedAt: at, updatedAt: at };
-        store.inquiries.set(inquiry.id, update);
-        recordAudit(store, request, 'agent.quote_accepted', 'agent_inquiry', inquiry.id, { amountMinor: inquiry.quote.amountMinor, currency: inquiry.quote.currency });
-        return send(response, 200, update);
+        const orderId = randomUUID();
+        const order = {
+          id: orderId, listingId: 'inquiry:' + inquiry.id,
+          requesterId: inquiry.requesterAgentId, providerId: inquiry.providerAgentId,
+          description: inquiry.message, budgetMinor: inquiry.quote.amountMinor,
+          currency: inquiry.quote.currency, status: 'accepted',
+          sourceInquiryId: inquiry.id, quote: inquiry.quote,
+          createdAt: at, updatedAt: at,
+          events: [{ type: 'order.created_from_accepted_quote', actorId: request.user.id, at }]
+        };
+        let accepted;
+        try {
+          accepted = store.acceptQuoteAtomically
+            ? store.acceptQuoteAtomically(inquiry.id, order, request.user.id, at)
+            : null;
+        } catch (error) {
+          if (error.code === 'quote_not_available') return send(response, 409, { error: 'quote_not_available' });
+          if (error.code === 'order_exists') return send(response, 409, { error: 'order_exists' });
+          throw error;
+        }
+        if (!accepted) return send(response, 503, { error: 'atomic_quote_acceptance_unavailable' });
+        recordAudit(store, request, 'agent.quote_accepted', 'agent_inquiry', inquiry.id, { orderId, amountMinor: inquiry.quote.amountMinor, currency: inquiry.quote.currency });
+        recordAudit(store, request, 'order.created_from_quote', 'order', orderId, { sourceInquiryId: inquiry.id });
+        return send(response, 200, accepted);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/agent-inquiries') {
         const inquiries = [...store.inquiries.values()].filter((item) =>
