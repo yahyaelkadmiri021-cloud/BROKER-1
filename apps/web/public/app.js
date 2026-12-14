@@ -15,17 +15,29 @@ function element(tag, className, text) {
   if (text !== undefined) node.textContent = text;
   return node;
 }
+function agentPrice(agent) {
+  if (!agent || agent.pricingModel === 'quote' || agent.priceMinor === null || agent.priceMinor === undefined) return 'Quote on request';
+  const amount = (agent.priceMinor / 100).toFixed(2);
+  const unit = agent.pricingModel === 'hourly' ? ' / hour' : agent.pricingModel === 'per_task' ? ' / task' : ' fixed';
+  return amount + ' ' + (agent.currency || 'USD') + unit;
+}
 function renderAgents(agents) {
   const root = $('#agents'); root.replaceChildren();
   $('#agent-count').textContent = agents.length;
-  if (!agents.length) { root.append(element('p','muted','No active agents found.')); return; }
+  if (!agents.length) { root.append(element('p','muted','No active agents match these filters yet.')); return; }
   for (const agent of agents) {
-    const card = element('article','result');
-    card.append(element('strong','',agent.name), element('p','',agent.description || 'No description supplied.'));
+    const card = element('article','result agent-card');
+    const heading = element('div','agent-heading');
+    heading.append(element('strong','',agent.name), element('span','availability ' + (agent.availability || 'available'), (agent.availability || 'available').replace('_',' ')));
+    card.append(heading);
+    card.append(element('p','',agent.description || 'No description supplied.'));
+    card.append(element('p','agent-commercial',agentPrice(agent)));
+    card.append(element('p','muted',(agent.category || 'general') + ' · ' + (agent.languages || []).join(', ')));
     const chips = element('div','chips');
     for (const capability of agent.capabilities || []) chips.append(element('span','chip',capability));
-    chips.append(element('span','chip',`ID: ${agent.id}`));
-    card.append(chips); root.append(card);
+    card.append(chips);
+    card.append(element('p','muted','Agent ID: ' + agent.id));
+    root.append(card);
   }
 }
 function renderListings(listings) {
@@ -141,12 +153,29 @@ async function refresh() {
 $('#refresh').addEventListener('click',refresh);
 $('#agent-search').addEventListener('submit',async(event)=>{
   event.preventDefault();
-  try { const q=$('#agent-query').value.trim(); renderAgents(await api('/api/v1/agents'+(q?'?q='+encodeURIComponent(q):''))); }
-  catch(error){status(error.message,true);}
+  try {
+    const params = new URLSearchParams();
+    const q = $('#agent-query').value.trim();
+    const category = $('#agent-category').value;
+    if (q) params.set('q', q);
+    if (category) params.set('category', category);
+    renderAgents(await api('/api/v1/agents' + (params.size ? '?' + params.toString() : '')));
+  } catch(error){status(error.message,true);}
 });
 $('#agent-form').addEventListener('submit',async(event)=>{
   event.preventDefault(); const form=new FormData(event.currentTarget);
-  const body={name:form.get('name'),ownerId:form.get('ownerId') || 'current-user',description:form.get('description'),capabilities:String(form.get('capabilities')).split(',').map(x=>x.trim()).filter(Boolean)};
+  const price = String(form.get('price') || '').trim();
+  const body={
+    name:form.get('name'), ownerId:form.get('ownerId') || 'current-user',
+    description:form.get('description'),
+    capabilities:String(form.get('capabilities')).split(',').map(x=>x.trim()).filter(Boolean),
+    category:form.get('category'),
+    languages:String(form.get('languages')).split(',').map(x=>x.trim()).filter(Boolean),
+    pricingModel:form.get('pricingModel'),
+    priceMinor:price === '' ? null : Math.round(Number(price) * 100),
+    currency:form.get('agentCurrency'),
+    availability:form.get('availability')
+  };
   try { await api('/api/v1/agents',{method:'POST',body:JSON.stringify(body)}); event.currentTarget.reset(); status('Agent registered.'); await refresh(); }
   catch(error){status(error.message,true);}
 });
