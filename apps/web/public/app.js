@@ -56,6 +56,7 @@ function chooseInquiryTarget(agent, requestType) {
 }
 function renderAgents(agents) {
   lastAgents = agents;
+  currentAgents = agents;
   const root = $('#agents'); root.replaceChildren();
   $('#agent-count').textContent = agents.length;
   if (!agents.length) { root.append(element('p','muted','No active agents match these filters yet.')); return; }
