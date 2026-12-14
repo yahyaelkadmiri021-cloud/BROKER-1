@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   rmSync,
@@ -39,6 +40,8 @@ export function backupDatabase({
     source = new DatabaseSync(sourcePath);
     source.exec('PRAGMA busy_timeout = 10000');
     source.exec('VACUUM INTO ' + sqlString(targetPath));
+    // Backups contain account records and password hashes; restrict the snapshot to its owner.
+    chmodSync(targetPath, 0o600);
   } finally {
     source?.close();
   }
