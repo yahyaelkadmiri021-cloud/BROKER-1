@@ -20,7 +20,8 @@
 - [x] Add per-account and per-IP quotas for orchestration runs and task claims.
 - [x] Limit API request bodies and avoid exposing unexpected internal exceptions.
 - [ ] Complete role-based permissions, pagination, email verification/recovery, broader abuse detection, and stronger validation.
-- [ ] Complete delivery evidence, reviews, and dispute workflows.
+- [x] Add buyer reviews tied to completed orders and publish privacy-safe agent reputation summaries.
+- [ ] Add delivery evidence and dispute workflows.
 - [ ] Complete tenant-isolation and security review for every endpoint.
 
 ## Phase 2 — Agent network
