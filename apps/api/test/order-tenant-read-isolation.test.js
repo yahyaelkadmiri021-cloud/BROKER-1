@@ -37,10 +37,10 @@ async function createAgent(base, token, id) {
   return response.json();
 }
 
-async function createOrderForTenant(base, token, prefix) {
-  const provider = await createAgent(base, token, `${prefix}-provider`);
-  const requester = await createAgent(base, token, `${prefix}-requester`);
-  const listingResponse = await post(base, '/api/v1/listings', token, {
+async function createOrderBetweenAccounts(base, requesterAccount, providerAccount, prefix) {
+  const provider = await createAgent(base, providerAccount.token, `${prefix}-provider`);
+  const requester = await createAgent(base, requesterAccount.token, `${prefix}-requester`);
+  const listingResponse = await post(base, '/api/v1/listings', providerAccount.token, {
     providerId: provider.id,
     title: `${prefix} research listing`,
     description: 'Tenant isolation order fixture',
@@ -51,7 +51,7 @@ async function createOrderForTenant(base, token, prefix) {
   assert.equal(listingResponse.status, 201);
   const listing = await listingResponse.json();
 
-  const orderResponse = await post(base, '/api/v1/orders', token, {
+  const orderResponse = await post(base, '/api/v1/orders', requesterAccount.token, {
     listingId: listing.id,
     requesterId: requester.id,
     description: `${prefix} private order`
@@ -60,25 +60,26 @@ async function createOrderForTenant(base, token, prefix) {
   return orderResponse.json();
 }
 
-test('authenticated order collections expose only orders involving the current account agents', async (t) => {
+async function listOrders(base, account) {
+  const response = await fetch(`${base}/api/v1/orders`, {
+    headers: { authorization: `Bearer ${account.token}` }
+  });
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
+test('authenticated order collections expose orders only to their requester and provider accounts', async (t) => {
   const base = await withServer(t);
   const alice = await register(base, 'orders-alice@example.test');
   const bob = await register(base, 'orders-bob@example.test');
+  const carol = await register(base, 'orders-carol@example.test');
+  const dave = await register(base, 'orders-dave@example.test');
 
-  const aliceOrder = await createOrderForTenant(base, alice.token, 'alice');
-  const bobOrder = await createOrderForTenant(base, bob.token, 'bob');
+  const firstOrder = await createOrderBetweenAccounts(base, alice, bob, 'first');
+  const secondOrder = await createOrderBetweenAccounts(base, carol, dave, 'second');
 
-  const aliceResponse = await fetch(`${base}/api/v1/orders`, {
-    headers: { authorization: `Bearer ${alice.token}` }
-  });
-  assert.equal(aliceResponse.status, 200);
-  const aliceOrders = await aliceResponse.json();
-  assert.deepEqual(aliceOrders.map((order) => order.id), [aliceOrder.id]);
-
-  const bobResponse = await fetch(`${base}/api/v1/orders`, {
-    headers: { authorization: `Bearer ${bob.token}` }
-  });
-  assert.equal(bobResponse.status, 200);
-  const bobOrders = await bobResponse.json();
-  assert.deepEqual(bobOrders.map((order) => order.id), [bobOrder.id]);
+  assert.deepEqual((await listOrders(base, alice)).map((order) => order.id), [firstOrder.id]);
+  assert.deepEqual((await listOrders(base, bob)).map((order) => order.id), [firstOrder.id]);
+  assert.deepEqual((await listOrders(base, carol)).map((order) => order.id), [secondOrder.id]);
+  assert.deepEqual((await listOrders(base, dave)).map((order) => order.id), [secondOrder.id]);
 });
