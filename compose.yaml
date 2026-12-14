@@ -8,6 +8,7 @@ services:
       HOST: 0.0.0.0
       PORT: 3000
       NODE_ENV: production
+      BROKER_REQUIRE_WORKER_HEALTH: ${BROKER_REQUIRE_WORKER_HEALTH:-true}
       BROKER_DB_PATH: /app/data/broker.sqlite
       BROKER_AUTH_SECRET: ${BROKER_AUTH_SECRET:?Set BROKER_AUTH_SECRET in your environment}
       BROKER_LLM_BASE_URL: ${BROKER_LLM_BASE_URL:-https://api.openai.com/v1}
