@@ -30,3 +30,13 @@ Pass a repository directory as the optional first argument to scan another check
 5. Require an independent review and owner approval before opening a non-draft PR or changing protected branches.
 
 The scanner is a foundation, not an always-on hosted agent. A persistent worker and deployment are still separate operational requirements.
+
+## Exact-patch human approval record
+
+Validate an owner-reviewed approval record against the SHA-256 digest of the exact patch:
+
+```bash
+node scripts/autonomous-dev/validate-approval.mjs proposed-change.diff approval.json
+```
+
+The record must identify an approver, state `decision: "approved"`, match the patch digest exactly, and have a valid approval window no longer than 24 hours. This is workflow metadata only: it is not cryptographically authenticated and must be created and protected by a trusted human approval workflow. A valid result does not apply a patch, run commands, write Git objects, or deploy.
