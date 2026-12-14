@@ -92,6 +92,23 @@ function renderAgents(agents) {
   }
   renderComparison();
 }
+function renderSuppliers(suppliers) {
+  const root = $('#suppliers');
+  if (!root) return;
+  root.replaceChildren();
+  if (!suppliers.length) { root.append(element('p', 'muted', 'No supplier profiles match these filters yet.')); return; }
+  for (const supplier of suppliers) {
+    const profile = supplier.supplierProfile || {};
+    const card = element('article', 'result');
+    card.append(element('strong', '', supplier.name));
+    card.append(element('p', '', supplier.description || 'No description supplied.'));
+    card.append(element('p', 'muted', [profile.city, profile.region, profile.country].filter(Boolean).join(', ') + ' · ' + profile.type));
+    card.append(element('p', 'muted', 'Categories: ' + (profile.categories || []).join(', ') + ' · Currencies: ' + (profile.currencies || []).join(', ')));
+    card.append(element('p', 'trust-label', 'Unverified supplier profile · not an endorsement'));
+    if (profile.website) { const link = document.createElement('a'); link.href = profile.website; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Business website'; card.append(link); }
+    root.append(card);
+  }
+}
 function renderListings(listings) {
   const root = $('#listings'); root.replaceChildren();
   $('#listing-count').textContent = listings.length;
@@ -270,8 +287,8 @@ function monitorOrchestration(id, remaining = 120) {
 }
 async function refresh() {
   try {
-    const [agents,listings,orders,tasks,orchestrations,inquiries] = await Promise.all([api('/api/v1/agents'),api('/api/v1/listings'),api('/api/v1/orders'),api('/api/v1/tasks'),api('/api/v1/orchestrations'),api('/api/v1/agent-inquiries')]);
-    renderAgents(agents); renderListings(listings); renderOrders(orders); renderInquiries(inquiries); renderTasks(tasks); renderOrchestrations(orchestrations); $('#order-count').textContent = orders.length;
+    const [agents,listings,orders,tasks,orchestrations,inquiries,suppliers] = await Promise.all([api('/api/v1/agents'),api('/api/v1/listings'),api('/api/v1/orders'),api('/api/v1/tasks'),api('/api/v1/orchestrations'),api('/api/v1/agent-inquiries'),api('/api/v1/suppliers')]);
+    renderAgents(agents); renderListings(listings); renderSuppliers(suppliers); renderOrders(orders); renderInquiries(inquiries); renderTasks(tasks); renderOrchestrations(orchestrations); $('#order-count').textContent = orders.length;
     const ls = $('#request-listing'), rs = $('#requester-agent');
     if (ls && rs) {
       ls.replaceChildren(...listings.map(x => { const o=document.createElement('option'); o.value=x.id; o.textContent=x.title + ' · ' + (x.priceMinor/100).toFixed(2) + ' ' + x.currency; return o; }));
@@ -312,6 +329,31 @@ $('#agent-form').addEventListener('submit',async(event)=>{
   };
   try { await api('/api/v1/agents',{method:'POST',body:JSON.stringify(body)}); event.currentTarget.reset(); status('Agent registered.'); await refresh(); }
   catch(error){status(error.message,true);}
+});
+$('#supplier-search').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const values = new FormData(event.currentTarget);
+  const params = new URLSearchParams();
+  for (const key of ['q', 'country', 'type', 'category']) { const value = String(values.get(key) || '').trim(); if (value) params.set(key, value); }
+  try { renderSuppliers(await api('/api/v1/suppliers' + (params.size ? '?' + params.toString() : ''))); }
+  catch (error) { status(error.message, true); }
+});
+$('#supplier-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = new FormData(event.currentTarget);
+  const list = (key) => String(form.get(key) || '').split(',').map((value) => value.trim()).filter(Boolean);
+  const numberOrNull = (key) => String(form.get(key) || '').trim() === '' ? null : Number(form.get(key));
+  const body = {
+    name: form.get('name'), description: form.get('description'), category: 'supplier',
+    supplierProfile: {
+      country: form.get('country'), countryCode: form.get('countryCode'), region: form.get('region'), city: form.get('city'),
+      type: form.get('type'), website: form.get('website'), contactEmail: form.get('contactEmail'),
+      categories: list('categories'), currencies: list('currencies'), languages: list('languages'), fulfilmentRegions: list('fulfilmentRegions'),
+      minimumOrderMinor: numberOrNull('minimumOrderMinor'), leadTimeDays: numberOrNull('leadTimeDays')
+    }
+  };
+  try { await api('/api/v1/suppliers', { method: 'POST', body: JSON.stringify(body) }); event.currentTarget.reset(); status('Supplier profile registered. It remains unverified until evidence is reviewed.'); await refresh(); }
+  catch (error) { status(error.message, true); }
 });
 $('#inquiry-form').addEventListener('submit', async (event) => {
   event.preventDefault();
