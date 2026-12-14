@@ -121,7 +121,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!user || !verifyPassword(body.password, user.passwordHash)) return send(response, 401, { error: 'invalid_credentials' });
         return send(response, 200, { user: { id: user.id, email: user.email, role: user.role }, token: issueToken(user, authSecret) });
       }
-      if (requireAuth && url.pathname.startsWith('/api/v1/')) {
+      if (requireAuth && url.pathname.startsWith('/api/v1/') && !(request.method === 'GET' && url.pathname === '/api/v1/suppliers')) {
         const header = request.headers.authorization ?? '';
         const token = header.startsWith('Bearer ') ? header.slice(7) : '';
         const claims = verifyToken(token, authSecret);
