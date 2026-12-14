@@ -1,4 +1,4 @@
-import { createModelClient } from './model-client.js';
+import { createModelClient, runTaskWithModel } from './model-client.js';
 import { createMockProvider, createMultiModelRouter } from './multi-model-router.js';
 
 function positiveNumber(value) {
@@ -39,4 +39,14 @@ export function createConfiguredAiRouter({
     defaultProvider,
     maxCostUsd: budgetUsd
   });
+}
+
+export function createConfiguredTaskRunner({
+  env = process.env,
+  fetchImpl = fetch,
+  fallbackRunner = runTaskWithModel
+} = {}) {
+  const router = createConfiguredAiRouter({ env, fetchImpl });
+  if (router.defaultProvider === 'mock') return fallbackRunner;
+  return (request) => router.run(request);
 }
