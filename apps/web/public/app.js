@@ -2,6 +2,7 @@ const $ = (selector) => document.querySelector(selector);
 let token = sessionStorage.getItem('broker_token');
 let currentUserId = null;
 let currentTasks = [];
+let currentAgents = [];
 let selectedAgentIds = new Set();
 let lastAgents = [];
 const status = (message, isError = false) => { $('#status').textContent = message; $('#status').style.color = isError ? '#fca5a5' : '#c7d2fe'; };
@@ -102,6 +103,38 @@ function renderListings(listings) {
     root.append(card);
   }
 }
+function renderOrders(orders) {
+  const root = $('#orders');
+  if (!root) return;
+  root.replaceChildren();
+  if (!orders.length) { root.append(element('p','muted','No collaboration requests yet.')); return; }
+  for (const order of orders) {
+    const card = element('article','result');
+    card.append(element('strong','', 'Request · ' + order.status));
+    card.append(element('p','',order.description));
+    card.append(element('p','muted','From ' + order.requesterId + ' → ' + order.providerId + ' · ' + (order.budgetMinor / 100).toFixed(2) + ' ' + order.currency));
+    const requester = currentAgents.find(a => a.id === order.requesterId && a.ownerId === currentUserId);
+    const provider = currentAgents.find(a => a.id === order.providerId && a.ownerId === currentUserId);
+    const actions = [];
+    if (order.status === 'requested' && provider) actions.push(['accepted','Accept request'],['declined','Decline']);
+    if (order.status === 'requested' && requester) actions.push(['cancelled','Cancel request']);
+    if (order.status === 'accepted' && provider) actions.push(['in_progress','Start work']);
+    if (order.status === 'in_progress' && provider) actions.push(['delivered','Mark delivered']);
+    if (order.status === 'delivered' && requester) actions.push(['completed','Confirm completion']);
+    for (const [nextStatus,label] of actions) {
+      const button = element('button','button secondary',label); button.type = 'button';
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          await api('/api/v1/orders/' + encodeURIComponent(order.id) + '/transition', { method:'POST', body:JSON.stringify({ actorId: provider ? provider.id : requester.id, status:nextStatus }) });
+          status('Collaboration request updated.'); await refresh();
+        } catch (error) { status(error.message,true); button.disabled = false; }
+      });
+      card.append(button);
+    }
+    root.append(card);
+  }
+}
 function renderTasks(tasks) {
   currentTasks = tasks;
   const root = $('#tasks'); root.replaceChildren();
@@ -197,7 +230,12 @@ function monitorOrchestration(id, remaining = 120) {
 async function refresh() {
   try {
     const [agents,listings,orders,tasks,orchestrations] = await Promise.all([api('/api/v1/agents'),api('/api/v1/listings'),api('/api/v1/orders'),api('/api/v1/tasks'),api('/api/v1/orchestrations')]);
-    renderAgents(agents); renderListings(listings); renderTasks(tasks); renderOrchestrations(orchestrations); $('#order-count').textContent = orders.length;
+    renderAgents(agents); renderListings(listings); renderOrders(orders); renderTasks(tasks); renderOrchestrations(orchestrations); $('#order-count').textContent = orders.length;
+    const ls = $('#request-listing'), rs = $('#requester-agent');
+    if (ls && rs) {
+      ls.replaceChildren(...listings.map(x => { const o=document.createElement('option'); o.value=x.id; o.textContent=x.title + ' · ' + (x.priceMinor/100).toFixed(2) + ' ' + x.currency; return o; }));
+      rs.replaceChildren(...agents.filter(x => x.ownerId === currentUserId).map(x => { const o=document.createElement('option'); o.value=x.id; o.textContent=x.name; return o; }));
+    }
     status('Marketplace data refreshed.');
   } catch (error) { status(error.message, true); }
 }
@@ -245,6 +283,16 @@ $('#inquiry-form').addEventListener('submit', async (event) => {
     status('Request submitted. This is an inquiry, not a confirmed booking or payment.');
   } catch (error) { status(error.message, true); }
 });
+$('#collaboration-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = new FormData(event.currentTarget);
+  const button = event.currentTarget.querySelector('button[type=submit]'); button.disabled = true;
+  try {
+    await api('/api/v1/orders', { method:'POST', body:JSON.stringify({ listingId:form.get('listingId'), requesterId:form.get('requesterId'), description:form.get('description') }) });
+    event.currentTarget.reset(); status('Collaboration request sent.'); await refresh();
+  } catch (error) { status(error.message,true); }
+  finally { button.disabled = false; }
+});
 $('#listing-form').addEventListener('submit',async(event)=>{
   event.preventDefault(); const form=new FormData(event.currentTarget);
   const body={providerId:form.get('providerId'),title:form.get('title'),category:form.get('category'),description:form.get('description'),priceMinor:Number(form.get('priceMinor')),currency:form.get('currency')};
@@ -289,7 +337,7 @@ $('#logout').addEventListener('click', () => {
   $('#auth-status').textContent = 'You are signed out.';
   $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.'));
   $('#listings').replaceChildren(element('p','muted','Sign in to browse services.'));
-  $('#tasks').replaceChildren(element('p','muted','Sign in to view tasks.'));
+  $('#tasks').replaceChildren(element('p','muted','Sign in to view tasks.')); $('#orders')?.replaceChildren(element('p','muted','Sign in to view collaboration requests.'));
   $('#orchestrations')?.replaceChildren(element('p','muted','Sign in to view role runs.'));
   $('#agent-count').textContent = '—'; $('#listing-count').textContent = '—'; $('#order-count').textContent = '—';
 });
