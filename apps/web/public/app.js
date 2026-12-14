@@ -135,6 +135,46 @@ function renderOrders(orders) {
     root.append(card);
   }
 }
+function renderInquiries(inquiries) {
+  const root = $('#inquiries'); if (!root) return; root.replaceChildren();
+  if (!inquiries.length) { root.append(element('p','muted','No quote or cooperation inquiries yet.')); return; }
+  for (const inquiry of inquiries) {
+    const card = element('article','result');
+    card.append(element('strong','',inquiry.requestType.toUpperCase() + ' · ' + inquiry.status));
+    card.append(element('p','',inquiry.message));
+    card.append(element('p','muted','Requester: ' + inquiry.requesterAgentId + ' · Provider: ' + inquiry.providerAgentId));
+    const provider = currentAgents.find(a => a.id === inquiry.providerAgentId && a.ownerId === currentUserId);
+    const requester = currentAgents.find(a => a.id === inquiry.requesterAgentId && a.ownerId === currentUserId);
+    if (inquiry.quote) {
+      card.append(element('p','agent-commercial','Offer: ' + (inquiry.quote.amountMinor/100).toFixed(2) + ' ' + inquiry.quote.currency + ' · ' + inquiry.quote.duration));
+      if (inquiry.quote.terms) card.append(element('p','muted','Terms: ' + inquiry.quote.terms));
+    }
+    if (inquiry.responseMessage) card.append(element('p','',inquiry.responseMessage));
+    if (inquiry.status === 'submitted' && provider) {
+      if (inquiry.requestType === 'quote') {
+        const form = document.createElement('form'); form.className='form-grid';
+        const amount = document.createElement('input'); amount.type='number'; amount.min='0'; amount.step='1'; amount.required=true; amount.placeholder='Amount in minor units';
+        const currency = document.createElement('input'); currency.value='USD'; currency.maxLength=3; currency.required=true; currency.placeholder='Currency';
+        const duration = document.createElement('input'); duration.required=true; duration.maxLength=120; duration.placeholder='Delivery time / duration';
+        const terms = document.createElement('textarea'); terms.maxLength=2000; terms.rows=2; terms.placeholder='Quote terms and exclusions';
+        const send = element('button','button','Send quote'); send.type='submit';
+        form.append(amount,currency,duration,terms,send);
+        form.addEventListener('submit',async event=>{event.preventDefault();send.disabled=true;try{await api('/api/v1/agent-inquiries/'+encodeURIComponent(inquiry.id)+'/respond',{method:'POST',body:JSON.stringify({decision:'quote',amountMinor:Number(amount.value),currency:currency.value,duration:duration.value,terms:terms.value})});status('Quote sent.');await refresh();}catch(error){status(error.message,true);send.disabled=false;}});
+        card.append(form);
+      } else {
+        const respond = element('button','button secondary','Accept cooperation request'); respond.type='button';
+        respond.addEventListener('click',async()=>{respond.disabled=true;try{await api('/api/v1/agent-inquiries/'+encodeURIComponent(inquiry.id)+'/respond',{method:'POST',body:JSON.stringify({decision:'respond',message:'Cooperation request accepted. Please coordinate scope and delivery details.'})});await refresh();}catch(error){status(error.message,true);respond.disabled=false;}}); card.append(respond);
+      }
+      const decline = element('button','button secondary','Decline'); decline.type='button';
+      decline.addEventListener('click',async()=>{decline.disabled=true;try{await api('/api/v1/agent-inquiries/'+encodeURIComponent(inquiry.id)+'/respond',{method:'POST',body:JSON.stringify({decision:'decline'})});await refresh();}catch(error){status(error.message,true);decline.disabled=false;}}); card.append(decline);
+    }
+    if (inquiry.status === 'quoted' && requester) {
+      const accept = element('button','button','Accept quote'); accept.type='button';
+      accept.addEventListener('click',async()=>{accept.disabled=true;try{await api('/api/v1/agent-inquiries/'+encodeURIComponent(inquiry.id)+'/accept',{method:'POST',body:JSON.stringify({})});status('Quote accepted. Coordinate fulfilment with the provider; no payment was made.');await refresh();}catch(error){status(error.message,true);accept.disabled=false;}}); card.append(accept);
+    }
+    root.append(card);
+  }
+}
 function renderTasks(tasks) {
   currentTasks = tasks;
   const root = $('#tasks'); root.replaceChildren();
@@ -229,8 +269,8 @@ function monitorOrchestration(id, remaining = 120) {
 }
 async function refresh() {
   try {
-    const [agents,listings,orders,tasks,orchestrations] = await Promise.all([api('/api/v1/agents'),api('/api/v1/listings'),api('/api/v1/orders'),api('/api/v1/tasks'),api('/api/v1/orchestrations')]);
-    renderAgents(agents); renderListings(listings); renderOrders(orders); renderTasks(tasks); renderOrchestrations(orchestrations); $('#order-count').textContent = orders.length;
+    const [agents,listings,orders,tasks,orchestrations,inquiries] = await Promise.all([api('/api/v1/agents'),api('/api/v1/listings'),api('/api/v1/orders'),api('/api/v1/tasks'),api('/api/v1/orchestrations'),api('/api/v1/agent-inquiries')]);
+    renderAgents(agents); renderListings(listings); renderOrders(orders); renderInquiries(inquiries); renderTasks(tasks); renderOrchestrations(orchestrations); $('#order-count').textContent = orders.length;
     const ls = $('#request-listing'), rs = $('#requester-agent');
     if (ls && rs) {
       ls.replaceChildren(...listings.map(x => { const o=document.createElement('option'); o.value=x.id; o.textContent=x.title + ' · ' + (x.priceMinor/100).toFixed(2) + ' ' + x.currency; return o; }));
@@ -338,11 +378,11 @@ $('#logout').addEventListener('click', () => {
   $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.'));
   $('#listings').replaceChildren(element('p','muted','Sign in to browse services.'));
   $('#tasks').replaceChildren(element('p','muted','Sign in to view tasks.')); $('#orders')?.replaceChildren(element('p','muted','Sign in to view collaboration requests.'));
-  $('#orchestrations')?.replaceChildren(element('p','muted','Sign in to view role runs.'));
+  $('#orchestrations')?.replaceChildren(element('p','muted','Sign in to view role runs.')); $('#inquiries')?.replaceChildren(element('p','muted','Sign in to view quote requests.'));
   $('#agent-count').textContent = '—'; $('#listing-count').textContent = '—'; $('#order-count').textContent = '—';
 });
 async function initialize() {
-  if (!token) { $('#auth-status').textContent = 'Sign in or create an account to access the marketplace.'; $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.')); $('#listings').replaceChildren(element('p','muted','Sign in to browse services.')); $('#tasks').replaceChildren(element('p','muted','Sign in to view tasks.')); return; }
+  if (!token) { $('#auth-status').textContent = 'Sign in or create an account to access the marketplace.'; $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.')); $('#listings').replaceChildren(element('p','muted','Sign in to browse services.')); $('#tasks').replaceChildren(element('p','muted','Sign in to view tasks.')); $('#inquiries')?.replaceChildren(element('p','muted','Sign in to view quote requests.')); return; }
   try { const user = await api('/api/v1/auth/me'); currentUserId = user.id; $('#auth-status').textContent = 'Signed in as ' + user.email; $('#auth-form').hidden = true; $('#logout').hidden = false; await refresh(); }
   catch { token = null; sessionStorage.removeItem('broker_token'); $('#auth-status').textContent = 'Your session expired. Please sign in again.'; }
 }
