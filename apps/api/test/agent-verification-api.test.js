@@ -92,7 +92,7 @@ test('agent verification is owner-requested and restricted to configured adminis
 
 test('agent verification rejects invalid decisions and duplicate pending requests', async (t) => {
   const base = await withServer(t);
-  const adminToken = await register(base, 'admin@example.test');
+  const adminToken = await login(base, 'admin@example.test');
   const ownerToken = await register(base, 'owner2@example.test');
   const headers = { authorization: 'Bearer ' + ownerToken, 'content-type': 'application/json' };
   const created = await fetch(base + '/api/v1/agents', {
