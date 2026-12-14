@@ -205,3 +205,48 @@ test('a worker that loses its lease cannot overwrite the next worker state', asy
   assert.equal(first.tasks.get('task-1').result, undefined);
   assert.equal(second.releaseTaskLease('task-1', 'worker-2'), true);
 });
+
+
+test('a scheduled retry survives a worker process restart without running early', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-retry-restart-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  let store = createStore({ dbPath });
+  t.after(() => store?.close());
+  store.agents.set('agent-1', { id: 'agent-1', status: 'active', ownerId: 'task-owner', capabilities: ['research'] });
+  addTask(store);
+  let clock = Date.UTC(2026, 0, 1);
+  const options = { now: () => clock, retryBaseMs: 250, maxAttempts: 3 };
+
+  const first = await runAssignedTasks(store, async () => {
+    const error = new Error('temporary provider outage');
+    error.retryable = true;
+    error.code = 'provider_http_503';
+    throw error;
+  }, 'worker-before-restart', options);
+  assert.equal(first[0].status, 'retry_scheduled');
+  const dueAt = Date.parse(store.tasks.get('task-1').nextAttemptAt);
+  assert.equal(dueAt, clock + 250);
+
+  store.close();
+  store = createStore({ dbPath });
+  store.refresh('agents', 'tasks');
+  assert.equal(store.tasks.get('task-1').status, 'assigned');
+  assert.equal(store.tasks.get('task-1').attemptCount, 1);
+  assert.equal(Date.parse(store.tasks.get('task-1').nextAttemptAt), dueAt);
+
+  const beforeDue = await runAssignedTasks(store, async () => {
+    assert.fail('task must not execute before its persisted retry time');
+  }, 'worker-after-restart-early', options);
+  assert.deepEqual(beforeDue, []);
+
+  clock = dueAt;
+  const afterDue = await runAssignedTasks(store, async () => ({
+    content: 'Recovered after restart', model: 'test-model', provider: 'test'
+  }), 'worker-after-restart', options);
+  assert.deepEqual(afterDue, [{
+    taskId: 'task-1', status: 'completed', attemptCount: 2
+  }]);
+  assert.equal(store.tasks.get('task-1').result.content, 'Recovered after restart');
+  assert.equal(store.tasks.get('task-1').nextAttemptAt, undefined);
+});
