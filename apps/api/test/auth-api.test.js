@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApiServer } from '../src/server.js';
 import { createStore } from '../src/store.js';
+import { hashPassword } from '../src/auth.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -145,4 +146,71 @@ test('concurrent registrations for one email create only one account across API 
   assert.deepEqual(responses.map((response) => response.status).sort(), [201, 409]);
   stores[0].refresh('users');
   assert.equal([...stores[0].users.values()].filter((user) => user.email === 'same-account@example.test').length, 1);
+});
+
+
+test('agent identity verification is owner-requested and admin-approved only', async (t) => {
+  const store = createStore();
+  const secret = 'verification-test-secret-with-more-than-32-characters';
+  const adminUserId = 'configured-platform-admin-id';
+  store.users.set(adminUserId, { id: adminUserId, email: 'trust-admin@example.test', passwordHash: hashPassword('strong-password-12345'), role: 'member', createdAt: new Date().toISOString() });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret, adminUserIds: adminUserId });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    store.close();
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (path, body, token) => fetch(base + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
+    body: JSON.stringify(body)
+  });
+  const register = async (email) => {
+    const response = await post('/api/v1/auth/register', { email, password: 'strong-password-12345' });
+    assert.equal(response.status, 201);
+    return response.json();
+  };
+
+  const owner = await register('agent-owner@example.test');
+  const adminLogin = await post('/api/v1/auth/login', { email: 'trust-admin@example.test', password: 'strong-password-12345' });
+  assert.equal(adminLogin.status, 200);
+  const admin = await adminLogin.json();
+  assert.equal(admin.user.role, 'admin');
+  assert.equal(owner.user.role, 'member');
+
+  const created = await post('/api/v1/agents', {
+    name: 'Verification candidate', category: 'research', capabilities: ['research']
+  }, owner.token);
+  assert.equal(created.status, 201);
+  const agent = await created.json();
+  assert.equal(agent.verificationStatus, 'unverified');
+
+  const forged = await post(`/api/v1/admin/agents/${agent.id}/verification`, { status: 'verified' }, owner.token);
+  assert.equal(forged.status, 403);
+
+  const request = await post(`/api/v1/agents/${agent.id}/verification-requests`, { reason: 'Business registration available for review.' }, owner.token);
+  assert.equal(request.status, 202);
+  assert.equal((await request.json()).verificationStatus, 'pending');
+
+  const pendingForMember = await fetch(base + '/api/v1/admin/agent-verifications', {
+    headers: { authorization: 'Bearer ' + owner.token }
+  });
+  assert.equal(pendingForMember.status, 403);
+
+  const queue = await fetch(base + '/api/v1/admin/agent-verifications', {
+    headers: { authorization: 'Bearer ' + admin.token }
+  });
+  assert.equal(queue.status, 200);
+  assert.equal((await queue.json()).some((item) => item.id === agent.id), true);
+
+  const approved = await post(`/api/v1/admin/agents/${agent.id}/verification`, { status: 'verified', note: 'Reviewed by platform administrator.' }, admin.token);
+  assert.equal(approved.status, 200);
+  assert.equal((await approved.json()).verificationStatus, 'verified');
+
+  const reputation = await fetch(base + `/api/v1/agents/${agent.id}/reputation`);
+  assert.equal(reputation.status, 200);
+  assert.equal((await reputation.json()).identityStatus, 'verified');
+  const duplicateRequest = await post(`/api/v1/agents/${agent.id}/verification-requests`, {}, owner.token);
+  assert.equal(duplicateRequest.status, 409);
 });

@@ -71,7 +71,9 @@ async function readJson(request) {
   }
   return raw ? JSON.parse(raw) : {};
 }
-export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner = createConfiguredTaskRunner(), aiRouter = createConfiguredAiRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
+export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, adminUserIds = process.env.BROKER_ADMIN_USER_IDS ?? '', modelRunner = createConfiguredTaskRunner(), aiRouter = createConfiguredAiRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
+  const configuredAdminUserIds = new Set(String(adminUserIds).split(',').map((value) => value.trim()).filter(Boolean));
+  const isAdmin = (user) => Boolean(user && configuredAdminUserIds.has(user.id));
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
@@ -119,7 +121,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (enforceRateLimit(store, request, response, 'auth-login-pair', 8, 15 * 60 * 1000, email)) return;
         const user = [...store.users.values()].find((item) => item.email === email);
         if (!user || !verifyPassword(body.password, user.passwordHash)) return send(response, 401, { error: 'invalid_credentials' });
-        return send(response, 200, { user: { id: user.id, email: user.email, role: user.role }, token: issueToken(user, authSecret) });
+        return send(response, 200, { user: { id: user.id, email: user.email, role: isAdmin(user) ? 'admin' : 'member' }, token: issueToken(user, authSecret) });
       }
       const publicMarketplaceRead = request.method === 'GET' && (url.pathname === '/api/v1/suppliers' || /^\/api\/v1\/agents\/[^/]+\/reputation$/.test(url.pathname));
       if (requireAuth && url.pathname.startsWith('/api/v1/') && !publicMarketplaceRead) {
@@ -128,11 +130,11 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const claims = verifyToken(token, authSecret);
         const user = claims ? store.users.get(claims.sub) : null;
         if (!user) return send(response, 401, { error: 'authentication_required' });
-        request.user = user;
+        request.user = isAdmin(user) ? { ...user, role: 'admin' } : user;
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/auth/me') {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
-        return send(response, 200, { id: request.user.id, email: request.user.email, role: request.user.role });
+        return send(response, 200, { id: request.user.id, email: request.user.email, role: isAdmin(request.user) ? 'admin' : 'member' });
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/audit') {
         const events = [...store.audit.values()].filter((event) => !request.user || event.userId === request.user.id).slice(-200).reverse();
@@ -268,7 +270,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const body = await readJson(request);
         if (body.id === ORCHESTRATION_AGENT_ID) return send(response, 400, { error: 'reserved_agent_id' });
         try {
-          const agent = createAgent({ ...body, ownerId: request.user.id, id: body.id ?? randomUUID(), supplierProfile: body.supplierProfile });
+          const agent = { ...createAgent({ ...body, ownerId: request.user.id, id: body.id ?? randomUUID(), supplierProfile: body.supplierProfile }), verificationStatus: 'unverified' };
           if (!agent.supplierProfile) return send(response, 400, { error: 'supplier_profile_required' });
           const inserted = store.insertUnique ? store.insertUnique('agents', agent.id, agent) : !store.agents.has(agent.id) && (store.agents.set(agent.id, agent), true);
           if (!inserted) return send(response, 409, { error: 'supplier_exists' });
@@ -282,13 +284,51 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       if (request.method === 'POST' && url.pathname === '/api/v1/agents') {
         const body = await readJson(request);
         if (body.id === ORCHESTRATION_AGENT_ID) return send(response, 400, { error: 'reserved_agent_id' });
-        const agent = createAgent({ ...body, ownerId: request.user?.id ?? body.ownerId, id: body.id ?? randomUUID() });
+        const agent = { ...createAgent({ ...body, ownerId: request.user?.id ?? body.ownerId, id: body.id ?? randomUUID() }), verificationStatus: 'unverified' };
         const agentInserted = store.insertUnique
           ? store.insertUnique('agents', agent.id, agent)
           : !store.agents.has(agent.id) && (store.agents.set(agent.id, agent), true);
         if (!agentInserted) return send(response, 409, { error: 'agent_exists' });
         recordAudit(store, request, 'agent.created', 'agent', agent.id, { capabilities: agent.capabilities });
         return send(response, 201, agent);
+      }
+      const verificationRequestMatch = url.pathname.match(/^\/api\/v1\/agents\/([^/]+)\/verification-requests$/);
+      if (request.method === 'POST' && verificationRequestMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const agent = store.agents.get(verificationRequestMatch[1]);
+        if (!agent || agent.id === ORCHESTRATION_AGENT_ID) return send(response, 404, { error: 'agent_not_found' });
+        if (agent.ownerId !== request.user.id) return send(response, 403, { error: 'agent_not_owned_by_user' });
+        if (['pending', 'verified', 'suspended'].includes(agent.verificationStatus)) return send(response, 409, { error: 'verification_request_not_allowed', status: agent.verificationStatus });
+        const body = await readJson(request);
+        const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 500) : '';
+        const updated = { ...agent, verificationStatus: 'pending', verificationRequestedAt: new Date().toISOString(), verificationReason: reason };
+        store.agents.set(agent.id, updated);
+        recordAudit(store, request, 'agent.verification_requested', 'agent', agent.id);
+        return send(response, 202, { agentId: agent.id, verificationStatus: updated.verificationStatus, requestedAt: updated.verificationRequestedAt });
+      }
+      if (request.method === 'GET' && url.pathname === '/api/v1/admin/agent-verifications') {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        if (!isAdmin(request.user)) return send(response, 403, { error: 'admin_required' });
+        const pending = [...store.agents.values()].filter((agent) => agent.verificationStatus === 'pending').map((agent) => ({
+          id: agent.id, name: agent.name, ownerId: agent.ownerId, category: agent.category,
+          requestedAt: agent.verificationRequestedAt, reason: agent.verificationReason ?? ''
+        }));
+        return send(response, 200, pending);
+      }
+      const adminVerificationMatch = url.pathname.match(/^\/api\/v1\/admin\/agents\/([^/]+)\/verification$/);
+      if (request.method === 'POST' && adminVerificationMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        if (!isAdmin(request.user)) return send(response, 403, { error: 'admin_required' });
+        const agent = store.agents.get(adminVerificationMatch[1]);
+        if (!agent || agent.id === ORCHESTRATION_AGENT_ID) return send(response, 404, { error: 'agent_not_found' });
+        const body = await readJson(request);
+        if (!['verified', 'rejected', 'suspended'].includes(body.status)) return send(response, 400, { error: 'invalid_verification_status' });
+        if (agent.verificationStatus !== 'pending' && body.status !== 'suspended') return send(response, 409, { error: 'verification_not_pending' });
+        const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
+        const updated = { ...agent, verificationStatus: body.status, verificationReviewedAt: new Date().toISOString(), verificationReviewedBy: request.user.id, verificationNote: note };
+        store.agents.set(agent.id, updated);
+        recordAudit(store, request, 'agent.verification_' + body.status, 'agent', agent.id, { note });
+        return send(response, 200, { agentId: agent.id, verificationStatus: updated.verificationStatus, reviewedAt: updated.verificationReviewedAt });
       }
       const agentReputationMatch = url.pathname.match(/^\/api\/v1\/agents\/([^/]+)\/reputation$/);
       if (request.method === 'GET' && agentReputationMatch) {
@@ -299,7 +339,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const completedOrders = [...store.orders.values()].filter((order) => order.providerId === agentId && order.status === 'completed').length;
         const averageScore = reviews.length ? Math.round((reviews.reduce((sum, item) => sum + item.score, 0) / reviews.length) * 100) / 100 : null;
         return send(response, 200, {
-          agentId, identityStatus: 'unverified', commercialStatus: 'profile_only',
+          agentId, identityStatus: agent.verificationStatus ?? 'unverified', commercialStatus: 'profile_only',
           completedOrders, reviewCount: reviews.length, averageScore,
           reviews: reviews.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20)
             .map((item) => ({ score: item.score, comment: item.comment, createdAt: item.createdAt }))
@@ -346,7 +386,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           const reviews = [...store.reviews.values()].filter((item) => item.providerAgentId === agent.id && item.status === 'published');
           const completedOrders = [...store.orders.values()].filter((order) => order.providerId === agent.id && order.status === 'completed').length;
           return { ...agent, reputation: {
-            identityStatus: 'unverified', completedOrders, reviewCount: reviews.length,
+            identityStatus: agent.verificationStatus ?? 'unverified', completedOrders, reviewCount: reviews.length,
             averageScore: reviews.length ? Math.round((reviews.reduce((sum, item) => sum + item.score, 0) / reviews.length) * 100) / 100 : null
           }};
         });

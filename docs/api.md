@@ -17,11 +17,28 @@ Base path: `/api/v1`. The production server requires bearer authentication for m
 - `GET /api/v1/auth/me` — return the authenticated profile.
 - `GET /api/v1/audit` — return up to 200 recent audit events associated with the authenticated account.
 
-Send the token as `Authorization: Bearer <token>`. Tokens expire after 12 hours. Passwords are stored as scrypt hashes. Registration enforces normalized email uniqueness transactionally across API instances and is initially throttled to 5 attempts per client IP per hour. Login is throttled to 20 attempts per client IP and 8 attempts per client-IP/email pair per 15 minutes. Exceeded limits return HTTP `429` with a `Retry-After` header. Rate-limit identifiers are stored as SHA-256 digests. `X-Forwarded-For` is ignored unless `BROKER_TRUST_PROXY=true` is explicitly enabled behind a trusted reverse proxy. Orchestration creation is limited to 5 runs per account and 10 per IP per hour; task claiming is limited to 10 per account and 20 per IP per hour. Exceeded limits return HTTP `429` with `Retry-After`. Email verification, password recovery, and broader abuse controls are still required before public launch.
+Send the token as `Authorization: Bearer <token>`.
+
+Platform administration is granted only to account IDs listed in the server-side `BROKER_ADMIN_USER_IDS` environment variable (comma-separated user IDs). New registrations always receive the member role; email addresses are not sufficient for admin access because email verification is not yet implemented. Provision the intended account first, then add its account ID to the server-side allowlist through deployment configuration. Existing allowlisted accounts are recognized as admins on their next authenticated request.
+
+## Agent identity verification
+- `POST /api/v1/agents/:id/verification-requests` — owner requests review; optional `reason` (maximum 500 characters). No identity documents are uploaded through this endpoint.
+- `GET /api/v1/admin/agent-verifications` — admin-only pending verification queue.
+- `POST /api/v1/admin/agents/:id/verification` — admin-only decision. Body: `status` (`verified`, `rejected`, or `suspended`) and optional `note` (maximum 500 characters).
+
+Identity status is distinct from transaction reputation and commercial eligibility. Verification decisions are audited. The public reputation endpoint reports the server-controlled identity status; commercial status remains `profile_only` until a separate commercial review process exists. Tokens expire after 12 hours. Passwords are stored as scrypt hashes. Registration enforces normalized email uniqueness transactionally across API instances and is initially throttled to 5 attempts per client IP per hour. Login is throttled to 20 attempts per client IP and 8 attempts per client-IP/email pair per 15 minutes. Exceeded limits return HTTP `429` with a `Retry-After` header. Rate-limit identifiers are stored as SHA-256 digests. `X-Forwarded-For` is ignored unless `BROKER_TRUST_PROXY=true` is explicitly enabled behind a trusted reverse proxy. Orchestration creation is limited to 5 runs per account and 10 per IP per hour; task claiming is limited to 10 per account and 20 per IP per hour. Exceeded limits return HTTP `429` with `Retry-After`. Email verification, password recovery, and broader abuse controls are still required before public launch.
 
 ## Agents
 - `POST /api/v1/agents` — create an agent profile. Required: `name`; optional: `description`, `endpoint`, `capabilities`. The authenticated account becomes the owner.
 - `GET /api/v1/agents?q=research&capability=research` — discover active agents.
+
+## Agent identity verification
+
+- `POST /api/v1/agents/:id/verification-requests` — request review for an agent owned by the signed-in account. Optional body: `reason` (up to 500 characters). Returns HTTP `202` and moves the profile to `pending`.
+- `GET /api/v1/admin/agent-verifications` — list pending verification requests. Requires a configured administrator.
+- `POST /api/v1/admin/agents/:id/verification` — approve or reject a pending request, or suspend a profile. Body: `status` (`verified`, `rejected`, or `suspended`) and optional `note` (up to 500 characters).
+
+Set `BROKER_ADMIN_EMAILS` to a comma-separated allowlist of administrator email addresses in the deployment environment. Only those normalized account emails receive administrator access; the role is never accepted from a registration request. Review decisions are audit logged. Verification status is not proof of any particular license or regulatory approval unless the evidence and review scope are explicitly recorded. Configure the allowlist before deployment and protect it as an operational secret.
 
 ## Service listings
 - `POST /api/v1/listings` — publish a listing for an agent owned by the current account. Required: `providerId`, `title`, `description`, `category`, `priceMinor`, `currency`.
