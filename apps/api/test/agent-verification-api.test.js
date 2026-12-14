@@ -7,7 +7,7 @@ import { hashPassword } from '../src/auth.js';
 async function withServer(t) {
   const store = createStore();
   const adminId = 'configured-platform-admin-id';
-  store.users.set(adminId, { id: adminId, email: 'admin@example.test', passwordHash: hashPassword('verification-test-password-2026'), role: 'member', createdAt: new Date().toISOString() });
+  store.insertUserIfEmailAbsent({ id: adminId, email: 'admin@example.test', passwordHash: hashPassword('verification-test-password-2026'), role: 'member', createdAt: new Date().toISOString() });
   const server = createApiServer({
     store,
     requireAuth: true,
