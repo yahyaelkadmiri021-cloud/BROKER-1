@@ -111,6 +111,12 @@ function renderSuppliers(suppliers) {
     card.append(element('p', 'muted', 'Categories: ' + (profile.categories || []).join(', ') + ' · Currencies: ' + (profile.currencies || []).join(', ')));
     card.append(element('p', 'trust-label', 'Unverified supplier profile · not an endorsement'));
     if (profile.website) { const link = document.createElement('a'); link.href = profile.website; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Business website'; card.append(link); }
+    const actions = element('div', 'agent-actions');
+    const quote = element('button', 'button secondary', 'Request a quote');
+    quote.type = 'button';
+    quote.addEventListener('click', () => chooseInquiryTarget(supplier, 'quote'));
+    actions.append(quote);
+    card.append(actions);
     root.append(card);
   }
 }
@@ -380,7 +386,7 @@ $('#supplier-search').addEventListener('submit', async (event) => {
   event.preventDefault();
   const values = new FormData(event.currentTarget);
   const params = new URLSearchParams();
-  for (const key of ['q', 'country', 'type', 'category']) { const value = String(values.get(key) || '').trim(); if (value) params.set(key, value); }
+  for (const key of ['q', 'country', 'type', 'category', 'currency']) { const value = String(values.get(key) || '').trim(); if (value) params.set(key, value); }
   try { renderSuppliers(await api('/api/v1/suppliers' + (params.size ? '?' + params.toString() : ''))); }
   catch (error) { status(error.message, true); }
 });
