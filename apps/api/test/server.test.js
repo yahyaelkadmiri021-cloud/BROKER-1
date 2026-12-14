@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createApiServer } from '../src/server.js';
 
 test('health endpoint returns service status', async (t) => {
@@ -187,4 +190,41 @@ test('live health remains independent from worker readiness', async (t) => {
   const response = await fetch(`http://127.0.0.1:${server.address().port}/health/live`);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: 'ok', service: 'broker-api' });
+});
+
+
+test('API and a separate worker SQLite connection share readiness heartbeats', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const directory = await mkdtemp(join(tmpdir(), 'broker-shared-readiness-'));
+  const dbPath = join(directory, 'broker.sqlite');
+  const previous = process.env.BROKER_REQUIRE_WORKER_HEALTH;
+  process.env.BROKER_REQUIRE_WORKER_HEALTH = 'true';
+  const apiStore = createStore({ dbPath });
+  const workerStore = createStore({ dbPath });
+  const server = createApiServer({ store: apiStore });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(async () => {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    workerStore.stopWorker('separate-readiness-worker');
+    workerStore.close();
+    apiStore.close();
+    await rm(directory, { recursive: true, force: true });
+    if (previous === undefined) delete process.env.BROKER_REQUIRE_WORKER_HEALTH;
+    else process.env.BROKER_REQUIRE_WORKER_HEALTH = previous;
+  });
+
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const before = await fetch(base + '/health');
+  assert.equal(before.status, 503);
+
+  workerStore.startWorker('separate-readiness-worker');
+  workerStore.heartbeatWorker('separate-readiness-worker');
+
+  const after = await fetch(base + '/health');
+  assert.equal(after.status, 200);
+  const health = await after.json();
+  assert.equal(health.workers.activeCount, 1);
 });
