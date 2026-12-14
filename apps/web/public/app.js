@@ -42,7 +42,10 @@ function renderComparison() {
     item.append(element('span', 'muted', 'Specialty: ' + (agent.category || 'general')));
     item.append(element('span', 'muted', 'Price: ' + agentPrice(agent)));
     item.append(element('span', 'muted', 'Availability: ' + (agent.availability || 'unknown')));
-    item.append(element('span', 'trust-label', 'Unverified profile · not an endorsement'));
+    const reputation = agent.reputation || {};
+    item.append(element('span', 'muted', 'Rating: ' + (reputation.averageScore === null || reputation.averageScore === undefined ? 'No reviews' : reputation.averageScore + '/5') + ' (' + (reputation.reviewCount || 0) + ')'));
+    item.append(element('span', 'muted', 'Completed transactions: ' + (reputation.completedTransactions || 0)));
+    item.append(element('span', 'trust-label', 'Identity unverified · profile only'));
     table.append(item);
   }
   panel.append(table);
@@ -71,7 +74,9 @@ function renderAgents(agents) {
     for (const capability of agent.capabilities || []) chips.append(element('span','chip',capability));
     card.append(chips);
     card.append(element('p','muted','Agent ID: ' + agent.id));
-    card.append(element('p','trust-label','Unverified profile · commercial status not verified'));
+    const reputation = agent.reputation || {};
+    card.append(element('p','trust-label','Identity unverified · commercial status not verified'));
+    card.append(element('p','muted', 'Reputation: ' + (reputation.averageScore === null || reputation.averageScore === undefined ? 'No verified reviews' : reputation.averageScore + '/5 from ' + reputation.reviewCount + ' review(s)') + ' · ' + (reputation.completedTransactions || 0) + ' completed transaction(s)'));
     if (agent.responseTime) card.append(element('p','muted','Response time: ' + agent.responseTime));
     if (agent.terms) card.append(element('p','muted','Terms: ' + agent.terms));
     const actions = element('div', 'agent-actions');
