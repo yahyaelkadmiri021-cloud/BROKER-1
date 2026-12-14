@@ -30,7 +30,7 @@ the Vercel account and project limits.
 3. Run the repeatable local validation:
 
    ```bash
-   ./scripts/cloud-workspace-check.sh
+   bash scripts/cloud-workspace-check.sh
    ```
 
 The script checks the Node.js major version, installs workspace dependencies, and
