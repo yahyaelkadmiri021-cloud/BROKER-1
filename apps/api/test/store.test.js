@@ -316,3 +316,42 @@ test('worker heartbeat is shared across store instances and detects stale worker
   second.stopWorker('worker-health-1', new Date(base + 41000).toISOString());
   assert.equal(first.getWorkerHealth({ now: base + 42000 }).activeCount, 0);
 });
+
+
+test('order transitions are atomic across persistent store instances and reject stale concurrent transitions', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-atomic-order-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  t.after(() => { first.close(); second.close(); });
+  first.orders.set('order-1', {
+    id: 'order-1', requesterId: 'requester-1', providerId: 'provider-1',
+    status: 'delivered', events: []
+  });
+  const completed = first.transitionOrderAtomically('order-1', 'completed', 'requester-1');
+  assert.equal(completed.status, 'completed');
+  assert.throws(
+    () => second.transitionOrderAtomically('order-1', 'completed', 'provider-1'),
+    /Invalid order transition: completed -> completed/
+  );
+  assert.throws(
+    () => second.transitionOrderAtomically('order-1', 'completed', 'attacker-1'),
+    (error) => error.code === 'actor_not_authorized'
+  );
+  second.refresh('orders');
+  assert.equal(second.orders.get('order-1').status, 'completed');
+});
+
+test('in-memory order transition enforces participant and state checks', () => {
+  const store = createStore();
+  store.orders.set('order-1', {
+    id: 'order-1', requesterId: 'requester-1', providerId: 'provider-1',
+    status: 'delivered', events: []
+  });
+  assert.throws(
+    () => store.transitionOrderAtomically('order-1', 'completed', 'outsider'),
+    (error) => error.code === 'actor_not_authorized'
+  );
+  assert.equal(store.transitionOrderAtomically('order-1', 'completed', 'provider-1').status, 'completed');
+});
