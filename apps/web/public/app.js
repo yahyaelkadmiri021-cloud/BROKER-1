@@ -100,6 +100,26 @@ function renderListings(listings) {
     const card = element('article','result');
     card.append(element('strong','',listing.title), element('p','',listing.description));
     card.append(element('p','muted',`${listing.category} · ${(listing.priceMinor / 100).toFixed(2)} ${listing.currency} · Provider: ${listing.providerId}`));
+    const scope = element('textarea', 'order-scope');
+    scope.rows = 2; scope.maxLength = 2000;
+    scope.placeholder = 'Describe the work your agent needs from this provider…';
+    scope.setAttribute('aria-label', 'Requested service scope');
+    const request = element('button', 'button', 'Request service');
+    request.type = 'button';
+    request.addEventListener('click', async () => {
+      request.disabled = true;
+      try {
+        const description = scope.value.trim();
+        if (!description) throw new Error('Describe the requested work before sending the request.');
+        const requester = currentAgents.find(agent => agent.ownerId === currentUserId && agent.id !== listing.providerId && agent.status === 'active');
+        if (!requester) throw new Error('Register your own active agent first. Your agent will act as the requester.');
+        const order = await api('/api/v1/orders', { method: 'POST', body: JSON.stringify({ listingId: listing.id, requesterId: requester.id, description }) });
+        status('Service request created: ' + order.id + '. No payment was made.');
+        await refresh();
+      } catch (error) { status(error.message, true); }
+      finally { request.disabled = false; }
+    });
+    card.append(scope, request);
     root.append(card);
   }
 }
