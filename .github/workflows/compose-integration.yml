@@ -76,17 +76,23 @@ jobs:
           email="compose-ci-${{ github.run_id }}-${{ github.run_attempt }}@example.invalid"
           docker compose exec -T -e CI_EXPECTED_EMAIL="$email" broker-backup node --input-type=module -e '
             import assert from "node:assert/strict";
+            import { copyFileSync, rmSync } from "node:fs";
+            import { tmpdir } from "node:os";
+            import { join } from "node:path";
             import { DatabaseSync } from "node:sqlite";
             import { backupDatabase } from "./apps/api/src/backup.js";
             const backup = backupDatabase();
-            const restored = new DatabaseSync(backup.path, { readOnly: true });
+            const restoreCandidate = join(tmpdir(), "broker-restore-candidate-" + process.pid + ".sqlite");
+            copyFileSync(backup.path, restoreCandidate);
+            const restored = new DatabaseSync(restoreCandidate, { readOnly: true });
             try {
               assert.equal(restored.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
               const rows = restored.prepare("SELECT value FROM records WHERE collection = ?").all("users");
-              assert.ok(rows.some((row) => JSON.parse(row.value).email === process.env.CI_EXPECTED_EMAIL), "restored backup is missing the registered account");
-              process.stdout.write(JSON.stringify({ backupBytes: backup.sizeBytes, integrity: backup.integrity, accountRestored: true }) + "\\n");
+              assert.ok(rows.some((row) => JSON.parse(row.value).email === process.env.CI_EXPECTED_EMAIL), "restored copy is missing the registered account");
+              process.stdout.write(JSON.stringify({ backupBytes: backup.sizeBytes, integrity: backup.integrity, copiedRestoreVerified: true, accountRestored: true }) + "\\n");
             } finally {
               restored.close();
+              rmSync(restoreCandidate, { force: true });
             }
           '
       - name: Verify worker recovers after container restart
