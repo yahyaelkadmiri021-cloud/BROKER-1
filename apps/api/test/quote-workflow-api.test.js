@@ -74,3 +74,94 @@ test('quote workflow enforces provider and requester ownership and accepts a pri
   assert.equal((await duplicateAccept.json()).error, 'quote_not_available');
   assert.equal(store.inquiries.get(inquiry.id).quote.amountMinor, 12500);
 });
+
+
+test('unverified supplier cannot publish listings or complete quote orders', async (t) => {
+  const store = createStore();
+  const secret = 'verified-supplier-test-secret-with-more-than-32-chars';
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    store.close?.();
+  });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const post = (path, body, token) => fetch(base + path, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+    body: JSON.stringify(body)
+  });
+  const register = async (email) => {
+    const response = await fetch(base + '/api/v1/auth/register', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password: 'a-strong-password-123' })
+    });
+    assert.equal(response.status, 201);
+    return response.json();
+  };
+  const requesterUser = await register('buyer-verified-check@example.test');
+  const supplierUser = await register('seller-verified-check@example.test');
+  const createAgent = async (name, token, supplierProfile) => {
+    const response = await post('/api/v1/agents', { name, capabilities: ['wholesale'], ...(supplierProfile ? { supplierProfile } : {}) }, token);
+    assert.equal(response.status, 201);
+    return response.json();
+  };
+  const requester = await createAgent('Buyer agent', requesterUser.token);
+  const supplier = await createAgent('Unverified supplier', supplierUser.token, {
+    country: 'Canada', countryCode: 'CA', type: 'wholesaler', categories: ['electronics'], currencies: ['CAD']
+  });
+  assert.equal(supplier.supplierProfile.verificationStatus, 'unverified');
+
+  const listing = await post('/api/v1/listings', {
+    providerId: supplier.id, title: 'Electronic parts', description: 'Bulk components',
+    category: 'electronics', priceMinor: 10000, currency: 'CAD'
+  }, supplierUser.token);
+  assert.equal(listing.status, 403);
+  assert.deepEqual(await listing.json(), { error: 'supplier_verification_required' });
+
+  const inquiry = await post('/api/v1/agent-inquiries', {
+    requesterAgentId: requester.id, providerAgentId: supplier.id,
+    requestType: 'quote', message: 'Quote for bulk electronic components'
+  }, requesterUser.token);
+  assert.equal(inquiry.status, 201);
+  const inquiryData = await inquiry.json();
+
+  const quote = await post('/api/v1/agent-inquiries/' + inquiryData.id + '/respond', {
+    decision: 'quote', amountMinor: 10000, currency: 'CAD', duration: '7 days'
+  }, supplierUser.token);
+  assert.equal(quote.status, 403);
+  assert.deepEqual(await quote.json(), { error: 'supplier_verification_required' });
+
+  // Simulate the state produced by the existing administrator verification workflow.
+  const verifiedSupplier = {
+    ...store.agents.get(supplier.id),
+    verificationStatus: 'verified',
+    supplierProfile: { ...supplier.supplierProfile, verificationStatus: 'verified' }
+  };
+  store.agents.set(supplier.id, verifiedSupplier);
+  const approvedListing = await post('/api/v1/listings', {
+    providerId: supplier.id, title: 'Electronic parts', description: 'Bulk components',
+    category: 'electronics', priceMinor: 10000, currency: 'CAD'
+  }, supplierUser.token);
+  assert.equal(approvedListing.status, 201);
+
+  const acceptedAfterVerificationInquiry = await post('/api/v1/agent-inquiries', {
+    requesterAgentId: requester.id, providerAgentId: supplier.id,
+    requestType: 'quote', message: 'Second quote after verification'
+  }, requesterUser.token);
+  assert.equal(acceptedAfterVerificationInquiry.status, 201);
+  const secondInquiry = await acceptedAfterVerificationInquiry.json();
+  const secondQuote = await post('/api/v1/agent-inquiries/' + secondInquiry.id + '/respond', {
+    decision: 'quote', amountMinor: 12000, currency: 'CAD', duration: '10 days'
+  }, supplierUser.token);
+  assert.equal(secondQuote.status, 200);
+
+  const suspendedSupplier = {
+    ...store.agents.get(supplier.id),
+    verificationStatus: 'suspended',
+    supplierProfile: { ...store.agents.get(supplier.id).supplierProfile, verificationStatus: 'suspended' }
+  };
+  store.agents.set(supplier.id, suspendedSupplier);
+  const staleQuoteAcceptance = await post('/api/v1/agent-inquiries/' + secondInquiry.id + '/accept', {}, requesterUser.token);
+  assert.equal(staleQuoteAcceptance.status, 403);
+  assert.deepEqual(await staleQuoteAcceptance.json(), { error: 'supplier_verification_required' });
+});
