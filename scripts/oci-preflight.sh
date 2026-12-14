@@ -44,13 +44,12 @@ if (( (8#$mode & 077) != 0 )); then
 fi
 pass ".env exists and is not group/world accessible"
 
-set -a
-# shellcheck disable=SC1091
-source .env
-set +a
-
-[[ "${BROKER_AUTH_SECRET:-}" =~ .{32,} ]] || fail "BROKER_AUTH_SECRET must contain at least 32 characters."
-[[ "${PORT:-}" == "127.0.0.1:3000" ]] || fail "Set PORT=127.0.0.1:3000 to keep the API private behind HTTPS proxy/SSH tunnel."
+# Parse only the two expected keys; never execute or source the .env file.
+secret="$(awk -F= '$1 == "BROKER_AUTH_SECRET" { sub(/^[^=]*=/, ""); print; exit }' .env)"
+port="$(awk -F= '$1 == "PORT" { sub(/^[^=]*=/, ""); print; exit }' .env)"
+secret="${secret%\"}"; secret="${secret#\"}"
+[[ "$secret" =~ .{32,} ]] || fail "BROKER_AUTH_SECRET must contain at least 32 characters."
+[[ "$port" == "127.0.0.1:3000" ]] || fail "Set PORT=127.0.0.1:3000 to keep the API private behind HTTPS proxy/SSH tunnel."
 pass "Required secret is present and API bind is localhost-only"
 
 docker compose config --quiet || fail "Compose configuration is invalid."
