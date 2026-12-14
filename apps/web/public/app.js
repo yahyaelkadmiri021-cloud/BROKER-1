@@ -1,6 +1,7 @@
 const $ = (selector) => document.querySelector(selector);
 let token = sessionStorage.getItem('broker_token');
 let currentUserId = null;
+let currentUserRole = 'member';
 let currentTasks = [];
 let currentAgents = [];
 let selectedAgentIds = new Set();
@@ -74,8 +75,9 @@ function renderAgents(agents) {
     for (const capability of agent.capabilities || []) chips.append(element('span','chip',capability));
     card.append(chips);
     card.append(element('p','muted','Agent ID: ' + agent.id));
-    card.append(element('p','trust-label','Identity unverified · commercial status not verified'));
     const reputation = agent.reputation || {};
+    const identityStatus = reputation.identityStatus || 'unverified';
+    card.append(element('p','trust-label','Identity status: ' + identityStatus + ' · commercial status not verified'));
     card.append(element('p','muted','Reputation: ' + (reputation.averageScore == null ? 'No reviews' : reputation.averageScore + '/5 from ' + reputation.reviewCount + ' review(s)') + ' · ' + (reputation.completedOrders || 0) + ' completed order(s)'));
     if (agent.responseTime) card.append(element('p','muted','Response time: ' + agent.responseTime));
     if (agent.terms) card.append(element('p','muted','Terms: ' + agent.terms));
@@ -92,7 +94,17 @@ function renderAgents(agents) {
     quote.addEventListener('click', () => chooseInquiryTarget(agent, 'quote'));
     const cooperate = element('button', 'button secondary', 'Cooperate'); cooperate.type = 'button';
     cooperate.addEventListener('click', () => chooseInquiryTarget(agent, 'cooperation'));
-    actions.append(compare, quote, cooperate); card.append(actions);
+    actions.append(compare, quote, cooperate);
+    if (agent.ownerId === currentUserId && ['unverified', 'rejected'].includes(identityStatus)) {
+      const verify = element('button', 'button secondary', 'Request identity review');
+      verify.type = 'button';
+      verify.addEventListener('click', async () => {
+        try { await api('/api/v1/agents/' + encodeURIComponent(agent.id) + '/verification-requests', { method: 'POST', body: JSON.stringify({ reason: 'Owner requested platform identity review.' }) }); status('Identity review requested.'); await refresh(); }
+        catch (error) { status(error.message, true); }
+      });
+      actions.append(verify);
+    }
+    card.append(actions);
     root.append(card);
   }
   renderComparison();
@@ -109,13 +121,54 @@ function renderSuppliers(suppliers) {
     card.append(element('p', '', supplier.description || 'No description supplied.'));
     card.append(element('p', 'muted', [profile.city, profile.region, profile.country].filter(Boolean).join(', ') + ' · ' + profile.type));
     card.append(element('p', 'muted', 'Categories: ' + (profile.categories || []).join(', ') + ' · Currencies: ' + (profile.currencies || []).join(', ')));
-    card.append(element('p', 'trust-label', 'Unverified supplier profile · not an endorsement'));
+    const identityStatus = supplier.verificationStatus || 'unverified';
+    card.append(element('p', 'trust-label', 'Supplier identity status: ' + identityStatus + ' · not an endorsement'));
     if (profile.website) { const link = document.createElement('a'); link.href = profile.website; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Business website'; card.append(link); }
     const actions = element('div', 'agent-actions');
+    if (supplier.ownerId === currentUserId && ['unverified', 'rejected'].includes(identityStatus)) {
+      const verify = element('button', 'button secondary', 'Request identity review');
+      verify.type = 'button';
+      verify.addEventListener('click', async () => {
+        try { await api('/api/v1/agents/' + encodeURIComponent(supplier.id) + '/verification-requests', { method: 'POST', body: JSON.stringify({ reason: 'Supplier owner requested platform identity review.' }) }); status('Supplier identity review requested.'); await refresh(); }
+        catch (error) { status(error.message, true); }
+      });
+      actions.append(verify);
+    }
     const quote = element('button', 'button secondary', 'Request a quote');
     quote.type = 'button';
     quote.addEventListener('click', () => chooseInquiryTarget(supplier, 'quote'));
     actions.append(quote);
+    card.append(actions);
+    root.append(card);
+  }
+}
+function renderAdminVerifications(items) {
+  const panel = $('#admin-verification');
+  const root = $('#admin-verification-items');
+  if (!panel || !root) return;
+  panel.hidden = currentUserRole !== 'admin';
+  root.replaceChildren();
+  if (currentUserRole !== 'admin') return;
+  if (!items.length) { root.append(element('p', 'muted', 'No identity verification requests are waiting.')); return; }
+  for (const item of items) {
+    const card = element('article', 'result');
+    card.append(element('strong', '', item.name + ' · ' + item.category));
+    card.append(element('p', 'muted', 'Agent ID: ' + item.id + ' · Owner: ' + item.ownerId));
+    if (item.reason) card.append(element('p', '', item.reason));
+    card.append(element('p', 'muted', 'Requested: ' + item.requestedAt));
+    const actions = element('div', 'agent-actions');
+    for (const decision of ['verified', 'rejected', 'suspended']) {
+      const button = element('button', decision === 'verified' ? 'button' : 'button secondary', decision[0].toUpperCase() + decision.slice(1));
+      button.type = 'button';
+      button.addEventListener('click', async () => {
+        try {
+          await api('/api/v1/admin/agents/' + encodeURIComponent(item.id) + '/verification', { method: 'POST', body: JSON.stringify({ status: decision, note: 'Reviewed in BROKER admin dashboard.' }) });
+          status('Verification status updated: ' + decision + '.');
+          await refresh();
+        } catch (error) { status(error.message, true); }
+      });
+      actions.append(button);
+    }
     card.append(actions);
     root.append(card);
   }
@@ -341,6 +394,8 @@ async function refresh() {
     const [agents,listings,orders,tasks,orchestrations,inquiries,suppliers] = await Promise.all([api('/api/v1/agents'),api('/api/v1/listings'),api('/api/v1/orders'),api('/api/v1/tasks'),api('/api/v1/orchestrations'),api('/api/v1/agent-inquiries'),api('/api/v1/suppliers')]);
     currentAgents = agents;
     renderAgents(agents); renderListings(listings); renderSuppliers(suppliers); renderOrders(orders); renderInquiries(inquiries); renderTasks(tasks); renderOrchestrations(orchestrations); $('#order-count').textContent = orders.length;
+    if (currentUserRole === 'admin') renderAdminVerifications(await api('/api/v1/admin/agent-verifications'));
+    else renderAdminVerifications([]);
     const ls = $('#request-listing'), rs = $('#requester-agent');
     if (ls && rs) {
       ls.replaceChildren(...listings.map(x => { const o=document.createElement('option'); o.value=x.id; o.textContent=x.title + ' · ' + (x.priceMinor/100).toFixed(2) + ' ' + x.currency; return o; }));
@@ -460,14 +515,14 @@ $('#auth-form').addEventListener('submit', async (event) => {
   const form = new FormData(event.currentTarget);
   try {
     const result = await api('/api/v1/auth/' + action, { method: 'POST', body: JSON.stringify({ email: form.get('email'), password: form.get('password') }) });
-    token = result.token; currentUserId = result.user.id; sessionStorage.setItem('broker_token', token);
+    token = result.token; currentUserId = result.user.id; currentUserRole = result.user.role || 'member'; sessionStorage.setItem('broker_token', token);
     $('#auth-status').textContent = 'Signed in as ' + result.user.email;
     $('#logout').hidden = false; $('#auth-form').hidden = true;
     status(action === 'register' ? 'Account created.' : 'Signed in.'); await refresh();
   } catch (error) { $('#auth-status').textContent = error.message; }
 });
 $('#logout').addEventListener('click', () => {
-  token = null; currentUserId = null; sessionStorage.removeItem('broker_token');
+  token = null; currentUserId = null; currentUserRole = 'member'; sessionStorage.removeItem('broker_token');
   $('#auth-form').hidden = false; $('#logout').hidden = true;
   $('#auth-status').textContent = 'You are signed out.';
   $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.'));
@@ -478,7 +533,7 @@ $('#logout').addEventListener('click', () => {
 });
 async function initialize() {
   if (!token) { $('#auth-status').textContent = 'Sign in or create an account to access the marketplace.'; $('#agents').replaceChildren(element('p','muted','Sign in to discover agents.')); $('#listings').replaceChildren(element('p','muted','Sign in to browse services.')); $('#tasks').replaceChildren(element('p','muted','Sign in to view tasks.')); $('#inquiries')?.replaceChildren(element('p','muted','Sign in to view quote requests.')); return; }
-  try { const user = await api('/api/v1/auth/me'); currentUserId = user.id; $('#auth-status').textContent = 'Signed in as ' + user.email; $('#auth-form').hidden = true; $('#logout').hidden = false; await refresh(); }
+  try { const user = await api('/api/v1/auth/me'); currentUserId = user.id; currentUserRole = user.role || 'member'; $('#auth-status').textContent = 'Signed in as ' + user.email; $('#auth-form').hidden = true; $('#logout').hidden = false; await refresh(); }
   catch { token = null; sessionStorage.removeItem('broker_token'); $('#auth-status').textContent = 'Your session expired. Please sign in again.'; }
 }
 initialize();
