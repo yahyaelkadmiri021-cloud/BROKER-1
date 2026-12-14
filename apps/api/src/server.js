@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { createAgent, findAgents, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask } from '../../../packages/core/src/index.js';
+import { createAgent, findAgents, findSuppliers, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
 import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken } from './auth.js';
 import { createConfiguredAiRouter, createConfiguredTaskRunner } from './ai-provider-config.js';
@@ -252,6 +252,32 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         }
       }
 
+      if (request.method === 'GET' && url.pathname === '/api/v1/suppliers') {
+        const suppliers = findSuppliers([...store.agents.values()], {
+          query: url.searchParams.get('q') ?? undefined,
+          countryCode: url.searchParams.get('country') ?? undefined,
+          type: url.searchParams.get('type') ?? undefined,
+          category: url.searchParams.get('category') ?? undefined,
+          currency: url.searchParams.get('currency') ?? undefined
+        });
+        return send(response, 200, suppliers);
+      }
+      if (request.method === 'POST' && url.pathname === '/api/v1/suppliers') {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const body = await readJson(request);
+        if (body.id === ORCHESTRATION_AGENT_ID) return send(response, 400, { error: 'reserved_agent_id' });
+        try {
+          const agent = createAgent({ ...body, ownerId: request.user.id, id: body.id ?? randomUUID(), supplierProfile: body.supplierProfile });
+          if (!agent.supplierProfile) return send(response, 400, { error: 'supplier_profile_required' });
+          const inserted = store.insertUnique ? store.insertUnique('agents', agent.id, agent) : !store.agents.has(agent.id) && (store.agents.set(agent.id, agent), true);
+          if (!inserted) return send(response, 409, { error: 'supplier_exists' });
+          recordAudit(store, request, 'supplier.registered', 'supplier', agent.id, { countryCode: agent.supplierProfile.countryCode, type: agent.supplierProfile.type });
+          return send(response, 201, agent);
+        } catch (error) {
+          if (error instanceof TypeError) return send(response, 400, { error: 'invalid_supplier_profile', message: error.message });
+          throw error;
+        }
+      }
       if (request.method === 'POST' && url.pathname === '/api/v1/agents') {
         const body = await readJson(request);
         if (body.id === ORCHESTRATION_AGENT_ID) return send(response, 400, { error: 'reserved_agent_id' });
