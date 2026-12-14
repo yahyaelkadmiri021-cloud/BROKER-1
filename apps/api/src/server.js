@@ -336,7 +336,28 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 201, review);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/agents') {
-        return send(response, 200, findAgents([...store.agents.values()].filter((agent) => agent.id !== ORCHESTRATION_AGENT_ID), { capability: url.searchParams.get('capability') ?? undefined, query: url.searchParams.get('q') ?? undefined, category: url.searchParams.get('category') ?? undefined, availability: url.searchParams.get('availability') ?? undefined }));
+        const agents = findAgents([...store.agents.values()].filter((agent) => agent.id !== ORCHESTRATION_AGENT_ID), {
+          capability: url.searchParams.get('capability') ?? undefined,
+          query: url.searchParams.get('q') ?? undefined,
+          category: url.searchParams.get('category') ?? undefined,
+          availability: url.searchParams.get('availability') ?? undefined
+        });
+        const enriched = agents.map((agent) => {
+          const reviews = [...store.reviews.values()].filter((item) => item.providerAgentId === agent.id && item.status === 'published');
+          const completedTransactions = [...store.orders.values()].filter((order) => order.providerId === agent.id && order.status === 'completed').length;
+          return {
+            ...agent,
+            reputation: {
+              identityStatus: 'unverified',
+              completedTransactions,
+              reviewCount: reviews.length,
+              averageScore: reviews.length
+                ? Math.round((reviews.reduce((sum, item) => sum + item.score, 0) / reviews.length) * 100) / 100
+                : null
+            }
+          };
+        });
+        return send(response, 200, enriched);
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/agent-inquiries') {
         const body = await readJson(request);
