@@ -46,8 +46,9 @@ a separate copy of the candidate backup before proceeding.
    exact verified filename; do not use a wildcard.
 
 3. Preserve the current database, then copy the selected snapshot into place.
-   This one-off container mounts the same Compose data volume but starts no
-   dependencies:
+   This one-off container runs as the image's unprivileged `node` user, mounts
+   the same Compose data volume, and starts no dependencies. The copied file is
+   therefore owned by `node`; do not run `chown` from this unprivileged container:
 
    ```sh
    docker compose run --rm --no-deps --entrypoint sh broker -c '
@@ -58,7 +59,7 @@ a separate copy of the candidate backup before proceeding.
        cp /app/data/broker.sqlite "/app/data/broker.sqlite.pre-restore-$(date +%s)"
      fi
      cp "$backup" /app/data/broker.sqlite
-     chown node:node /app/data/broker.sqlite
+     test -s /app/data/broker.sqlite
    '
    ```
 
