@@ -66,3 +66,17 @@ test('fails closed when the file-count safety limit is exceeded', () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('flags nested environment files but permits the example template', () => {
+  const root = fixture();
+  try {
+    fs.mkdirSync(path.join(root, 'apps', 'api'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.env.example'), 'SAFE_PLACEHOLDER=value');
+    fs.writeFileSync(path.join(root, 'apps', 'api', '.env.production'), 'PRIVATE_VALUE=not-read');
+    const report = scanRepository(root);
+    assert.equal(report.status, 'review_required');
+    assert.deepEqual(report.findings, [{ rule: 'environment_file_present', path: 'apps/api/.env.production' }]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
