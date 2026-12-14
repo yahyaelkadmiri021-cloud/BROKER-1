@@ -5,7 +5,7 @@ import { createAgent, findAgents, createListing, searchListings, createOrder, tr
 import { createStore } from './store.js';
 import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken } from './auth.js';
 import { runTaskWithModel } from './model-client.js';
-import { createZeroCostMultiModelRouter } from './multi-model-router.js';
+import { createConfiguredAiRouter } from './ai-provider-config.js';
 import { runAssignedTasks } from './worker.js';
 import { ORCHESTRATION_AGENT_ID, ORCHESTRATION_ROLES, createOrchestrationTask } from './orchestration-runner.js';
 import { createKnowledgeBase } from './knowledge-base.js';
@@ -72,7 +72,7 @@ async function readJson(request) {
   }
   return raw ? JSON.parse(raw) : {};
 }
-export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner = runTaskWithModel, aiRouter = createZeroCostMultiModelRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
+export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, modelRunner = runTaskWithModel, aiRouter = createConfiguredAiRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
@@ -182,8 +182,8 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
 
       if (request.method === 'GET' && url.pathname === '/api/v1/ai/providers') {
         return send(response, 200, {
-          defaultProvider: 'mock',
-          budgetUsd: 0,
+          defaultProvider: aiRouter.defaultProvider,
+          budgetUsd: aiRouter.budgetUsd,
           providers: aiRouter.listProviders()
         });
       }
