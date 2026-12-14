@@ -26,5 +26,18 @@ jobs:
         env:
           BROKER_AUTH_SECRET: ci-only-secret-at-least-32-characters-long
         run: docker compose config --quiet
-      - name: Build container image
+      - name: Build native container image
         run: docker build -t broker-1:ci .
+      - name: Set up QEMU for ARM64 verification
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build ARM64 container image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/arm64
+          push: false
+          tags: broker-1:ci-arm64
