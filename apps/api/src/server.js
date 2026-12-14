@@ -85,6 +85,9 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         response.end(content);
         return;
       }
+      if (request.method === 'GET' && url.pathname === '/health/live') {
+        return send(response, 200, { status: 'ok', service: 'broker-api' });
+      }
       if (request.method === 'GET' && url.pathname === '/health') {
         const workers = store.getWorkerHealth?.() ?? { activeCount: 0, staleCount: 0, lastHeartbeatAt: null, staleAfterMs: 30000 };
         const workerRequired = process.env.BROKER_REQUIRE_WORKER_HEALTH === 'true';
