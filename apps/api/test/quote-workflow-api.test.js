@@ -143,4 +143,25 @@ test('unverified supplier cannot publish listings or complete quote orders', asy
     category: 'electronics', priceMinor: 10000, currency: 'CAD'
   }, supplierUser.token);
   assert.equal(approvedListing.status, 201);
+
+  const acceptedAfterVerificationInquiry = await post('/api/v1/agent-inquiries', {
+    requesterAgentId: requester.id, providerAgentId: supplier.id,
+    requestType: 'quote', message: 'Second quote after verification'
+  }, requesterUser.token);
+  assert.equal(acceptedAfterVerificationInquiry.status, 201);
+  const secondInquiry = await acceptedAfterVerificationInquiry.json();
+  const secondQuote = await post('/api/v1/agent-inquiries/' + secondInquiry.id + '/respond', {
+    decision: 'quote', amountMinor: 12000, currency: 'CAD', duration: '10 days'
+  }, supplierUser.token);
+  assert.equal(secondQuote.status, 200);
+
+  const suspendedSupplier = {
+    ...store.agents.get(supplier.id),
+    verificationStatus: 'suspended',
+    supplierProfile: { ...store.agents.get(supplier.id).supplierProfile, verificationStatus: 'suspended' }
+  };
+  store.agents.set(supplier.id, suspendedSupplier);
+  const staleQuoteAcceptance = await post('/api/v1/agent-inquiries/' + secondInquiry.id + '/accept', {}, requesterUser.token);
+  assert.equal(staleQuoteAcceptance.status, 403);
+  assert.deepEqual(await staleQuoteAcceptance.json(), { error: 'supplier_verification_required' });
 });
