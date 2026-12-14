@@ -69,6 +69,17 @@ export function createStore({ dbPath = null } = {}) {
       memory.orders.set(orderId, updated);
       return updated;
     };
+    memory.acceptQuoteAtomically = (inquiryId, order, ownerId, at = new Date().toISOString()) => {
+      const inquiry = memory.inquiries.get(inquiryId);
+      if (!inquiry || inquiry.status !== 'quoted' || inquiry.requesterOwnerId !== ownerId) {
+        const error = new Error('quote not available'); error.code = 'quote_not_available'; throw error;
+      }
+      if (memory.orders.has(order.id)) { const error = new Error('order already exists'); error.code = 'order_exists'; throw error; }
+      const updatedInquiry = { ...inquiry, status: 'accepted', acceptedAt: at, updatedAt: at, orderId: order.id };
+      memory.orders.set(order.id, order);
+      memory.inquiries.set(inquiryId, updatedInquiry);
+      return { inquiry: updatedInquiry, order };
+    };
     memory.workers = new Map();
     memory.startWorker = (workerId, at = new Date().toISOString()) => {
       memory.workers.set(workerId, { workerId, status: 'running', startedAt: at, lastSeenAt: at });
@@ -503,6 +514,28 @@ export function createStore({ dbPath = null } = {}) {
       database.exec('COMMIT');
       Map.prototype.set.call(store.orders, orderId, updated);
       return updated;
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
+  store.acceptQuoteAtomically = (inquiryId, order, ownerId, at = new Date().toISOString()) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'inquiries' AND id = ?").get(inquiryId);
+      const inquiry = row ? JSON.parse(row.value) : null;
+      if (!inquiry || inquiry.status !== 'quoted' || inquiry.requesterOwnerId !== ownerId) {
+        const error = new Error('quote not available'); error.code = 'quote_not_available'; throw error;
+      }
+      const conflict = database.prepare("SELECT id FROM records WHERE collection = 'orders' AND id = ?").get(order.id);
+      if (conflict) { const error = new Error('order already exists'); error.code = 'order_exists'; throw error; }
+      const updatedInquiry = { ...inquiry, status: 'accepted', acceptedAt: at, updatedAt: at, orderId: order.id };
+      database.prepare("INSERT INTO records(collection, id, value, updated_at) VALUES ('orders', ?, ?, ?)").run(order.id, JSON.stringify(order), at);
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'inquiries' AND id = ?").run(JSON.stringify(updatedInquiry), at, inquiryId);
+      database.exec('COMMIT');
+      Map.prototype.set.call(store.orders, order.id, order);
+      Map.prototype.set.call(store.inquiries, inquiryId, updatedInquiry);
+      return { inquiry: updatedInquiry, order };
     } catch (error) {
       try { database.exec('ROLLBACK'); } catch {}
       throw error;
