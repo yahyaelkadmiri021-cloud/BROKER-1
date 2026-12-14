@@ -1,0 +1,79 @@
+name: Cloud maintenance
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * *"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: broker-cloud-maintenance
+  cancel-in-progress: true
+
+jobs:
+  inspect-and-test:
+    name: Repository health check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@v4
+        with:
+          ref: viralyze-ai-app
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm install --ignore-scripts
+
+      - name: Run complete test suite
+        id: tests
+        continue-on-error: true
+        run: npm test
+
+      - name: Validate container build
+        id: container
+        continue-on-error: true
+        run: docker build -t broker-1:maintenance .
+
+      - name: Write maintenance report
+        if: always()
+        env:
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+          CONTAINER_OUTCOME: ${{ steps.container.outcome }}
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          mkdir -p maintenance-report
+          {
+            echo "# BROKER Cloud Maintenance Report"
+            echo
+            echo "- Timestamp (UTC): $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+            echo "- Checked commit: `$COMMIT_SHA`"
+            echo "- Test suite: **$TEST_OUTCOME**"
+            echo "- Container build: **$CONTAINER_OUTCOME**"
+            echo "- Run: $RUN_URL"
+            echo
+            echo "This workflow verifies health only. It does not modify code, merge PRs, or deploy."
+          } > maintenance-report/report.md
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: broker-maintenance-report-${{ github.run_number }}
+          path: maintenance-report/report.md
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Fail when checks fail
+        if: steps.tests.outcome != 'success' || steps.container.outcome != 'success'
+        run: |
+          echo "One or more maintenance checks failed. Inspect the uploaded report and job logs."
+          exit 1
