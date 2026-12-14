@@ -36,7 +36,7 @@ test('rejects credential-shaped values in added lines without returning them', (
 test('rejects binary, symlink and oversized patches', () => {
   const binary = patch('apps/api/src/a.js') + '\nGIT binary patch';
   assert.ok(validatePatch(binary).reasons.includes('binary_patch_not_allowed'));
-  const symlink = patch('apps/api/src/a.js').replace('100644', '120000');
+  const symlink = patch('apps/api/src/a.js').replace('index 1111111..2222222 100644', 'new file mode 120000\nindex 1111111..2222222 120000');
   assert.ok(validatePatch(symlink).reasons.includes('symlink_mode_not_allowed'));
   assert.ok(validatePatch(patch('apps/api/src/a.js'), { maxBytes: 10 }).reasons.includes('patch_exceeds_byte_limit'));
 });
