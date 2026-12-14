@@ -74,24 +74,52 @@ jobs:
         run: |
           set -euo pipefail
           email="compose-ci-${{ github.run_id }}-${{ github.run_attempt }}@example.invalid"
-          docker compose exec -T -e CI_EXPECTED_EMAIL="$email" broker-backup node --input-type=module -e '
+          docker compose exec -T \
+            -e CI_EXPECTED_EMAIL="$email" \
+            -e CI_EXPECTED_PASSWORD='Compose-CI-password-123!' \
+            -e BROKER_AUTH_SECRET="$BROKER_AUTH_SECRET" \
+            broker-backup node --input-type=module -e '
             import assert from "node:assert/strict";
             import { copyFileSync, rmSync } from "node:fs";
             import { tmpdir } from "node:os";
             import { join } from "node:path";
             import { DatabaseSync } from "node:sqlite";
             import { backupDatabase } from "./apps/api/src/backup.js";
+            import { createStore } from "./apps/api/src/store.js";
+            import { createApiServer } from "./apps/api/src/server.js";
             const backup = backupDatabase();
             const restoreCandidate = join(tmpdir(), "broker-restore-candidate-" + process.pid + ".sqlite");
             copyFileSync(backup.path, restoreCandidate);
-            const restored = new DatabaseSync(restoreCandidate, { readOnly: true });
+            const verifyDb = new DatabaseSync(restoreCandidate, { readOnly: true });
             try {
-              assert.equal(restored.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
-              const rows = restored.prepare("SELECT value FROM records WHERE collection = ?").all("users");
+              assert.equal(verifyDb.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+              const rows = verifyDb.prepare("SELECT value FROM records WHERE collection = ?").all("users");
               assert.ok(rows.some((row) => JSON.parse(row.value).email === process.env.CI_EXPECTED_EMAIL), "restored copy is missing the registered account");
-              process.stdout.write(JSON.stringify({ backupBytes: backup.sizeBytes, integrity: backup.integrity, copiedRestoreVerified: true, accountRestored: true }) + "\\n");
             } finally {
-              restored.close();
+              verifyDb.close();
+            }
+
+            const store = createStore({ dbPath: restoreCandidate });
+            const api = createApiServer({ store, requireAuth: true, authSecret: process.env.BROKER_AUTH_SECRET });
+            try {
+              await new Promise((resolve, reject) => {
+                api.once("error", reject);
+                api.listen(0, "127.0.0.1", resolve);
+              });
+              const address = api.address();
+              const response = await fetch("http://127.0.0.1:" + address.port + "/api/v1/auth/login", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ email: process.env.CI_EXPECTED_EMAIL, password: process.env.CI_EXPECTED_PASSWORD })
+              });
+              const login = await response.json();
+              assert.equal(response.status, 200, "API could not authenticate using the restored database");
+              assert.equal(login.user.email, process.env.CI_EXPECTED_EMAIL);
+              assert.ok(login.token, "restored API did not issue an auth token");
+              process.stdout.write(JSON.stringify({ backupBytes: backup.sizeBytes, integrity: backup.integrity, copiedRestoreVerified: true, restoredApiLogin: true }) + "\\n");
+            } finally {
+              await new Promise((resolve) => api.close(resolve));
+              store.close();
               rmSync(restoreCandidate, { force: true });
             }
           '
