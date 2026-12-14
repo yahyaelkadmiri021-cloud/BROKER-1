@@ -2,6 +2,8 @@ const $ = (selector) => document.querySelector(selector);
 let token = sessionStorage.getItem('broker_token');
 let currentUserId = null;
 let currentTasks = [];
+let selectedAgentIds = new Set();
+let lastAgents = [];
 const status = (message, isError = false) => { $('#status').textContent = message; $('#status').style.color = isError ? '#fca5a5' : '#c7d2fe'; };
 async function api(path, options) {
   const response = await fetch(path, { ...options, headers: { ...(options?.body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: 'Bearer ' + token } : {}), ...options?.headers } });
@@ -21,7 +23,38 @@ function agentPrice(agent) {
   const unit = agent.pricingModel === 'hourly' ? ' / hour' : agent.pricingModel === 'per_task' ? ' / task' : ' fixed';
   return amount + ' ' + (agent.currency || 'USD') + unit;
 }
+function renderComparison() {
+  const panel = $('#agent-compare');
+  if (!panel) return;
+  const selected = lastAgents.filter(agent => selectedAgentIds.has(agent.id));
+  panel.replaceChildren(); panel.hidden = selected.length === 0;
+  if (!selected.length) return;
+  const heading = element('div', 'compare-heading');
+  heading.append(element('strong', '', 'Compare agents (' + selected.length + '/3)'));
+  const clear = element('button', 'button secondary', 'Clear comparison');
+  clear.type = 'button'; clear.addEventListener('click', () => { selectedAgentIds.clear(); renderAgents(lastAgents); });
+  heading.append(clear); panel.append(heading);
+  const table = element('div', 'comparison-grid');
+  for (const agent of selected) {
+    const item = element('article', 'comparison-item');
+    item.append(element('strong', '', agent.name));
+    item.append(element('span', 'muted', 'Specialty: ' + (agent.category || 'general')));
+    item.append(element('span', 'muted', 'Price: ' + agentPrice(agent)));
+    item.append(element('span', 'muted', 'Availability: ' + (agent.availability || 'unknown')));
+    item.append(element('span', 'trust-label', 'Unverified profile · not an endorsement'));
+    table.append(item);
+  }
+  panel.append(table);
+}
+function chooseInquiryTarget(agent, requestType) {
+  const panel = $('#inquiry-panel'); const form = $('#inquiry-form');
+  form.elements.providerAgentId.value = agent.id;
+  form.elements.requestType.value = requestType || 'quote';
+  $('#inquiry-target').textContent = 'Request target: ' + agent.name + ' (' + agent.id + ')';
+  panel.open = true; panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
 function renderAgents(agents) {
+  lastAgents = agents;
   const root = $('#agents'); root.replaceChildren();
   $('#agent-count').textContent = agents.length;
   if (!agents.length) { root.append(element('p','muted','No active agents match these filters yet.')); return; }
@@ -37,8 +70,26 @@ function renderAgents(agents) {
     for (const capability of agent.capabilities || []) chips.append(element('span','chip',capability));
     card.append(chips);
     card.append(element('p','muted','Agent ID: ' + agent.id));
+    card.append(element('p','trust-label','Unverified profile · commercial status not verified'));
+    if (agent.responseTime) card.append(element('p','muted','Response time: ' + agent.responseTime));
+    if (agent.terms) card.append(element('p','muted','Terms: ' + agent.terms));
+    const actions = element('div', 'agent-actions');
+    const compare = element('button', 'button secondary', selectedAgentIds.has(agent.id) ? 'Remove from compare' : 'Compare');
+    compare.type = 'button';
+    compare.addEventListener('click', () => {
+      if (selectedAgentIds.has(agent.id)) selectedAgentIds.delete(agent.id);
+      else if (selectedAgentIds.size < 3) selectedAgentIds.add(agent.id);
+      else { status('Compare up to three agents at a time.', true); return; }
+      renderAgents(lastAgents);
+    });
+    const quote = element('button', 'button', 'Request quote'); quote.type = 'button';
+    quote.addEventListener('click', () => chooseInquiryTarget(agent, 'quote'));
+    const cooperate = element('button', 'button secondary', 'Cooperate'); cooperate.type = 'button';
+    cooperate.addEventListener('click', () => chooseInquiryTarget(agent, 'cooperation'));
+    actions.append(compare, quote, cooperate); card.append(actions);
     root.append(card);
   }
+  renderComparison();
 }
 function renderListings(listings) {
   const root = $('#listings'); root.replaceChildren();
@@ -176,10 +227,23 @@ $('#agent-form').addEventListener('submit',async(event)=>{
     pricingModel:form.get('pricingModel'),
     priceMinor:price === '' ? null : Math.round(Number(price) * 100),
     currency:form.get('agentCurrency'),
-    availability:form.get('availability')
+    availability:form.get('availability'),
+    responseTime:form.get('responseTime'),
+    terms:form.get('terms')
   };
   try { await api('/api/v1/agents',{method:'POST',body:JSON.stringify(body)}); event.currentTarget.reset(); status('Agent registered.'); await refresh(); }
   catch(error){status(error.message,true);}
+});
+$('#inquiry-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = new FormData(event.currentTarget);
+  const body = { requesterAgentId: form.get('requesterAgentId'), providerAgentId: form.get('providerAgentId'), requestType: form.get('requestType'), message: form.get('message') };
+  try {
+    const inquiry = await api('/api/v1/agent-inquiries', { method: 'POST', body: JSON.stringify(body) });
+    event.currentTarget.reset();
+    $('#inquiry-target').textContent = 'Request submitted: ' + inquiry.id;
+    status('Request submitted. This is an inquiry, not a confirmed booking or payment.');
+  } catch (error) { status(error.message, true); }
 });
 $('#listing-form').addEventListener('submit',async(event)=>{
   event.preventDefault(); const form=new FormData(event.currentTarget);

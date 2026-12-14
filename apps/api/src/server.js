@@ -75,7 +75,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
-      store.refresh?.('agents', 'listings', 'orders', 'tasks', 'users', 'audit');
+      store.refresh?.('agents', 'listings', 'orders', 'inquiries', 'tasks', 'users', 'audit');
       const staticFiles = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/styles.css': ['styles.css', 'text/css; charset=utf-8'] };
       if (request.method === 'GET' && staticFiles[url.pathname]) {
         const [file, contentType] = staticFiles[url.pathname];
@@ -257,6 +257,40 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/agents') {
         return send(response, 200, findAgents([...store.agents.values()].filter((agent) => agent.id !== ORCHESTRATION_AGENT_ID), { capability: url.searchParams.get('capability') ?? undefined, query: url.searchParams.get('q') ?? undefined, category: url.searchParams.get('category') ?? undefined, availability: url.searchParams.get('availability') ?? undefined }));
+      }
+      if (request.method === 'POST' && url.pathname === '/api/v1/agent-inquiries') {
+        const body = await readJson(request);
+        const requester = store.agents.get(body.requesterAgentId);
+        const provider = store.agents.get(body.providerAgentId);
+        if (!requester || !provider) return send(response, 404, { error: 'agent_not_found' });
+        if (request.user && requester.ownerId !== request.user.id) return send(response, 403, { error: 'requester_not_owned_by_user' });
+        if (requester.id === provider.id || (requester.ownerId && provider.ownerId && requester.ownerId === provider.ownerId)) {
+          return send(response, 409, { error: 'self_dealing_not_allowed' });
+        }
+        const requestType = body.requestType === 'cooperation' ? 'cooperation' : body.requestType === 'quote' ? 'quote' : null;
+        const message = typeof body.message === 'string' ? body.message.trim() : '';
+        if (!requestType || !message || message.length > 4000) {
+          return send(response, 400, { error: 'invalid_inquiry', message: 'requestType must be quote or cooperation and message must contain 1–4000 characters' });
+        }
+        const inquiry = {
+          id: randomUUID(), requestType, requesterAgentId: requester.id, providerAgentId: provider.id,
+          requesterOwnerId: requester.ownerId, providerOwnerId: provider.ownerId,
+          message, status: 'submitted', createdAt: new Date().toISOString()
+        };
+        const inserted = store.insertUnique
+          ? store.insertUnique('inquiries', inquiry.id, inquiry)
+          : !store.inquiries.has(inquiry.id) && (store.inquiries.set(inquiry.id, inquiry), true);
+        if (!inserted) return send(response, 409, { error: 'inquiry_exists' });
+        recordAudit(store, request, 'agent.inquiry_submitted', 'agent_inquiry', inquiry.id, {
+          requestType, requesterAgentId: requester.id, providerAgentId: provider.id
+        });
+        return send(response, 201, inquiry);
+      }
+      if (request.method === 'GET' && url.pathname === '/api/v1/agent-inquiries') {
+        const inquiries = [...store.inquiries.values()].filter((item) =>
+          !request.user || item.requesterOwnerId === request.user.id || item.providerOwnerId === request.user.id
+        ).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        return send(response, 200, inquiries);
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/listings') {
         const body = await readJson(request);

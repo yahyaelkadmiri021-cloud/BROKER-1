@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { transitionOrder, transitionTask } from '../../../packages/core/src/index.js';
 import { createLedgerTransaction as buildLedgerTransaction } from '../../../packages/core/src/ledger.js';
 
-const collections = ['agents', 'listings', 'orders', 'tasks', 'users', 'audit'];
+const collections = ['agents', 'listings', 'orders', 'inquiries', 'tasks', 'users', 'audit'];
 
 class PersistentMap extends Map {
   constructor(database, collection) {
@@ -38,7 +38,7 @@ class PersistentMap extends Map {
 export function createStore({ dbPath = null } = {}) {
   if (!dbPath) {
     const memory = {
-      agents: new Map(), listings: new Map(), orders: new Map(),
+      agents: new Map(), listings: new Map(), orders: new Map(), inquiries: new Map(),
       tasks: new Map(), users: new Map(), audit: new Map(), close() {}
     };
     memory.rateLimits = new Map();
