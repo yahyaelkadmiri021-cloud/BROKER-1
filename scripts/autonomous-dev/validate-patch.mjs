@@ -40,11 +40,11 @@ export function validatePatch(diff, limits = {}) {
   if (files.length > cap.maxFiles) reasons.push('too_many_files');
 
   for (const file of files) {
-    if (!safePath(file.oldPath) || !safePath(file.newPath)) reasons.push('path_outside_allowlist_or_protected');
+    if ((file.oldPath !== '/dev/null' && !safePath(file.oldPath)) || (file.newPath !== '/dev/null' && !safePath(file.newPath))) reasons.push('path_outside_allowlist_or_protected');
   }
   if (/^GIT binary patch$/m.test(diff) || /^Binary files /m.test(diff)) reasons.push('binary_patch_not_allowed');
   if (/^(?:old mode|new mode|new file mode|deleted file mode) 120000$/m.test(diff)) reasons.push('symlink_mode_not_allowed');
-  if /^(?:old mode|new mode|new file mode|deleted file mode) 160000$/m.test(diff) reasons.push('submodule_mode_not_allowed');
+  if (/^(?:old mode|new mode|new file mode|deleted file mode) 160000$/m.test(diff)) reasons.push('submodule_mode_not_allowed');
 
   const changed = diff.split(/\r?\n/).filter(line => (line.startsWith('+') && !line.startsWith('+++')) || (line.startsWith('-') && !line.startsWith('---')));
   if (changed.length > cap.maxChangedLines) reasons.push('too_many_changed_lines');
