@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   utimesSync,
@@ -96,5 +97,37 @@ test('scheduled backup cycle creates a verified snapshot and applies retention',
     assert.equal(snapshot.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
   } finally {
     snapshot.close();
+  }
+});
+
+test('a verified backup can restore the database into a fresh runtime', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-backup-restore-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const sourcePath = join(directory, 'source.sqlite');
+  const source = createStore({ dbPath: sourcePath });
+  source.agents.set('restore-agent', {
+    id: 'restore-agent',
+    name: 'Restored after simulated data loss',
+    status: 'active',
+    capabilities: ['research']
+  });
+
+  const backup = runBackupCycle({
+    dbPath: sourcePath,
+    backupDir: join(directory, 'backups')
+  });
+  assert.equal(backup.integrity, 'ok');
+  source.close();
+
+  const restoredPath = join(directory, 'restored.sqlite');
+  copyFileSync(backup.path, restoredPath);
+  const restored = createStore({ dbPath: restoredPath });
+  try {
+    restored.refresh('agents');
+    const agent = restored.agents.get('restore-agent');
+    assert.equal(agent.name, 'Restored after simulated data loss');
+    assert.deepEqual(agent.capabilities, ['research']);
+  } finally {
+    restored.close();
   }
 });
