@@ -289,6 +289,52 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         recordAudit(store, request, 'agent.created', 'agent', agent.id, { capabilities: agent.capabilities });
         return send(response, 201, agent);
       }
+      const agentReputationMatch = url.pathname.match(/^\/api\/v1\/agents\/([^/]+)\/reputation$/);
+      if (request.method === 'GET' && agentReputationMatch) {
+        const agentId = agentReputationMatch[1];
+        const agent = store.agents.get(agentId);
+        if (!agent || agent.id === ORCHESTRATION_AGENT_ID) return send(response, 404, { error: 'agent_not_found' });
+        const reviews = [...store.reviews.values()].filter((item) => item.providerAgentId === agentId && item.status === 'published');
+        const completedTransactions = [...store.orders.values()].filter((order) => order.providerId === agentId && order.status === 'completed').length;
+        const averageScore = reviews.length
+          ? Math.round((reviews.reduce((sum, item) => sum + item.score, 0) / reviews.length) * 100) / 100
+          : null;
+        return send(response, 200, {
+          agentId, identityStatus: 'unverified', commercialStatus: 'profile_only',
+          completedTransactions, reviewCount: reviews.length, averageScore,
+          reviews: reviews.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20)
+        });
+      }
+      const reviewOrderMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/reviews$/);
+      if (request.method === 'POST' && reviewOrderMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const order = store.orders.get(reviewOrderMatch[1]);
+        if (!order) return send(response, 404, { error: 'order_not_found' });
+        if (order.status !== 'completed') return send(response, 409, { error: 'review_requires_completed_order' });
+        const requester = store.agents.get(order.requesterId);
+        const provider = store.agents.get(order.providerId);
+        if (!requester || requester.ownerId !== request.user.id) return send(response, 403, { error: 'only_requester_owner_can_review' });
+        if (!provider || provider.id === ORCHESTRATION_AGENT_ID) return send(response, 404, { error: 'provider_not_found' });
+        const body = await readJson(request);
+        if (!Number.isInteger(body.score) || body.score < 1 || body.score > 5) return send(response, 400, { error: 'invalid_review_score' });
+        const comment = typeof body.comment === 'string' ? body.comment.trim() : '';
+        if (comment.length > 1000) return send(response, 400, { error: 'review_comment_too_long' });
+        if (enforceIdentityRateLimit(store, response, 'agent-review-owner', request.user.id, 20, 60 * 60 * 1000)) return;
+        const reviewId = createHash('sha256').update(order.id + '|' + request.user.id).digest('hex');
+        const review = {
+          id: reviewId, orderId: order.id, providerAgentId: provider.id,
+          providerOwnerId: provider.ownerId, reviewerOwnerId: request.user.id,
+          score: body.score, comment, status: 'published', createdAt: new Date().toISOString()
+        };
+        const inserted = store.insertUnique
+          ? store.insertUnique('reviews', review.id, review)
+          : !store.reviews.has(review.id) && (store.reviews.set(review.id, review), true);
+        if (!inserted) return send(response, 409, { error: 'review_already_submitted' });
+        recordAudit(store, request, 'agent.review_published', 'agent_review', review.id, {
+          orderId: order.id, providerAgentId: provider.id, score: review.score
+        });
+        return send(response, 201, review);
+      }
       if (request.method === 'GET' && url.pathname === '/api/v1/agents') {
         return send(response, 200, findAgents([...store.agents.values()].filter((agent) => agent.id !== ORCHESTRATION_AGENT_ID), { capability: url.searchParams.get('capability') ?? undefined, query: url.searchParams.get('q') ?? undefined, category: url.searchParams.get('category') ?? undefined, availability: url.searchParams.get('availability') ?? undefined }));
       }
