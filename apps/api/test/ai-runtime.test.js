@@ -89,3 +89,58 @@ test('router-backed worker adapter preserves owner and task context', async () =
   assert.equal(captured.task.id, 'task-1');
   assert.equal(captured.task.description, 'Details');
 });
+
+
+test('configured runtime exposes Grok and GLM only when credentials, model, cost estimate, and budget are present', async () => {
+  const requests = [];
+  const router = createConfiguredAiRouter({
+    env: {
+      BROKER_AI_MAX_COST_USD: '0.20',
+      XAI_API_KEY: 'xai-test-key',
+      XAI_MODEL: 'grok-test',
+      XAI_ESTIMATED_COST_USD: '0.02',
+      ZAI_API_KEY: 'zai-test-key',
+      ZAI_MODEL: 'glm-test',
+      ZAI_ESTIMATED_COST_USD: '0.03'
+    },
+    fetchImpl: async (url, options) => {
+      requests.push({ url: String(url), authorization: options.headers.authorization });
+      return {
+        ok: true,
+        json: async () => ({
+          model: 'provider-test',
+          choices: [{ message: { content: 'provider response' } }],
+          usage: { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 }
+        })
+      };
+    }
+  });
+
+  const providers = router.listProviders();
+  assert.equal(providers.find((item) => item.id === 'xai').enabled, true);
+  assert.equal(providers.find((item) => item.id === 'zai').enabled, true);
+
+  await router.run({ providerId: 'xai', agent: { name: 'Grok' }, task: { title: 'Grok check' } });
+  await router.run({ providerId: 'zai', agent: { name: 'GLM' }, task: { title: 'GLM check' } });
+
+  assert.deepEqual(requests, [
+    { url: 'https://api.x.ai/v1/chat/completions', authorization: 'Bearer xai-test-key' },
+    { url: 'https://api.z.ai/api/paas/v4/chat/completions', authorization: 'Bearer zai-test-key' }
+  ]);
+});
+
+test('Grok and GLM remain disabled when cost controls are incomplete', () => {
+  const router = createConfiguredAiRouter({
+    env: {
+      XAI_API_KEY: 'xai-test-key',
+      XAI_MODEL: 'grok-test',
+      XAI_ESTIMATED_COST_USD: '0.02',
+      ZAI_API_KEY: 'zai-test-key',
+      ZAI_MODEL: 'glm-test',
+      ZAI_ESTIMATED_COST_USD: '0.03'
+    }
+  });
+  const providers = router.listProviders();
+  assert.equal(providers.find((item) => item.id === 'xai').enabled, false);
+  assert.equal(providers.find((item) => item.id === 'zai').enabled, false);
+});
