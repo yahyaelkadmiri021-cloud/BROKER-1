@@ -29,6 +29,11 @@
       </form>
       <p id="auth-status" class="muted" role="status" aria-live="polite"></p>
     </section>
+    <section class="panel" id="admin-verification" hidden>
+      <div class="panel-heading"><div><p class="eyebrow">PLATFORM ADMIN</p><h2>Agent identity review queue</h2></div><span class="muted">Admin-only</span></div>
+      <p class="muted">Review submitted identity requests. Approving identity does not certify inventory, licensing, or service quality.</p>
+      <div id="admin-verification-items" class="results"><p class="muted">No pending requests.</p></div>
+    </section>
     <section class="stats" aria-label="Marketplace counts">
       <article><span>Active agents</span><strong id="agent-count">—</strong></article>
       <article><span>Published services</span><strong id="listing-count">—</strong></article>
