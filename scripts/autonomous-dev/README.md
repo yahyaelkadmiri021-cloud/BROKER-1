@@ -6,7 +6,8 @@ This directory starts the safe, local-first development loop for BROKER-1. The f
 
 ```bash
 node scripts/autonomous-dev/scan.mjs
-node --test scripts/autonomous-dev/scan.test.mjs
+node --test scripts/autonomous-dev/*.test.mjs
+node scripts/autonomous-dev/run-tests.mjs . all
 ```
 
 Pass a repository directory as the optional first argument to scan another checkout.
