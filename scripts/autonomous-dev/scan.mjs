@@ -61,7 +61,8 @@ export function scanRepository(root = process.cwd(), options = {}) {
       const fullPath = path.join(current, entry.name);
       if (!inside(absoluteRoot, fullPath)) continue;
       const relativePath = path.relative(absoluteRoot, fullPath).split(path.sep).join('/');
-      if (relativePath === '.env' || relativePath.startsWith('.env.') && relativePath !== '.env.example') {
+      const baseName = path.posix.basename(relativePath);
+      if (baseName === '.env' || (baseName.startsWith('.env.') && baseName !== '.env.example')) {
         findings.push({ rule: 'environment_file_present', path: relativePath });
         continue;
       }
