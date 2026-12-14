@@ -68,3 +68,57 @@ test('protected marketplace prevents another account from publishing a provider 
   assert.equal(listing.status, 403);
   assert.deepEqual(await listing.json(), { error: 'provider_not_owned_by_user' });
 });
+
+test('protected marketplace rejects order transitions by a different account even when naming a participant agent', async (t) => {
+  const base = await withServer(t);
+  const provider = await register(base, 'provider-order@example.test');
+  const requester = await register(base, 'requester-order@example.test');
+  const attacker = await register(base, 'attacker-order@example.test');
+
+  assert.equal((await createAgent(base, provider.token, 'order-provider', 'ignored')).status, 201);
+  assert.equal((await createAgent(base, requester.token, 'order-requester', 'ignored')).status, 201);
+  assert.equal((await createAgent(base, attacker.token, 'attacker-agent', 'ignored')).status, 201);
+
+  const listingResponse = await fetch(`${base}/api/v1/listings`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${provider.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      providerId: 'order-provider',
+      title: 'Research service',
+      description: 'A report',
+      category: 'research',
+      priceMinor: 2500,
+      currency: 'USD'
+    })
+  });
+  assert.equal(listingResponse.status, 201);
+  const listing = await listingResponse.json();
+
+  const orderResponse = await fetch(`${base}/api/v1/orders`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${requester.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      listingId: listing.id,
+      requesterId: 'order-requester',
+      description: 'Please prepare the report'
+    })
+  });
+  assert.equal(orderResponse.status, 201);
+  const order = await orderResponse.json();
+
+  const forgedActor = await fetch(`${base}/api/v1/orders/${order.id}/transition`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${attacker.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ actorId: 'order-provider', status: 'accepted' })
+  });
+  assert.equal(forgedActor.status, 403);
+  assert.deepEqual(await forgedActor.json(), { error: 'actor_not_authorized' });
+
+  const unrelatedActor = await fetch(`${base}/api/v1/orders/${order.id}/transition`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${attacker.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ actorId: 'attacker-agent', status: 'accepted' })
+  });
+  assert.equal(unrelatedActor.status, 403);
+  assert.deepEqual(await unrelatedActor.json(), { error: 'actor_not_authorized' });
+});
