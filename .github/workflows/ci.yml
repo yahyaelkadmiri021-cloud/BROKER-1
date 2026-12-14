@@ -17,6 +17,8 @@ jobs:
           bash scripts/oci-preflight.sh --help
           bash -n scripts/test-oci-preflight.sh
           bash scripts/test-oci-preflight.sh
+          bash -n scripts/oci-bootstrap.sh
+          bash scripts/test-oci-bootstrap.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 24
