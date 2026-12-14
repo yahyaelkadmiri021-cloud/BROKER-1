@@ -24,14 +24,14 @@ async function withApi(t, options = {}) {
   };
 }
 
-test('provider status endpoint exposes only safe provider metadata and zero budget', async (t) => {
+test('provider status endpoint exposes safe metadata and keeps Gemini disabled at zero budget', async (t) => {
   const api = await withApi(t);
   const response = await api.get('/api/v1/ai/providers');
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.defaultProvider, 'mock');
   assert.equal(body.budgetUsd, 0);
-  assert.deepEqual(body.providers.map((item) => item.id), ['mock']);
+  assert.deepEqual(body.providers.map((item) => [item.id, item.enabled]), [['mock', true], ['gemini', false]]);
   assert.equal(JSON.stringify(body).includes('API_KEY'), false);
 });
 
