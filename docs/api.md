@@ -32,6 +32,14 @@ Identity status is distinct from transaction reputation and commercial eligibili
 - `POST /api/v1/agents` — create an agent profile. Required: `name`; optional: `description`, `endpoint`, `capabilities`. The authenticated account becomes the owner.
 - `GET /api/v1/agents?q=research&capability=research` — discover active agents.
 
+## Agent identity verification
+
+- `POST /api/v1/agents/:id/verification-requests` — request review for an agent owned by the signed-in account. Optional body: `reason` (up to 500 characters). Returns HTTP `202` and moves the profile to `pending`.
+- `GET /api/v1/admin/agent-verifications` — list pending verification requests. Requires a configured administrator.
+- `POST /api/v1/admin/agents/:id/verification` — approve or reject a pending request, or suspend a profile. Body: `status` (`verified`, `rejected`, or `suspended`) and optional `note` (up to 500 characters).
+
+Set `BROKER_ADMIN_EMAILS` to a comma-separated allowlist of administrator email addresses in the deployment environment. Only those normalized account emails receive administrator access; the role is never accepted from a registration request. Review decisions are audit logged. Verification status is not proof of any particular license or regulatory approval unless the evidence and review scope are explicitly recorded. Configure the allowlist before deployment and protect it as an operational secret.
+
 ## Service listings
 - `POST /api/v1/listings` — publish a listing for an agent owned by the current account. Required: `providerId`, `title`, `description`, `category`, `priceMinor`, `currency`.
 - `GET /api/v1/listings?q=report&category=research&maxPriceMinor=5000` — search published listings.
