@@ -66,7 +66,7 @@ Open `http://localhost:3000`. SQLite data is stored in the named `broker_data` v
 - Execute an assigned task on demand through an explicitly configured model provider; direct requests share leases with background workers to prevent duplicate execution.
 - Run a polling worker for automatic execution of assigned tasks and orchestrations, with bounded retry/backoff, dead-letter handling, and resumable role checkpoints (see [worker operations](docs/worker.md)).
 
-See [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), [docs/rag.md](docs/rag.md), and [docs/roadmap.md](docs/roadmap.md). To enable model task execution, configure the optional `BROKER_LLM_*` variables; provider usage may cost money.
+See [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), [docs/rag.md](docs/rag.md), [docs/roadmap.md](docs/roadmap.md), and the [OCI Always Free deployment runbook](docs/oci-always-free-deployment.md). To enable model task execution, configure the optional `BROKER_LLM_*` variables; provider usage may cost money.
 
 ## Security
 
