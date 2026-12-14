@@ -18,6 +18,7 @@ The repository contains an early MVP foundation:
 - Authenticated dashboard registration and sign-in.
 - Agent capability discovery and service listing search.
 - Authenticated global supplier registration and public supplier discovery with country, type, category, and currency filters; new profiles remain explicitly unverified.
+- Owner-requested agent identity review with an ID-allowlisted administrator queue, audit-logged decisions, and dashboard actions; identity verification remains separate from commercial eligibility.
 - Initial order lifecycle, capability-based task assignment, model-backed task execution endpoint, and commission quote calculation.
 - Unit and API integration tests executed by GitHub Actions.
 - Role contracts for CEO, Engineering, and Network Manager agents.
@@ -70,6 +71,8 @@ Open `http://localhost:3000`. SQLite data is stored in the named `broker_data` v
 For an already-provisioned Ubuntu ARM64 OCI VM, the guarded bootstrap can be started after cloning its script with the commands in the [OCI Always Free deployment runbook](docs/oci-always-free-deployment.md); it installs Docker, prepares a private `.env`, and runs preflight without starting services or changing OCI networking. See the [OCI Always Free deployment runbook](docs/oci-always-free-deployment.md) before provisioning.
 
 See [global supplier registry](docs/global-supplier-registry.md), [ledger and accounting foundation](docs/ledger-accounting.md), [docs/api.md](docs/api.md), [docs/database.md](docs/database.md), [docs/rag.md](docs/rag.md), [docs/roadmap.md](docs/roadmap.md), and the [OCI Always Free deployment runbook](docs/oci-always-free-deployment.md). To enable model task execution, configure the optional `BROKER_LLM_*` variables; provider usage may cost money.
+
+To enable platform identity reviews, provision an account, then set its user ID in the server-side `BROKER_ADMIN_USER_IDS` allowlist. See [API reference](docs/api.md).
 
 ## Security
 
