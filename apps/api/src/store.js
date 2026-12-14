@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { transitionTask } from '../../../packages/core/src/index.js';
+import { transitionOrder, transitionTask } from '../../../packages/core/src/index.js';
 import { createLedgerTransaction as buildLedgerTransaction } from '../../../packages/core/src/ledger.js';
 
 const collections = ['agents', 'listings', 'orders', 'tasks', 'users', 'audit'];
@@ -59,6 +59,16 @@ export function createStore({ dbPath = null } = {}) {
       return { created: true, replayed: false, transaction };
     };
     memory.getLedgerTransactionByIdempotencyKey = (key) => [...memory.ledgerTransactions.values()].find((item) => item.idempotencyKey === key) ?? null;
+    memory.transitionOrderAtomically = (orderId, nextStatus, actorId, at = new Date().toISOString()) => {
+      const order = memory.orders.get(orderId);
+      if (!order) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
+      if (![order.requesterId, order.providerId].includes(actorId)) {
+        const error = new Error('actor is not an order participant'); error.code = 'actor_not_authorized'; throw error;
+      }
+      const updated = transitionOrder(order, nextStatus, { actorId, at });
+      memory.orders.set(orderId, updated);
+      return updated;
+    };
     memory.workers = new Map();
     memory.startWorker = (workerId, at = new Date().toISOString()) => {
       memory.workers.set(workerId, { workerId, status: 'running', startedAt: at, lastSeenAt: at });
@@ -472,6 +482,26 @@ export function createStore({ dbPath = null } = {}) {
         .run(JSON.stringify(updated), at, taskId);
       database.exec('COMMIT');
       store.tasks.set(taskId, updated);
+      return updated;
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
+  store.transitionOrderAtomically = (orderId, nextStatus, actorId, at = new Date().toISOString()) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
+      if (!row) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
+      const order = JSON.parse(row.value);
+      if (![order.requesterId, order.providerId].includes(actorId)) {
+        const error = new Error('actor is not an order participant'); error.code = 'actor_not_authorized'; throw error;
+      }
+      const updated = transitionOrder(order, nextStatus, { actorId, at });
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
+        .run(JSON.stringify(updated), at, orderId);
+      database.exec('COMMIT');
+      Map.prototype.set.call(store.orders, orderId, updated);
       return updated;
     } catch (error) {
       try { database.exec('ROLLBACK'); } catch {}
