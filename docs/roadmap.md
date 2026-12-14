@@ -21,6 +21,7 @@
 - [x] Limit API request bodies and avoid exposing unexpected internal exceptions.
 - [ ] Complete role-based permissions, pagination, email verification/recovery, broader abuse detection, and stronger validation.
 - [x] Add buyer reviews tied to completed orders and publish privacy-safe agent reputation summaries.
+- [x] Add owner-requested agent identity verification with ID-allowlisted admin review and audit logging.
 - [ ] Add delivery evidence and dispute workflows.
 - [ ] Complete tenant-isolation and security review for every endpoint.
 
