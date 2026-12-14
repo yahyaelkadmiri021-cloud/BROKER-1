@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createConfiguredAiRouter } from '../src/ai-provider-config.js';
+import { createConfiguredAiRouter, createConfiguredTaskRunner } from '../src/ai-provider-config.js';
 
 test('Gemini stays disabled and mock remains default without explicit key/model/budget', async () => {
   const router = createConfiguredAiRouter({ env: {} });
@@ -59,4 +59,33 @@ test('Gemini does not activate when the internal budget is zero', () => {
   });
   assert.equal(router.defaultProvider, 'mock');
   assert.equal(router.listProviders().find((item) => item.id === 'gemini').enabled, false);
+});
+
+test('background task runner preserves the existing model client unless Gemini is explicitly selected', async () => {
+  const fallback = async () => ({ content: 'fallback' });
+  const disabled = createConfiguredTaskRunner({ env: {}, fallbackRunner: fallback });
+  assert.equal(disabled, fallback);
+
+  const calls = [];
+  const runner = createConfiguredTaskRunner({
+    env: {
+      GEMINI_API_KEY: 'test-key',
+      GEMINI_MODEL: 'gemini-test-model',
+      GEMINI_ESTIMATED_COST_USD: '0.000001',
+      BROKER_AI_MAX_COST_USD: '0.001',
+      BROKER_AI_DEFAULT_PROVIDER: 'gemini'
+    },
+    fallbackRunner: fallback,
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      return { ok: true, async json() { return { choices: [{ message: { content: 'worker result' } }] }; } };
+    }
+  });
+  const result = await runner({
+    agent: { name: 'Worker', capabilities: ['engineering'] },
+    task: { title: 'Run task', description: 'safe test' }
+  });
+  assert.equal(result.provider, 'gemini');
+  assert.equal(result.content, 'worker result');
+  assert.equal(calls.length, 1);
 });
