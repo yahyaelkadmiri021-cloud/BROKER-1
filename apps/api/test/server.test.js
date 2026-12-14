@@ -136,3 +136,35 @@ test('health endpoint reports worker availability without exposing worker identi
   assert.equal('workerId' in health.workers, false);
   assert.equal(JSON.stringify(health).includes('private-worker-id'), false);
 });
+
+
+test('health readiness can require a live worker for production deployments', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const previous = process.env.BROKER_REQUIRE_WORKER_HEALTH;
+  process.env.BROKER_REQUIRE_WORKER_HEALTH = 'true';
+  const store = createStore();
+  const server = createApiServer({ store });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => {
+    store.close?.();
+    if (previous === undefined) delete process.env.BROKER_REQUIRE_WORKER_HEALTH;
+    else process.env.BROKER_REQUIRE_WORKER_HEALTH = previous;
+  });
+
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const unavailable = await fetch(base + '/health');
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(await unavailable.json(), {
+    status: 'degraded',
+    service: 'broker-api',
+    workers: { activeCount: 0, staleCount: 0, lastHeartbeatAt: null, staleAfterMs: 30000 }
+  });
+
+  store.startWorker('readiness-test-worker');
+  const ready = await fetch(base + '/health');
+  assert.equal(ready.status, 200);
+  const health = await ready.json();
+  assert.equal(health.status, 'ok');
+  assert.equal(health.workers.activeCount, 1);
+});
