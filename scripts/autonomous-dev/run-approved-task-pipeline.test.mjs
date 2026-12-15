@@ -101,7 +101,7 @@ test('pipeline applies the approved proposal, installs safely, and runs an allow
     assert.equal(installedAt, env.worktree);
     assert.deepEqual(tested, { worktree: env.worktree, profile: 'all' });
     assert.equal(fs.readFileSync(path.join(env.repo, 'apps/api/src/ready.js'), 'utf8'), 'const ready = false;\n');
-    assert.match(git(env.worktree, ['status', '--short']), /apps\\/api\\/src\\/ready.js/);
+    assert.ok(git(env.worktree, ['status', '--short']).includes('apps/api/src/ready.js'));
     assert.equal(git(env.worktree, ['rev-list', '--count', 'HEAD']), '1');
   } finally {
     fs.rmSync(env.root, { recursive: true, force: true });
