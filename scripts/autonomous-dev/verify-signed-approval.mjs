@@ -1,41 +1,25 @@
 import { createPublicKey, verify as verifySignature } from 'node:crypto';
 
 const SIGNED_FIELDS = [
-  'schemaVersion',
-  'decision',
-  'reviewer',
-  'taskId',
-  'proposalRule',
-  'proposalPath',
-  'patchSha256',
-  'approvedAt',
-  'expiresAt'
+  'schemaVersion', 'decision', 'reviewer', 'taskId', 'proposalRule',
+  'proposalPath', 'patchSha256', 'approvedAt', 'expiresAt'
 ];
-
 const KEY_ID = /^[A-Za-z0-9._-]{1,64}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
-/**
- * Canonical, domain-separated payload. Every security-relevant approval field
- * is signed; keyId selects a trusted public key but is not itself authority.
- */
 export function approvalSigningPayload(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) {
     throw new TypeError('approval_record_required');
   }
   const payload = {};
   for (const field of SIGNED_FIELDS) payload[field] = record[field] ?? null;
-  return Buffer.from(
-    'BROKER-APPROVAL-ED25519-V1\\n' + JSON.stringify(payload),
-    'utf8'
-  );
+  return Buffer.from('BROKER-APPROVAL-ED25519-V1\n' + JSON.stringify(payload), 'utf8');
 }
 
 /**
- * Verify a detached Ed25519 signature against an out-of-band trusted key map.
- * This authenticates possession of the matching private key, not a real-world
- * identity unless the operator securely binds keyId to that identity.
+ * A valid signature proves possession of the private key. The operator must
+ * securely bind keyId to the intended human reviewer outside this repository.
  */
 export function verifySignedApproval({ approvalRecord, trustedPublicKeys } = {}) {
   const reasons = [];
@@ -43,8 +27,7 @@ export function verifySignedApproval({ approvalRecord, trustedPublicKeys } = {})
     return { valid: false, reasons: ['approval_record_required'], authenticated: false };
   }
 
-  const keyId = approvalRecord.keyId;
-  const signature = approvalRecord.signature;
+  const { keyId, signature } = approvalRecord;
   if (typeof keyId !== 'string' || !KEY_ID.test(keyId)) reasons.push('invalid_key_id');
   if (typeof signature !== 'string' || !BASE64.test(signature) || signature.length === 0) {
     reasons.push('invalid_signature_encoding');
@@ -54,7 +37,12 @@ export function verifySignedApproval({ approvalRecord, trustedPublicKeys } = {})
   if (typeof approvalRecord.reviewer !== 'string' || approvalRecord.reviewer.length === 0) reasons.push('reviewer_required');
   if (typeof approvalRecord.taskId !== 'string' || !/^[a-f0-9]{12}$/.test(approvalRecord.taskId)) reasons.push('invalid_task_id');
   if (typeof approvalRecord.proposalRule !== 'string' || !/^[a-z0-9_]{1,64}$/.test(approvalRecord.proposalRule)) reasons.push('invalid_proposal_rule');
-  if (typeof approvalRecord.proposalPath !== 'string' || approvalRecord.proposalPath.length === 0 || approvalRecord.proposalPath.length > 512 || approvalRecord.proposalPath.startsWith('/') || approvalRecord.proposalPath.includes('\\\\') || approvalRecord.proposalPath.split('/').some(part => !part || part === '.' || part === '..')) reasons.push('invalid_proposal_path');
+  const proposalPath = approvalRecord.proposalPath;
+  if (typeof proposalPath !== 'string' || proposalPath.length === 0 || proposalPath.length > 512 ||
+      proposalPath.startsWith('/') || proposalPath.includes('\\') ||
+      proposalPath.split('/').some(part => !part || part === '.' || part === '..')) {
+    reasons.push('invalid_proposal_path');
+  }
   if (typeof approvalRecord.patchSha256 !== 'string' || !SHA256.test(approvalRecord.patchSha256)) reasons.push('invalid_patch_digest');
   for (const field of ['approvedAt', 'expiresAt']) {
     if (typeof approvalRecord[field] !== 'string' || !Number.isFinite(Date.parse(approvalRecord[field]))) reasons.push('invalid_' + field);
@@ -73,8 +61,7 @@ export function verifySignedApproval({ approvalRecord, trustedPublicKeys } = {})
     if (key.asymmetricKeyType !== 'ed25519') {
       return { valid: false, reasons: ['trusted_key_not_ed25519'], authenticated: false };
     }
-    const signatureBytes = Buffer.from(signature, 'base64');
-    const valid = verifySignature(null, approvalSigningPayload(approvalRecord), key, signatureBytes);
+    const valid = verifySignature(null, approvalSigningPayload(approvalRecord), key, Buffer.from(signature, 'base64'));
     return valid
       ? { valid: true, reasons: [], authenticated: true, keyId }
       : { valid: false, reasons: ['signature_verification_failed'], authenticated: false };
