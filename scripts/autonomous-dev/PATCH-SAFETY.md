@@ -9,7 +9,7 @@ node scripts/autonomous-dev/validate-patch.mjs proposed-change.diff
 node --test scripts/autonomous-dev/*.test.mjs
 ```
 
-The validator enforces byte, file-count, and changed-line limits; restricts paths to selected source, agent, documentation, and autonomous-development directories; blocks package manifests, lockfiles, environment files, GitHub workflow files, binary patches, symlink/submodule modes, and credential-shaped additions.
+The validator enforces byte, file-count, and changed-line limits; restricts paths to selected source, agent, documentation, and autonomous-development directories; blocks package manifests, lockfiles, environment files, Git metadata, private learning-memory paths, binary patches, symlink/submodule modes, and credential-shaped additions. Before applying, the runner also rejects any target path that traverses a symlink in the checked-out base tree.
 
 ## Safety boundary
 
