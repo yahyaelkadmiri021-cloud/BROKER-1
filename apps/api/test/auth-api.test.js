@@ -214,3 +214,57 @@ test('agent identity verification is owner-requested and admin-approved only', a
   const duplicateRequest = await post(`/api/v1/agents/${agent.id}/verification-requests`, {}, owner.token);
   assert.equal(duplicateRequest.status, 409);
 });
+
+
+test('deployment-configured owner is distinct from admins and cannot be self-assigned', async (t) => {
+  const store = createStore();
+  const secret = 'owner-role-test-secret-with-more-than-thirty-two-characters';
+  const ownerId = 'immutable-owner-account-id';
+  const adminId = 'delegated-admin-account-id';
+  store.users.set(ownerId, { id: ownerId, email: 'owner@example.test', passwordHash: hashPassword('strong-password-12345'), role: 'member', createdAt: new Date().toISOString() });
+  store.users.set(adminId, { id: adminId, email: 'admin@example.test', passwordHash: hashPassword('strong-password-12345'), role: 'member', createdAt: new Date().toISOString() });
+  const server = createApiServer({
+    store, requireAuth: true, authSecret: secret,
+    ownerUserIds: ownerId, adminUserIds: adminId
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    store.close();
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (path, body) => fetch(base + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const ownerLogin = await post('/api/v1/auth/login', { email: 'owner@example.test', password: 'strong-password-12345' });
+  const adminLogin = await post('/api/v1/auth/login', { email: 'admin@example.test', password: 'strong-password-12345' });
+  assert.equal(ownerLogin.status, 200);
+  assert.equal(adminLogin.status, 200);
+  const owner = await ownerLogin.json();
+  const admin = await adminLogin.json();
+  assert.equal(owner.user.role, 'owner');
+  assert.equal(admin.user.role, 'admin');
+
+  const ownerMe = await fetch(base + '/api/v1/auth/me', { headers: { authorization: 'Bearer ' + owner.token } });
+  const adminMe = await fetch(base + '/api/v1/auth/me', { headers: { authorization: 'Bearer ' + admin.token } });
+  assert.equal((await ownerMe.json()).role, 'owner');
+  assert.equal((await adminMe.json()).role, 'admin');
+
+  const ownerQueue = await fetch(base + '/api/v1/admin/agent-verifications', { headers: { authorization: 'Bearer ' + owner.token } });
+  const adminQueue = await fetch(base + '/api/v1/admin/agent-verifications', { headers: { authorization: 'Bearer ' + admin.token } });
+  assert.equal(ownerQueue.status, 200);
+  assert.equal(adminQueue.status, 200);
+
+  const forgedRegistration = await post('/api/v1/auth/register', {
+    email: 'self-appointed@example.test',
+    password: 'strong-password-12345',
+    role: 'owner'
+  });
+  assert.equal(forgedRegistration.status, 201);
+  const forged = await forgedRegistration.json();
+  assert.equal(forged.user.role, 'member');
+  const forgedMe = await fetch(base + '/api/v1/auth/me', { headers: { authorization: 'Bearer ' + forged.token } });
+  assert.equal((await forgedMe.json()).role, 'member');
+});
