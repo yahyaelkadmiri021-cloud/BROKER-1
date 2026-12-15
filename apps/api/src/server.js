@@ -669,7 +669,6 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (body.decision === 'dispute' && (!disputeSummary || disputeSummary.length > 2000)) return send(response, 400, { error: 'dispute_summary_required' });
         const at = new Date().toISOString();
         let updated;
-        const at = new Date().toISOString();
         const disputeId = body.decision === 'dispute' ? randomUUID() : null;
         try {
           updated = store.decideDeliveryAtomically(
