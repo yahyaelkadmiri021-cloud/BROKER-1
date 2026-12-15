@@ -80,3 +80,18 @@ node scripts/autonomous-dev/apply-approved-task-patch.mjs <repo-dir> <worktree-d
 The CLI checks the proposal ID, scanner rule, normalized evidence path, pending status, human-review flags, exact patch SHA-256, reviewer field, and approval expiry before it invokes the isolated worktree runner. A rejection exits with code `2` before Git worktree or branch creation; setup/input failures exit with code `1`.
 
 The CLI does not authenticate the reviewer identity: the reviewer field is metadata, not cryptographic proof. A trusted human approval process must create and protect approval records. Successful patches remain uncommitted in a separate worktree. The CLI never runs project code or tests, commits, pushes, merges, or deploys. Run the project test suite and conduct independent review before any separately authorized integration.
+
+
+## Approved task pipeline: apply, install, test
+
+For a proposal that has a trusted, task-bound human approval record for the exact patch digest, run the complete bounded pipeline:
+
+```bash
+node scripts/autonomous-dev/run-approved-task-pipeline.mjs <repo-dir> <worktree-dir> <new-branch> <base-ref> <patch.diff> <proposal.json> <approval.json> [all|api|core]
+```
+
+The pipeline validates the proposal identity and exact patch approval before creating a worktree, applies the patch in that isolated worktree, installs dependencies with `npm install --ignore-scripts`, then runs only one of the fixed test profiles (`all`, `api`, or `core`). Installation and test execution have bounded timeouts and do not invoke a shell command string.
+
+The resulting worktree remains uncommitted whether tests pass or fail. A passing test run is evidence for review, not permission to commit, push, merge, or deploy. A failing install or test run is reported with a stage-specific result; the worktree is retained for diagnosis. The reviewer field in the approval JSON remains metadata, not cryptographic identity proof. Approval records must be created and protected by a trusted human process.
+
+This pipeline is a manually invoked, approval-gated local/Codespaces tool. It is not a continuously running cloud agent and it does not generate patches or call paid model APIs.
