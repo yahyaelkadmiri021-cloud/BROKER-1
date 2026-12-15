@@ -16,16 +16,17 @@ function usage() {
 }
 
 export function runLearningCli(args, rootDir = process.cwd()) {
-  const store = createLearningStore({ rootDir });
   const [command, ...values] = args;
-  if (command === 'record' && values.length === 6) {
+  if (command === 'record' && values.length === 7) {
     const [project, category, outcome, lessonCode, source, testsValue] = values;
     if (testsValue !== 'true' && testsValue !== 'false') throw new TypeError('testsPassed_must_be_boolean');
+    const store = createLearningStore({ rootDir });
     return store.recordOutcome({
       project, category, outcome, lessonCode, source, testsPassed: testsValue === 'true'
     });
   }
   if (command === 'recommend' && values.length === 1) {
+    const store = createLearningStore({ rootDir });
     const memory = store.readMemory();
     return {
       project: values[0],
