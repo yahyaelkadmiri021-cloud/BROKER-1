@@ -52,6 +52,8 @@ Administrator access is controlled exclusively by the server-side `BROKER_ADMIN_
 
 - `POST /api/v1/orders/:id/deliveries` — provider-owner submits delivery evidence while the order is `in_progress`. Body: `summary` (1–2000 characters) and optional `evidence` array (maximum 10 items), each with `title`, HTTPS `url`, and optional `description`. Returns HTTP `201`.
 - `POST /api/v1/orders/:id/deliveries/:deliveryId/decision` — requester-owner reviews a delivery after the order is `delivered`. Body: `decision` (`accept` or `dispute`); a dispute also requires `summary` (1–2000 characters). Acceptance completes the order; opening a dispute moves it to `disputed` and records an open dispute with an audit event. Duplicate decisions are rejected.
+- `GET /api/v1/admin/disputes` — list open disputes for configured administrators only.
+- `POST /api/v1/admin/orders/:id/dispute-resolution` — resolve an open dispute as `completed` or `cancelled`. Requires `outcome` and an administrator resolution `note` (1–2000 characters). Resolution is persisted atomically with the order status and recorded in the audit log; repeated resolutions are rejected.
 \nAllowed order transitions are defined in `packages/core/src/orders.js`.
 
 ## Role orchestration

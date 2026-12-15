@@ -355,3 +355,35 @@ test('in-memory order transition enforces participant and state checks', () => {
   );
   assert.equal(store.transitionOrderAtomically('order-1', 'completed', 'provider-1').status, 'completed');
 });
+
+test('resolves an open dispute atomically and persists the decision in SQLite', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-dispute-resolution-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const store = createStore({ dbPath });
+  let storeClosed = false;
+  t.after(() => { if (!storeClosed) store.close(); });
+  store.orders.set('order-disputed', {
+    id: 'order-disputed', requesterId: 'buyer-agent', providerId: 'seller-agent',
+    status: 'disputed', events: [],
+    dispute: { id: 'dispute-1', status: 'open', summary: 'Incomplete delivery' }
+  });
+  const resolved = store.resolveDisputeAtomically(
+    'order-disputed', 'cancelled', 'admin-1', 'Reviewed the evidence and cancelled the order',
+    '2026-12-15T12:00:00.000Z'
+  );
+  assert.equal(resolved.status, 'cancelled');
+  assert.equal(resolved.dispute.status, 'resolved');
+  assert.equal(resolved.dispute.resolution, 'cancelled');
+  assert.equal(resolved.events.at(-1).type, 'order.dispute_resolved');
+  assert.throws(
+    () => store.resolveDisputeAtomically('order-disputed', 'completed', 'admin-1', 'Duplicate resolution'),
+    (error) => error.code === 'dispute_not_open'
+  );
+  store.close();
+  storeClosed = true;
+  const reopened = createStore({ dbPath });
+  t.after(() => reopened.close());
+  assert.equal(reopened.orders.get('order-disputed').dispute.resolvedBy, 'admin-1');
+  assert.equal(reopened.orders.get('order-disputed').status, 'cancelled');
+});

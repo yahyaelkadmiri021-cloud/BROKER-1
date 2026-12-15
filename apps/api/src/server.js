@@ -557,6 +557,36 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         recordAudit(store, request, 'order.created', 'order', order.id, { listingId: order.listingId, requesterId: order.requesterId, providerId: order.providerId });
         return send(response, 201, order);
       }
+      if (request.method === 'GET' && url.pathname === '/api/v1/admin/disputes') {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        if (!isAdmin(request.user)) return send(response, 403, { error: 'admin_required' });
+        const disputes = [...store.orders.values()]
+          .filter((order) => order.status === 'disputed' && order.dispute?.status === 'open')
+          .sort((a, b) => String(a.dispute.openedAt).localeCompare(String(b.dispute.openedAt)));
+        return send(response, 200, { disputes });
+      }
+      const adminDisputeResolutionMatch = url.pathname.match(/^\/api\/v1\/admin\/orders\/([^/]+)\/dispute-resolution$/);
+      if (request.method === 'POST' && adminDisputeResolutionMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        if (!isAdmin(request.user)) return send(response, 403, { error: 'admin_required' });
+        const body = await readJson(request);
+        const outcome = body.outcome;
+        const note = typeof body.note === 'string' ? body.note.trim() : '';
+        if (!['completed', 'cancelled'].includes(outcome)) return send(response, 400, { error: 'invalid_dispute_outcome' });
+        if (!note || note.length > 2000) return send(response, 400, { error: 'dispute_resolution_note_required' });
+        let updated;
+        const at = new Date().toISOString();
+        try {
+          updated = store.resolveDisputeAtomically(adminDisputeResolutionMatch[1], outcome, request.user.id, note, at);
+        } catch (error) {
+          if (error.code === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
+          if (error.code === 'dispute_not_open') return send(response, 409, { error: 'dispute_not_open' });
+          if (error.message?.startsWith('Invalid order transition:')) return send(response, 409, { error: 'invalid_dispute_outcome' });
+          throw error;
+        }
+        recordAudit(store, request, 'order.dispute_resolved', 'order', updated.id, { outcome, disputeId: updated.dispute.id });
+        return send(response, 200, updated);
+      }
       const deliveryOrderMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/deliveries$/);
       if (request.method === 'POST' && deliveryOrderMatch) {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });

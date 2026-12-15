@@ -10,22 +10,29 @@ async function fixture(t, status = 'in_progress') {
   store.users.set('buyer', { id: 'buyer', email: 'buyer@example.test', role: 'member' });
   store.users.set('seller', { id: 'seller', email: 'seller@example.test', role: 'member' });
   store.users.set('outsider', { id: 'outsider', email: 'outsider@example.test', role: 'member' });
+  store.users.set('admin', { id: 'admin', email: 'admin@example.test', role: 'member' });
   store.agents.set('buyer-agent', { id: 'buyer-agent', ownerId: 'buyer', status: 'active', capabilities: [] });
   store.agents.set('seller-agent', { id: 'seller-agent', ownerId: 'seller', status: 'active', capabilities: [] });
   store.orders.set('order-1', {
     id: 'order-1', requesterId: 'buyer-agent', providerId: 'seller-agent',
-    status, events: [], deliverySubmissions: []
+    status, events: [], deliverySubmissions: [],
+    ...(status === 'disputed' ? { dispute: {
+      id: 'dispute-1', status: 'open', summary: 'Delivery does not meet the agreed scope',
+      openedBy: 'buyer', openedAt: '2026-12-15T10:00:00.000Z', deliveryId: 'delivery-1'
+    } } : {})
   });
-  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret, adminUserIds: 'admin' });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
   const token = (id) => issueToken({ id, role: 'member' }, secret);
-  const post = (path, owner, body) => fetch(`http://127.0.0.1:${server.address().port}${path}`, {
-    method: 'POST',
+  const request = (method, path, owner, body) => fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+    method,
     headers: { authorization: `Bearer ${token(owner)}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body)
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
   });
-  return { store, post };
+  const post = (path, owner, body) => request('POST', path, owner, body);
+  const get = (path, owner) => request('GET', path, owner);
+  return { store, post, get };
 }
 
 test('only the provider owner can submit bounded HTTPS delivery evidence', async (t) => {
@@ -80,6 +87,53 @@ test('requester can open a dispute with a reason instead of accepting delivery',
   assert.equal(order.dispute.status, 'open');
   assert.equal(order.deliverySubmissions[0].status, 'disputed');
   assert.equal(store.orders.get('order-1').dispute.summary, 'The submitted work is incomplete');
+});
+
+test('admin dispute queue is restricted to the configured account allowlist', async (t) => {
+  const { get } = await fixture(t, 'disputed');
+  const denied = await get('/api/v1/admin/disputes', 'buyer');
+  assert.equal(denied.status, 403);
+  const response = await get('/api/v1/admin/disputes', 'admin');
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.disputes.length, 1);
+  assert.equal(body.disputes[0].dispute.id, 'dispute-1');
+});
+
+test('configured admin can resolve an open dispute once with an audited decision', async (t) => {
+  const { store, post } = await fixture(t, 'disputed');
+  const denied = await post('/api/v1/admin/orders/order-1/dispute-resolution', 'buyer', {
+    outcome: 'completed', note: 'Reviewed evidence and requester correspondence'
+  });
+  assert.equal(denied.status, 403);
+  const missingNote = await post('/api/v1/admin/orders/order-1/dispute-resolution', 'admin', {
+    outcome: 'completed', note: ' '
+  });
+  assert.equal(missingNote.status, 400);
+  const resolved = await post('/api/v1/admin/orders/order-1/dispute-resolution', 'admin', {
+    outcome: 'completed', note: 'Reviewed evidence and requester correspondence'
+  });
+  assert.equal(resolved.status, 200);
+  const order = await resolved.json();
+  assert.equal(order.status, 'completed');
+  assert.equal(order.dispute.status, 'resolved');
+  assert.equal(order.dispute.resolution, 'completed');
+  assert.equal(order.dispute.resolvedBy, 'admin');
+  assert.equal(order.events.at(-1).type, 'order.dispute_resolved');
+  assert.ok([...store.audit.values()].some((event) => event.action === 'order.dispute_resolved' && event.userId === 'admin'));
+  const duplicate = await post('/api/v1/admin/orders/order-1/dispute-resolution', 'admin', {
+    outcome: 'cancelled', note: 'Second decision must be rejected'
+  });
+  assert.equal(duplicate.status, 409);
+  assert.equal(store.orders.get('order-1').dispute.resolution, 'completed');
+});
+
+test('admin dispute resolution rejects unsupported outcomes', async (t) => {
+  const { post } = await fixture(t, 'disputed');
+  const response = await post('/api/v1/admin/orders/order-1/dispute-resolution', 'admin', {
+    outcome: 'refunded', note: 'Unsupported outcome'
+  });
+  assert.equal(response.status, 400);
 });
 
 test('delivery endpoints require authentication and correct buyer ownership', async (t) => {
