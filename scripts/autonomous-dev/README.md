@@ -47,3 +47,13 @@ The approval record must identify a reviewer, state `decision: "approved"`, matc
 The runner exports `applyApprovedPatchInWorktree` from `approved-worktree-runner.mjs`. It validates the patch and approval again, creates a separate Git worktree, checks the patch with `git apply --check`, and then applies it. If Git rejects the patch, it attempts to remove only the new worktree and branch and reports cleanup status.
 
 The runner does not generate patches, run project code or tests, commit, push, merge, or deploy. A successfully applied patch remains uncommitted in its isolated worktree for independent review and approved testing. See [PATCH-SAFETY.md](./PATCH-SAFETY.md).
+
+## Command-line entry point
+
+After a trusted human process has created an approval JSON file for the exact patch digest, apply it with:
+
+```bash
+node scripts/autonomous-dev/apply-approved-patch.mjs <repo-dir> <worktree-dir> <new-branch> <base-ref> <patch.diff> <approval.json>
+```
+
+Exit code `0` means the patch was applied in the separate worktree; `2` means validation or approval rejected it; `1` means the CLI could not complete input/setup. The command never commits, pushes, merges, deploys, or runs project tests.
