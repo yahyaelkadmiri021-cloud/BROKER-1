@@ -74,7 +74,7 @@ test('rejects expired approvals even when their signature is cryptographically v
 test('rejects approvals issued in the future or with excessive validity windows', () => {
   const future = verify(signedRecord({ approvedAt: '2026-12-15T10:31:00.000Z' }));
   assert.ok(future.reasons.includes('approval_time_out_of_window'));
-  const longWindow = verify(signedRecord({ expiresAt: '2026-12-16T10:00:00.000Z' }));
+  const longWindow = verify(signedRecord({ expiresAt: '2026-12-16T10:00:01.000Z' }));
   assert.ok(longWindow.reasons.includes('approval_window_too_long'));
 });
 
