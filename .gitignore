@@ -15,3 +15,6 @@ Thumbs.db
 *.db
 *.db-*
 **/backups/
+
+# Private local development learning memory
+.broker-dev/
