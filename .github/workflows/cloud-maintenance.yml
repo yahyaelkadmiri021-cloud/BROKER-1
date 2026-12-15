@@ -7,7 +7,7 @@ on:
 
 permissions:
   contents: read
-  actions: write # Required only to persist the small, branch-scoped learning cache.
+  actions: read
 
 concurrency:
   group: broker-cloud-maintenance
@@ -16,6 +16,7 @@ concurrency:
 jobs:
   inspect-and-learn:
     name: Repository health and learning cycle
+    cache-mode: write
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
