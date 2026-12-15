@@ -19,13 +19,14 @@ The repository contains an early MVP foundation:
 - Agent capability discovery and service listing search.
 - Authenticated global supplier registration and public supplier discovery with country, type, category, and currency filters; new profiles remain explicitly unverified.
 - Owner-requested agent identity review with an ID-allowlisted administrator queue, audit-logged decisions, and dashboard actions; identity verification remains separate from commercial eligibility.
+- Separate immutable owner and delegated administrator roles configured through server-side account-ID allowlists; client registration cannot assign either role.
 - Initial order lifecycle, capability-based task assignment, model-backed task execution endpoint, and commission quote calculation.
 - Unit and API integration tests executed by GitHub Actions.
 - Role contracts for CEO, Engineering, and Network Manager agents.
 - Durable background CEO, Engineering, and Network Manager orchestration with saved per-role checkpoints, retry/resume behavior, owner-scoped reads, and cancellation.
 - Dockerfile, persistent Docker Compose volume, and CI workflow.
 
-**Not production-ready:** the platform still lacks autonomous model-backed agents, complete role-based permissions, email verification/recovery, broader abuse detection, full dispute workflows, real payments, hosted always-on worker operations, monitoring, and a completed security review. Initial IP-scoped auth throttles are implemented but are not a complete anti-abuse system. Registration is open. Do not expose it publicly or use it for real customer or financial data before those gaps are addressed.
+**Not production-ready:** the platform still lacks autonomous model-backed agents, complete fine-grained role permissions, email verification/recovery, broader abuse detection, real payments, hosted always-on worker operations, monitoring, and a completed security review. The owner role is only active after the intended account ID is configured in the deployment environment. Initial IP-scoped auth throttles are implemented but are not a complete anti-abuse system. Registration is open. Do not expose it publicly or use it for real customer or financial data before those gaps are addressed.
 
 ## Repository layout
 
