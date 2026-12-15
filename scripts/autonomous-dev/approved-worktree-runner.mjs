@@ -48,7 +48,8 @@ function assertNoSymlinkPathComponents(worktreeRoot, diff) {
 /**
  * Apply a prevalidated, explicitly approved patch in a new isolated worktree.
  * Approval is bound to the exact UTF-8 patch digest and revalidated at execution time.
- * Does not commit, push, merge, deploy, or delete the worktree.
+ * Leaves successful worktrees uncommitted; cleans up only its new worktree on failure.
+ * Does not commit, push, merge, deploy, or execute project code.
  */
 export function applyApprovedPatchInWorktree({
   repoDir,
