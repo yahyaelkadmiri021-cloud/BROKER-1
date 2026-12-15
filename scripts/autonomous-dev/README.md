@@ -67,3 +67,14 @@ For a patch produced to address one scanner proposal, use `validateTaskBoundAppr
 - `proposalPath`: the exact normalized evidence path from proposal evidence.
 
 The validator rejects a mismatched task ID, rule, path, non-pending proposal, unsafe evidence path, or proposal that enables automatic execution. This prevents a valid approval record for one proposal from being casually reused for another. It remains metadata validation only: the reviewer identity is not cryptographically authenticated, and this module does not apply patches, execute commands, or write Git refs. The trusted human approval process must still create and protect the approval record.
+
+
+### Task-bound patch application CLI
+
+Use the task-bound entry point when a patch is associated with a scanner proposal:
+
+```bash
+node scripts/autonomous-dev/apply-approved-task-patch.mjs <repo-dir> <worktree-dir> <new-branch> <base-ref> <patch.diff> <proposal.json> <approval.json>
+```
+
+The CLI checks the proposal ID, scanner rule, evidence path, pending status, safety flags, exact patch digest, reviewer field, and approval time window before creating a worktree. A failed task-bound approval exits with code `2` and does not create a branch or worktree. A successful application remains isolated and uncommitted for tests and independent review. The older patch-only CLI remains available for legacy approvals; new proposal-driven work should use this task-bound entry point.
