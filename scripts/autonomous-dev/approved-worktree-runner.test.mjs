@@ -50,7 +50,7 @@ function setupGitRepository() {
   gitForTest(env.repoDir, ['init', '-b', 'main']);
   gitForTest(env.repoDir, ['config', 'user.name', 'BROKER test']);
   gitForTest(env.repoDir, ['config', 'user.email', 'broker-test@example.invalid']);
-  fs.writeFileSync(path.join(env.repoDir, 'apps', 'api', 'src', 'ready.js'), 'const ready = false;\\n');
+  fs.writeFileSync(path.join(env.repoDir, 'apps', 'api', 'src', 'ready.js'), 'const ready = false;\n');
   gitForTest(env.repoDir, ['add', '.']);
   gitForTest(env.repoDir, ['commit', '-m', 'initial test fixture']);
   return env;
@@ -146,7 +146,7 @@ test('applies an approved patch in a real isolated Git worktree', () => {
       approvalRecord: approvedRecord(), now
     });
     assert.equal(result.applied, true, JSON.stringify(result));
-    assert.equal(fs.readFileSync(path.join(env.worktreeDir, 'apps', 'api', 'src', 'ready.js'), 'utf8'), 'const ready = true;\\n');
+    assert.equal(fs.readFileSync(path.join(env.worktreeDir, 'apps', 'api', 'src', 'ready.js'), 'utf8'), 'const ready = true;\n');
     assert.equal(fs.existsSync(path.join(env.repoDir, 'apps', 'api', 'src', 'ready.js')), true);
     assert.equal(result.safety.committed, false);
     assert.equal(result.safety.pushed, false);
