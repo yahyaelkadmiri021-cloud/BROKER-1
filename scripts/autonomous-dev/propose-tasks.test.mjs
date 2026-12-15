@@ -39,6 +39,17 @@ test('ignores unknown rules and unsafe or malformed paths', () => {
   assert.equal(result.proposalCount, 0);
 });
 
+test('rejects inherited object property names as unknown rules', () => {
+  const result = buildTaskProposals(report([
+    { rule: 'constructor', path: 'src/a.js' },
+    { rule: 'toString', path: 'src/b.js' },
+    { rule: '__proto__', path: 'src/c.js' },
+    { rule: 'hasOwnProperty', path: 'src/d.js' }
+  ]));
+  assert.equal(result.proposalCount, 0);
+  assert.deepEqual(result.proposals, []);
+});
+
 test('rejects unsupported scanner report versions and modes', () => {
   assert.throws(() => buildTaskProposals({ schemaVersion: 2, mode: 'read-only', findings: [] }), /schemaVersion 1/);
   assert.throws(() => buildTaskProposals({ schemaVersion: 1, mode: 'write', findings: [] }), /schemaVersion 1/);
