@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApiServer } from '../src/server.js';
 import { createStore } from '../src/store.js';
-import { hashPassword } from '../src/auth.js';
+import { hashPassword, issueToken } from '../src/auth.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -268,4 +268,38 @@ test('deployment-configured owner is distinct from admins and cannot be self-ass
   assert.equal(forged.user.role, 'member');
   const forgedMe = await fetch(base + '/api/v1/auth/me', { headers: { authorization: 'Bearer ' + forged.token } });
   assert.equal((await forgedMe.json()).role, 'member');
+});
+
+
+test('signed JWT role claims cannot elevate a persisted member account', async (t) => {
+  const store = createStore();
+  const secret = 'jwt-role-claim-test-secret-with-at-least-32-characters';
+  const memberId = 'ordinary-member-account';
+  store.users.set(memberId, {
+    id: memberId,
+    email: 'ordinary-member@example.test',
+    passwordHash: hashPassword('strong-member-password-123'),
+    role: 'member',
+    createdAt: new Date().toISOString()
+  });
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    store.close();
+  });
+
+  // Even a correctly signed token carrying an elevated role must not override
+  // the account's persisted/configured authorization state.
+  const forgedRoleToken = issueToken({ id: memberId, role: 'owner' }, secret);
+  const me = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/auth/me`, {
+    headers: { authorization: `Bearer ${forgedRoleToken}` }
+  });
+  assert.equal(me.status, 200);
+  assert.equal((await me.json()).role, 'member');
+
+  const adminOnly = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/admin/agent-verifications`, {
+    headers: { authorization: `Bearer ${forgedRoleToken}` }
+  });
+  assert.equal(adminOnly.status, 403);
 });
