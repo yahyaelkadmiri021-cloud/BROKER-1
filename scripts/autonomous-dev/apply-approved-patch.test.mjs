@@ -29,7 +29,7 @@ function fixture() {
   git(repo, ['init', '-b', 'main']);
   git(repo, ['config', 'user.name', 'BROKER test']);
   git(repo, ['config', 'user.email', 'broker-test@example.invalid']);
-  fs.writeFileSync(path.join(repo, 'apps', 'api', 'src', 'ready.js'), 'const ready = false;\\n');
+  fs.writeFileSync(path.join(repo, 'apps', 'api', 'src', 'ready.js'), 'const ready = false;\n');
   git(repo, ['add', '.']);
   git(repo, ['commit', '-m', 'initial fixture']);
   const patchFile = path.join(root, 'change.diff');
@@ -56,8 +56,8 @@ test('CLI applies an approved exact patch in a separate worktree', () => {
     assert.equal(result.status, 0, result.stderr || result.stdout);
     const report = JSON.parse(result.stdout);
     assert.equal(report.applied, true);
-    assert.equal(fs.readFileSync(path.join(env.worktree, 'apps', 'api', 'src', 'ready.js'), 'utf8'), 'const ready = true;\\n');
-    assert.equal(fs.readFileSync(path.join(env.repo, 'apps', 'api', 'src', 'ready.js'), 'utf8'), 'const ready = false;\\n');
+    assert.equal(fs.readFileSync(path.join(env.worktree, 'apps', 'api', 'src', 'ready.js'), 'utf8'), 'const ready = true;\n');
+    assert.equal(fs.readFileSync(path.join(env.repo, 'apps', 'api', 'src', 'ready.js'), 'utf8'), 'const ready = false;\n');
   } finally {
     fs.rmSync(env.root, { recursive: true, force: true });
   }
