@@ -18,6 +18,8 @@ function safePath(raw) {
   const normalized = path.posix.normalize(raw);
   if (normalized !== raw || normalized === '..' || normalized.startsWith('../')) return false;
   if (!ALLOWED_ROOTS.some(root => normalized.startsWith(root))) return false;
+  const segments = normalized.split('/');
+  if (segments.some(segment => segment === '.git' || segment === '.github' || segment === '.broker-dev' || segment.startsWith('.env'))) return false;
   const name = path.posix.basename(normalized);
   if (BLOCKED_NAMES.has(name) || name.startsWith('.env')) return false;
   if (normalized.startsWith('.github/')) return false;
