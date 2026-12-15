@@ -557,6 +557,75 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         recordAudit(store, request, 'order.created', 'order', order.id, { listingId: order.listingId, requesterId: order.requesterId, providerId: order.providerId });
         return send(response, 201, order);
       }
+      const deliveryOrderMatch = url.pathname.match(/^\\/api\\/v1\\/orders\\/([^/]+)\\/deliveries$/);
+      if (request.method === 'POST' && deliveryOrderMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const order = store.orders.get(deliveryOrderMatch[1]);
+        if (!order) return send(response, 404, { error: 'order_not_found' });
+        const provider = store.agents.get(order.providerId);
+        if (!provider || provider.ownerId !== request.user.id) return send(response, 403, { error: 'provider_not_owned_by_user' });
+        if (order.status !== 'in_progress') return send(response, 409, { error: 'delivery_requires_in_progress_order' });
+        const body = await readJson(request);
+        const summary = typeof body.summary === 'string' ? body.summary.trim() : '';
+        const rawEvidence = body.evidence === undefined ? [] : body.evidence;
+        if (!summary || summary.length > 2000 || !Array.isArray(rawEvidence) || rawEvidence.length > 10) {
+          return send(response, 400, { error: 'invalid_delivery_submission' });
+        }
+        const evidence = [];
+        for (const item of rawEvidence) {
+          const title = typeof item?.title === 'string' ? item.title.trim() : '';
+          const uri = typeof item?.url === 'string' ? item.url.trim() : '';
+          const description = typeof item?.description === 'string' ? item.description.trim() : '';
+          let parsed;
+          try { parsed = new URL(uri); } catch { return send(response, 400, { error: 'invalid_delivery_evidence_url' }); }
+          if (!title || title.length > 120 || description.length > 1000 || parsed.protocol !== 'https:') {
+            return send(response, 400, { error: 'invalid_delivery_evidence' });
+          }
+          evidence.push({ title, url: parsed.toString(), description });
+        }
+        const at = new Date().toISOString();
+        const delivery = { id: randomUUID(), summary, evidence, submittedBy: request.user.id, submittedAt: at, status: 'pending_review' };
+        store.orders.set(order.id, { ...order, deliverySubmissions: [...(order.deliverySubmissions ?? []), delivery], updatedAt: at });
+        recordAudit(store, request, 'order.delivery_submitted', 'order', order.id, { deliveryId: delivery.id, evidenceCount: evidence.length });
+        return send(response, 201, delivery);
+      }
+      const deliveryDecisionMatch = url.pathname.match(/^\\/api\\/v1\\/orders\\/([^/]+)\\/deliveries\\/([^/]+)\\/decision$/);
+      if (request.method === 'POST' && deliveryDecisionMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const order = store.orders.get(deliveryDecisionMatch[1]);
+        if (!order) return send(response, 404, { error: 'order_not_found' });
+        const requester = store.agents.get(order.requesterId);
+        if (!requester || requester.ownerId !== request.user.id) return send(response, 403, { error: 'requester_not_owned_by_user' });
+        const delivery = (order.deliverySubmissions ?? []).find((item) => item.id === deliveryDecisionMatch[2]);
+        if (!delivery) return send(response, 404, { error: 'delivery_not_found' });
+        if (delivery.status !== 'pending_review' || order.status !== 'delivered') return send(response, 409, { error: 'delivery_not_reviewable' });
+        const body = await readJson(request);
+        if (!['accept', 'dispute'].includes(body.decision)) return send(response, 400, { error: 'invalid_delivery_decision' });
+        const disputeSummary = typeof body.summary === 'string' ? body.summary.trim() : '';
+        if (body.decision === 'dispute' && (!disputeSummary || disputeSummary.length > 2000)) return send(response, 400, { error: 'dispute_summary_required' });
+        const at = new Date().toISOString();
+        const nextStatus = body.decision === 'accept' ? 'completed' : 'disputed';
+        let transitioned;
+        try {
+          transitioned = store.transitionOrderAtomically
+            ? store.transitionOrderAtomically(order.id, nextStatus, requester.id, at)
+            : transitionOrder(order, nextStatus, { actorId: requester.id, at });
+        } catch (error) {
+          if (error.code === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
+          if (error.code === 'actor_not_authorized') return send(response, 403, { error: 'actor_not_authorized' });
+          if (error.message?.startsWith('Invalid order transition:')) return send(response, 409, { error: 'invalid_order_transition' });
+          throw error;
+        }
+        const reviewedDelivery = { ...delivery, status: body.decision === 'accept' ? 'accepted' : 'disputed', reviewedBy: request.user.id, reviewedAt: at };
+        const updated = {
+          ...transitioned,
+          deliverySubmissions: (order.deliverySubmissions ?? []).map((item) => item.id === delivery.id ? reviewedDelivery : item),
+          ...(body.decision === 'dispute' ? { dispute: { id: randomUUID(), status: 'open', summary: disputeSummary, openedBy: request.user.id, openedAt: at, deliveryId: delivery.id } } : {})
+        };
+        store.orders.set(order.id, updated);
+        recordAudit(store, request, body.decision === 'accept' ? 'order.delivery_accepted' : 'order.dispute_opened', 'order', order.id, { deliveryId: delivery.id, disputeId: updated.dispute?.id ?? null });
+        return send(response, 200, updated);
+      }
       const orderMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/transition$/);
       if (request.method === 'POST' && orderMatch) {
         const body = await readJson(request);
