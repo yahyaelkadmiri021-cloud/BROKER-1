@@ -110,3 +110,18 @@ test('CLI rejects arbitrary free-form or malformed commands', () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('keeps learned outcomes isolated between projects', () => {
+  const records = [
+    { project: 'broker-1', category: 'tests', outcome: 'success' },
+    { project: 'broker-1', category: 'tests', outcome: 'success' },
+    { project: 'broker-1', category: 'tests', outcome: 'success' },
+    { project: 'omega', category: 'tests', outcome: 'failure' },
+    { project: 'omega', category: 'tests', outcome: 'failure' },
+    { project: 'omega', category: 'tests', outcome: 'failure' }
+  ];
+  const broker = recommendPriorities([{ category: 'tests', basePriority: 50 }], records, { project: 'broker-1' });
+  const omega = recommendPriorities([{ category: 'tests', basePriority: 50 }], records, { project: 'omega' });
+  assert.equal(broker[0].recommendedPriority, 60);
+  assert.equal(omega[0].recommendedPriority, 40);
+});
