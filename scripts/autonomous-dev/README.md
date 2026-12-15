@@ -32,3 +32,18 @@ node scripts/autonomous-dev/run-tests.mjs . all
 - No writes, commits, pushes, merges, or deployments are performed by the proposal generator.
 
 This is a local development foundation, not a continuously hosted agent. Patch generation, isolated worktree application, independent review, and human approval remain separate gates.
+
+## Exact-patch approval and isolated application
+
+Validate an owner-reviewed approval record against the SHA-256 digest of the exact UTF-8 patch:
+
+```bash
+node scripts/autonomous-dev/validate-approval.mjs proposed-change.diff approval.json
+node scripts/autonomous-dev/validate-patch.mjs proposed-change.diff
+```
+
+The approval record must identify a reviewer, state `decision: "approved"`, match the patch digest exactly, and have a valid approval window no longer than 24 hours. It is workflow metadata, not cryptographic identity proof; a trusted human approval workflow must create and protect it.
+
+The runner exports `applyApprovedPatchInWorktree` from `approved-worktree-runner.mjs`. It validates the patch and approval again, creates a separate Git worktree, checks the patch with `git apply --check`, and then applies it. If Git rejects the patch, it attempts to remove only the new worktree and branch and reports cleanup status.
+
+The runner does not generate patches, run project code or tests, commit, push, merge, or deploy. A successfully applied patch remains uncommitted in its isolated worktree for independent review and approved testing. See [PATCH-SAFETY.md](./PATCH-SAFETY.md).
