@@ -144,7 +144,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!user || !verifyPassword(body.password, user.passwordHash)) return send(response, 401, { error: 'invalid_credentials' });
         return send(response, 200, { user: { id: user.id, email: user.email, role: roleForUser(user) }, token: issueToken(user, authSecret) });
       }
-      const publicMarketplaceRead = request.method === 'GET' && (url.pathname === '/api/v1/suppliers' || /^\/api\/v1\/agents\/[^/]+\/reputation$/.test(url.pathname));
+      const publicMarketplaceRead = request.method === 'GET' && (url.pathname === '/api/v1/agents' || url.pathname === '/api/v1/suppliers' || /^\/api\/v1\/agents\/[^/]+\/reputation$/.test(url.pathname));
       if (requireAuth && url.pathname.startsWith('/api/v1/') && !publicMarketplaceRead) {
         const header = request.headers.authorization ?? '';
         const token = header.startsWith('Bearer ') ? header.slice(7) : '';
