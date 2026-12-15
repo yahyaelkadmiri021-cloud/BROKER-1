@@ -78,7 +78,6 @@ export function toPublicAgent(agent) {
     verificationRequestedAt,
     verificationReviewedAt,
     verificationReviewedBy,
-    verificationNote,
     supplierProfile,
     ...publicAgent
   } = agent;
@@ -87,7 +86,6 @@ export function toPublicAgent(agent) {
     verificationRequestedAt: supplierVerificationRequestedAt,
     verificationReviewedAt: supplierVerificationReviewedAt,
     verificationReviewedBy: supplierVerificationReviewedBy,
-    verificationNote: supplierVerificationNote,
     ...publicSupplierProfile
   } = supplierProfile;
   return { ...publicAgent, supplierProfile: publicSupplierProfile };
