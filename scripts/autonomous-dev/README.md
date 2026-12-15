@@ -1,6 +1,6 @@
 # Autonomous development foundation
 
-This module starts a safe, local-first development loop. The scanner inventories workspace package scripts and flags selected high-confidence credential patterns without exposing matched values. The test runner accepts only three fixed test profiles. The proposal generator converts scanner metadata into deterministic, prioritized review items and uses project-scoped development learning to rank tasks within each severity level.
+This module starts a safe, local-first development loop. The scanner inventories workspace package scripts and flags selected high-confidence credential patterns without exposing matched values. The test runner accepts only three fixed test profiles. The proposal generator converts scanner metadata into deterministic, prioritized review items and uses project-scoped development learning to rank tasks within each severity level. The scheduled Cloud maintenance workflow now runs the scanner and proposal generator and uploads both reports as artifacts.
 
 ## Run
 
@@ -22,7 +22,7 @@ node scripts/autonomous-dev/run-tests.mjs . all
 ## Safety
 
 - Read-only repository scan; no project scripts or model APIs are executed.
-- Symlinks and dependency/build/data directories are skipped.
+- Symlinks, dependency/build/data directories, and the private `.broker-dev` learning-memory directory are skipped.
 - Credential matches are represented only by rule ID and path; values are never printed.
 - Test execution is restricted to `all`, `api`, or `core`; no arbitrary command or shell string is accepted.
 - Execution has a bounded timeout.
