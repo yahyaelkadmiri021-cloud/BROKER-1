@@ -71,7 +71,9 @@ test('rejects malformed and non-approved records before cryptographic verificati
 });
 
 test('rejects malformed signature encodings', () => {
-  const result = verify(signedRecord({ signature: 'not-base64' }));
+  const record = signedRecord();
+  record.signature = 'not-base64';
+  const result = verify(record);
   assert.equal(result.valid, false);
   assert.ok(result.reasons.includes('invalid_signature_encoding'));
 });
