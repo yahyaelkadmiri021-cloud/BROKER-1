@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  inspect-and-test:
-    name: Repository health check
+  inspect-and-learn:
+    name: Repository health and learning cycle
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -29,6 +29,14 @@ jobs:
         with:
           node-version: 24
 
+      - name: Restore private learning memory
+        uses: actions/cache/restore@v4
+        with:
+          path: .broker-dev/learning.jsonl
+          key: ${{ runner.os }}-broker-learning-viralyze-ai-app-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-broker-learning-viralyze-ai-app-
+
       - name: Install dependencies
         run: npm install --ignore-scripts
 
@@ -36,6 +44,29 @@ jobs:
         id: tests
         continue-on-error: true
         run: npm test
+
+      - name: Record test outcome and calculate learned priorities
+        id: learning
+        if: always()
+        env:
+          TESTS_OUTCOME: ${{ steps.tests.outcome }}
+        run: |
+          mkdir -p .broker-dev maintenance-report
+          if [ "$TESTS_OUTCOME" = "success" ]; then
+            node scripts/dev-learning/cli.mjs record broker-1 tests success tests_passed ci true
+          elif [ "$TESTS_OUTCOME" = "failure" ]; then
+            node scripts/dev-learning/cli.mjs record broker-1 tests failure tests_failed ci false
+          else
+            node scripts/dev-learning/cli.mjs record broker-1 tests blocked task_blocked ci false
+          fi
+          node scripts/dev-learning/cli.mjs recommend broker-1 > maintenance-report/learning-recommendations.json
+
+      - name: Save updated learning memory
+        if: always() && steps.learning.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: .broker-dev/learning.jsonl
+          key: ${{ runner.os }}-broker-learning-viralyze-ai-app-${{ github.run_id }}
 
       - name: Validate container build
         id: container
@@ -46,21 +77,29 @@ jobs:
         if: always()
         env:
           TEST_OUTCOME: ${{ steps.tests.outcome }}
+          LEARNING_OUTCOME: ${{ steps.learning.outcome }}
           CONTAINER_OUTCOME: ${{ steps.container.outcome }}
           COMMIT_SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          mkdir -p maintenance-report
           {
             echo "# BROKER Cloud Maintenance Report"
             echo
             echo "- Timestamp (UTC): $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
             echo "- Checked commit: `$COMMIT_SHA`"
             echo "- Test suite: **$TEST_OUTCOME**"
+            echo "- Learning update: **$LEARNING_OUTCOME**"
             echo "- Container build: **$CONTAINER_OUTCOME**"
             echo "- Run: $RUN_URL"
             echo
-            echo "This workflow verifies health only. It does not modify code, merge PRs, or deploy."
+            echo "## Learned priority recommendations"
+            if [ -f maintenance-report/learning-recommendations.json ]; then
+              cat maintenance-report/learning-recommendations.json
+            else
+              echo "No learning report was produced."
+            fi
+            echo
+            echo "This workflow records allowlisted test outcomes only. It does not modify source code, merge PRs, or deploy."
           } > maintenance-report/report.md
 
       - name: Upload report
@@ -68,12 +107,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: broker-maintenance-report-${{ github.run_number }}
-          path: maintenance-report/report.md
+          path: maintenance-report/
           if-no-files-found: error
           retention-days: 14
 
       - name: Fail when checks fail
-        if: steps.tests.outcome != 'success' || steps.container.outcome != 'success'
+        if: steps.tests.outcome != 'success' || steps.learning.outcome != 'success' || steps.container.outcome != 'success'
         run: |
           echo "One or more maintenance checks failed. Inspect the uploaded report and job logs."
           exit 1
