@@ -105,6 +105,37 @@ export function createStore({ dbPath = null } = {}) {
       memory.orders.set(orderId, updated);
       return updated;
     };
+    memory.decideDeliveryAtomically = (orderId, deliveryId, decision, requesterAgentId, requesterUserId, summary, disputeId, at = new Date().toISOString()) => {
+      const order = memory.orders.get(orderId);
+      if (!order) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
+      if (order.requesterId !== requesterAgentId) {
+        const error = new Error('requester is not authorized'); error.code = 'actor_not_authorized'; throw error;
+      }
+      if (order.status !== 'delivered') {
+        const error = new Error('delivery is not reviewable'); error.code = 'delivery_not_reviewable'; throw error;
+      }
+      const delivery = (order.deliverySubmissions ?? []).find((item) => item.id === deliveryId);
+      if (!delivery) { const error = new Error('delivery not found'); error.code = 'delivery_not_found'; throw error; }
+      if (delivery.status !== 'pending_review') {
+        const error = new Error('delivery is not reviewable'); error.code = 'delivery_not_reviewable'; throw error;
+      }
+      if (!['accept', 'dispute'].includes(decision)) throw new TypeError('invalid delivery decision');
+      const nextStatus = decision === 'accept' ? 'completed' : 'disputed';
+      const transitioned = transitionOrder(order, nextStatus, { actorId: requesterAgentId, at });
+      const reviewedDelivery = {
+        ...delivery, status: decision === 'accept' ? 'accepted' : 'disputed',
+        reviewedBy: requesterUserId, reviewedAt: at
+      };
+      const updated = {
+        ...transitioned,
+        deliverySubmissions: (order.deliverySubmissions ?? []).map((item) => item.id === deliveryId ? reviewedDelivery : item),
+        ...(decision === 'dispute' ? {
+          dispute: { id: disputeId, status: 'open', summary, openedBy: requesterUserId, openedAt: at, deliveryId }
+        } : {})
+      };
+      memory.orders.set(orderId, updated);
+      return updated;
+    };
     memory.acceptQuoteAtomically = (inquiryId, order, ownerId, at = new Date().toISOString()) => {
       const inquiry = memory.inquiries.get(inquiryId);
       if (!inquiry || inquiry.status !== 'quoted' || inquiry.requesterOwnerId !== ownerId) {
@@ -601,6 +632,47 @@ export function createStore({ dbPath = null } = {}) {
           type: 'order.dispute_response_added', responseId: response.id,
           actorId: response.authorId, participantRole: response.participantRole, at
         }]
+      };
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
+        .run(JSON.stringify(updated), at, orderId);
+      database.exec('COMMIT');
+      Map.prototype.set.call(store.orders, orderId, updated);
+      return updated;
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
+  store.decideDeliveryAtomically = (orderId, deliveryId, decision, requesterAgentId, requesterUserId, summary, disputeId, at = new Date().toISOString()) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
+      if (!row) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
+      const order = JSON.parse(row.value);
+      if (order.requesterId !== requesterAgentId) {
+        const error = new Error('requester is not authorized'); error.code = 'actor_not_authorized'; throw error;
+      }
+      if (order.status !== 'delivered') {
+        const error = new Error('delivery is not reviewable'); error.code = 'delivery_not_reviewable'; throw error;
+      }
+      const delivery = (order.deliverySubmissions ?? []).find((item) => item.id === deliveryId);
+      if (!delivery) { const error = new Error('delivery not found'); error.code = 'delivery_not_found'; throw error; }
+      if (delivery.status !== 'pending_review') {
+        const error = new Error('delivery is not reviewable'); error.code = 'delivery_not_reviewable'; throw error;
+      }
+      if (!['accept', 'dispute'].includes(decision)) throw new TypeError('invalid delivery decision');
+      const nextStatus = decision === 'accept' ? 'completed' : 'disputed';
+      const transitioned = transitionOrder(order, nextStatus, { actorId: requesterAgentId, at });
+      const reviewedDelivery = {
+        ...delivery, status: decision === 'accept' ? 'accepted' : 'disputed',
+        reviewedBy: requesterUserId, reviewedAt: at
+      };
+      const updated = {
+        ...transitioned,
+        deliverySubmissions: (order.deliverySubmissions ?? []).map((item) => item.id === deliveryId ? reviewedDelivery : item),
+        ...(decision === 'dispute' ? {
+          dispute: { id: disputeId, status: 'open', summary, openedBy: requesterUserId, openedAt: at, deliveryId }
+        } : {})
       };
       database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
         .run(JSON.stringify(updated), at, orderId);
