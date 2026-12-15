@@ -69,6 +69,26 @@ jobs:
           path: .broker-dev/learning.jsonl
           key: ${{ runner.os }}-broker-learning-viralyze-ai-app-${{ github.run_id }}
 
+      - name: Discover and prioritize repository tasks
+        id: discovery
+        if: always() && steps.learning.outcome == 'success'
+        run: |
+          mkdir -p maintenance-report
+          scan_file="/tmp/broker-repository-scan-${GITHUB_RUN_ID}.json"
+          set +e
+          node scripts/autonomous-dev/scan.mjs > "$scan_file"
+          scan_status=$?
+          set -e
+          if [ "$scan_status" -ne 0 ] && [ "$scan_status" -ne 2 ]; then
+            echo "Repository scanner failed with exit code $scan_status"
+            exit "$scan_status"
+          fi
+          if [ "$scan_status" -eq 2 ]; then
+            echo "Repository findings require review; generating proposals without exposing matched values."
+          fi
+          cp "$scan_file" maintenance-report/repository-scan.json
+          node scripts/autonomous-dev/propose-tasks.mjs "$scan_file" broker-1 > maintenance-report/task-proposals.json
+
       - name: Validate container build
         id: container
         continue-on-error: true
@@ -80,6 +100,7 @@ jobs:
           TEST_OUTCOME: ${{ steps.tests.outcome }}
           LEARNING_OUTCOME: ${{ steps.learning.outcome }}
           CONTAINER_OUTCOME: ${{ steps.container.outcome }}
+          DISCOVERY_OUTCOME: ${{ steps.discovery.outcome }}
           COMMIT_SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -91,6 +112,7 @@ jobs:
             echo "- Test suite: **$TEST_OUTCOME**"
             echo "- Learning update: **$LEARNING_OUTCOME**"
             echo "- Container build: **$CONTAINER_OUTCOME**"
+            echo "- Task discovery: **$DISCOVERY_OUTCOME**"
             echo "- Run: $RUN_URL"
             echo
             echo "## Learned priority recommendations"
@@ -100,7 +122,14 @@ jobs:
               echo "No learning report was produced."
             fi
             echo
-            echo "This workflow records allowlisted test outcomes only. It does not modify source code, merge PRs, or deploy."
+            echo "## Repository task proposals"
+            if [ -f maintenance-report/task-proposals.json ]; then
+              cat maintenance-report/task-proposals.json
+            else
+              echo "No task proposals were produced."
+            fi
+            echo
+            echo "This workflow records allowlisted test outcomes and creates read-only task proposals. It does not modify source code, merge PRs, or deploy."
           } > maintenance-report/report.md
 
       - name: Upload report
@@ -113,7 +142,7 @@ jobs:
           retention-days: 14
 
       - name: Fail when checks fail
-        if: steps.tests.outcome != 'success' || steps.learning.outcome != 'success' || steps.container.outcome != 'success'
+        if: steps.tests.outcome != 'success' || steps.learning.outcome != 'success' || steps.discovery.outcome != 'success' || steps.container.outcome != 'success'
         run: |
           echo "One or more maintenance checks failed. Inspect the uploaded report and job logs."
           exit 1
