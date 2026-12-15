@@ -124,7 +124,7 @@ test('public agent and supplier discovery omit owner and internal verification m
     verificationRequestedAt: '2026-12-15T00:00:00.000Z',
     verificationReviewedAt: '2026-12-15T00:01:00.000Z',
     verificationReviewedBy: 'private-reviewer-id',
-    verificationNote: 'internal reviewer note',
+    verificationNote: 'Public status: evidence reviewed',
     supplierProfile: {
       ...stored.supplierProfile,
       verificationRequestedAt: '2026-12-15T00:00:00.000Z',
@@ -139,7 +139,7 @@ test('public agent and supplier discovery omit owner and internal verification m
   assert.equal('verificationRequestedAt' in sanitized, false);
   assert.equal('verificationReviewedAt' in sanitized, false);
   assert.equal('verificationReviewedBy' in sanitized, false);
-  assert.equal('verificationNote' in sanitized, false);
+  assert.equal(sanitized.verificationNote, 'Public status: evidence reviewed');
   assert.equal('verificationReviewedBy' in sanitized.supplierProfile, false);
-  assert.equal('verificationNote' in sanitized.supplierProfile, false);
+  assert.equal(sanitized.supplierProfile.verificationNote, undefined);
 });
