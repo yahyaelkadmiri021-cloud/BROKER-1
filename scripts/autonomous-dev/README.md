@@ -57,3 +57,13 @@ node scripts/autonomous-dev/apply-approved-patch.mjs <repo-dir> <worktree-dir> <
 ```
 
 Exit code `0` means the patch was applied in the separate worktree; `2` means validation or approval rejected it; `1` means the CLI could not complete input/setup. The command never commits, pushes, merges, deploys, or runs project tests.
+
+## Proposal-bound approval
+
+For a patch produced to address one scanner proposal, use `validateTaskBoundApproval` from `validate-task-approval.mjs` in the trusted approval workflow. In addition to the existing exact patch SHA-256 and expiry checks, the approval record must include:
+
+- `taskId`: the proposal's stable 12-character ID.
+- `proposalRule`: the exact scanner rule ID from proposal evidence.
+- `proposalPath`: the exact normalized evidence path from proposal evidence.
+
+The validator rejects a mismatched task ID, rule, path, non-pending proposal, unsafe evidence path, or proposal that enables automatic execution. This prevents a valid approval record for one proposal from being casually reused for another. It remains metadata validation only: the reviewer identity is not cryptographically authenticated, and this module does not apply patches, execute commands, or write Git refs. The trusted human approval process must still create and protect the approval record.
