@@ -93,7 +93,7 @@ test('CLI records structured outcomes and emits bounded recommendations', () => 
       'record', 'broker-1', 'tests', 'success', 'tests_passed', 'ci', 'true'
     ], root);
     assert.equal(recorded.recorded, true);
-    const report = runLearningCli(['recommend'], root);
+    const report = runLearningCli(['recommend', 'broker-1'], root);
     assert.equal(report.recordCount, 1);
     assert.equal(report.recommendations.find(item => item.category === 'tests').confidence, 'low');
   } finally {
