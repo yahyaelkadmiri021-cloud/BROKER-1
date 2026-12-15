@@ -89,6 +89,61 @@ test('requester can open a dispute with a reason instead of accepting delivery',
   assert.equal(store.orders.get('order-1').dispute.summary, 'The submitted work is incomplete');
 });
 
+test('both order participants can add bounded, role-labelled dispute responses', async (t) => {
+  const { store, post } = await fixture(t, 'disputed');
+  const buyerResponse = await post('/api/v1/orders/order-1/dispute-responses', 'buyer', {
+    message: 'The report is missing the agreed source references.'
+  });
+  assert.equal(buyerResponse.status, 201);
+  const buyerBody = await buyerResponse.json();
+  assert.equal(buyerBody.response.participantRole, 'requester');
+  const sellerResponse = await post('/api/v1/orders/order-1/dispute-responses', 'seller', {
+    message: 'The source references are included in the appendix.'
+  });
+  assert.equal(sellerResponse.status, 201);
+  const sellerBody = await sellerResponse.json();
+  assert.equal(sellerBody.response.participantRole, 'provider');
+  const responses = store.orders.get('order-1').dispute.responses;
+  assert.equal(responses.length, 2);
+  assert.equal(store.orders.get('order-1').events.filter((event) => event.type === 'order.dispute_response_added').length, 2);
+  const outsider = await post('/api/v1/orders/order-1/dispute-responses', 'outsider', {
+    message: 'I am not a participant'
+  });
+  assert.equal(outsider.status, 403);
+});
+
+test('dispute responses require a non-empty bounded message and an open dispute', async (t) => {
+  const { store, post } = await fixture(t, 'disputed');
+  const empty = await post('/api/v1/orders/order-1/dispute-responses', 'buyer', { message: '  ' });
+  assert.equal(empty.status, 400);
+  const tooLong = await post('/api/v1/orders/order-1/dispute-responses', 'buyer', { message: 'x'.repeat(2001) });
+  assert.equal(tooLong.status, 400);
+  const order = store.orders.get('order-1');
+  store.orders.set('order-1', {
+    ...order, status: 'completed', dispute: { ...order.dispute, status: 'resolved' }
+  });
+  const closed = await post('/api/v1/orders/order-1/dispute-responses', 'buyer', {
+    message: 'This response must be rejected after resolution.'
+  });
+  assert.equal(closed.status, 409);
+});
+
+test('dispute response count is capped to prevent unbounded growth', async (t) => {
+  const { store, post } = await fixture(t, 'disputed');
+  const order = store.orders.get('order-1');
+  store.orders.set('order-1', {
+    ...order,
+    dispute: {
+      ...order.dispute,
+      responses: Array.from({ length: 50 }, (_, index) => ({ id: `response-${index}`, message: 'Existing response' }))
+    }
+  });
+  const response = await post('/api/v1/orders/order-1/dispute-responses', 'buyer', {
+    message: 'One response beyond the cap'
+  });
+  assert.equal(response.status, 409);
+});
+
 test('admin dispute queue is restricted to the configured account allowlist', async (t) => {
   const { get } = await fixture(t, 'disputed');
   const denied = await get('/api/v1/admin/disputes', 'buyer');

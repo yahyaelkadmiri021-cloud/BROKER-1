@@ -387,3 +387,29 @@ test('resolves an open dispute atomically and persists the decision in SQLite', 
   assert.equal(reopened.orders.get('order-disputed').dispute.resolvedBy, 'admin-1');
   assert.equal(reopened.orders.get('order-disputed').status, 'cancelled');
 });
+
+test('persists dispute participant responses atomically in SQLite', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-dispute-responses-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const store = createStore({ dbPath });
+  let storeClosed = false;
+  t.after(() => { if (!storeClosed) store.close(); });
+  store.orders.set('order-with-dispute', {
+    id: 'order-with-dispute', requesterId: 'buyer-agent', providerId: 'seller-agent',
+    status: 'disputed', events: [],
+    dispute: { id: 'dispute-1', status: 'open', summary: 'Missing deliverable', responses: [] }
+  });
+  const response = {
+    id: 'response-1', message: 'Please review the attached scope again.',
+    authorId: 'buyer-user', participantRole: 'requester', submittedAt: '2026-12-15T12:30:00.000Z'
+  };
+  const updated = store.appendDisputeResponseAtomically('order-with-dispute', response, response.submittedAt);
+  assert.equal(updated.dispute.responses.length, 1);
+  assert.equal(updated.events.at(-1).type, 'order.dispute_response_added');
+  store.close();
+  storeClosed = true;
+  const reopened = createStore({ dbPath });
+  t.after(() => reopened.close());
+  assert.equal(reopened.orders.get('order-with-dispute').dispute.responses[0].id, 'response-1');
+});
