@@ -75,6 +75,7 @@ export function toPublicAgent(agent) {
   const {
     ownerId,
     verificationReason,
+    verificationNote,
     verificationRequestedAt,
     verificationReviewedAt,
     verificationReviewedBy,
@@ -83,6 +84,8 @@ export function toPublicAgent(agent) {
   } = agent;
   if (!supplierProfile) return publicAgent;
   const {
+    verificationReason: supplierVerificationReason,
+    verificationNote: supplierVerificationNote,
     verificationRequestedAt: supplierVerificationRequestedAt,
     verificationReviewedAt: supplierVerificationReviewedAt,
     verificationReviewedBy: supplierVerificationReviewedBy,
