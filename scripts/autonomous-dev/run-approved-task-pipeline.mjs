@@ -139,7 +139,7 @@ const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(path.re
 if (isDirectRun) {
   const args = process.argv.slice(2);
   if (args.length < 7 || args.length > 8) {
-    process.stderr.write('Usage: node run-approved-task-pipeline.mjs <repo-dir> <worktree-dir> <branch> <base-ref> <patch.diff> <proposal.json> <approval.json> [all|api|core]\\n');
+    process.stderr.write('Usage: node run-approved-task-pipeline.mjs <repo-dir> <worktree-dir> <branch> <base-ref> <patch.diff> <proposal.json> <approval.json> [all|api|core]\n');
     process.exitCode = 1;
   } else {
     try {
@@ -155,10 +155,10 @@ if (isDirectRun) {
         trustedPublicKeys: loadTrustedPublicKeys(),
         testProfile
       });
-      process.stdout.write(JSON.stringify(result, null, 2) + '\\n');
+      process.stdout.write(JSON.stringify(result, null, 2) + '\n');
       process.exitCode = result.exitCode;
     } catch {
-      process.stderr.write('approved_task_pipeline_failed\\n');
+      process.stderr.write('approved_task_pipeline_failed\n');
       process.exitCode = 1;
     }
   }
