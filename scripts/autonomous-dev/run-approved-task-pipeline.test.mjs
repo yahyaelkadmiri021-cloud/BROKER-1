@@ -215,3 +215,24 @@ test('pipeline rejects a missing trusted public key before creating a worktree',
     fs.rmSync(env.root, { recursive: true, force: true });
   }
 });
+
+test('pipeline reports thrown test-runner timeouts explicitly and keeps changes uncommitted', () => {
+  const env = fixture();
+  try {
+    const timeout = new Error('process timed out');
+    timeout.code = 'ETIMEDOUT';
+    const result = run(env, {
+      install: () => ({ status: 0 }),
+      testRunner: () => { throw timeout; }
+    });
+    assert.equal(result.success, false);
+    assert.equal(result.stage, 'tests');
+    assert.deepEqual(result.reasons, ['tests_timed_out']);
+    assert.equal(result.timedOut, true);
+    assert.equal(result.safety.dependenciesInstalled, true);
+    assert.equal(result.safety.committed, false);
+    assert.equal(git(env.worktree, ['rev-list', '--count', 'HEAD']), '1');
+  } finally {
+    fs.rmSync(env.root, { recursive: true, force: true });
+  }
+});
