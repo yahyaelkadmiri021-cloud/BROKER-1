@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { applyApprovedPatchInWorktree } from './approved-worktree-runner.mjs';
 import { sha256OfPatch } from './validate-approval.mjs';
 
@@ -34,6 +35,25 @@ function setup() {
   const repo = path.join(root, 'repo');
   fs.mkdirSync(repo);
   return { root, repoDir: repo, worktreeDir: path.join(root, 'worktree') };
+}
+
+
+function gitForTest(cwd, args) {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8', shell: false });
+  if (result.status !== 0) throw new Error(result.stderr || 'git_test_setup_failed');
+  return result.stdout;
+}
+
+function setupGitRepository() {
+  const env = setup();
+  fs.mkdirSync(path.join(env.repoDir, 'apps', 'api', 'src'), { recursive: true });
+  gitForTest(env.repoDir, ['init', '-b', 'main']);
+  gitForTest(env.repoDir, ['config', 'user.name', 'BROKER test']);
+  gitForTest(env.repoDir, ['config', 'user.email', 'broker-test@example.invalid']);
+  fs.writeFileSync(path.join(env.repoDir, 'apps', 'api', 'src', 'ready.js'), 'const ready = false;\\n');
+  gitForTest(env.repoDir, ['add', '.']);
+  gitForTest(env.repoDir, ['commit', '-m', 'initial test fixture']);
+  return env;
 }
 
 test('refuses missing approval before invoking Git', () => {
@@ -112,6 +132,44 @@ test('valid exact-patch approval gates the isolated worktree apply sequence', ()
     assert.equal(result.safety.pushed, false);
     assert.equal(result.safety.merged, false);
     assert.equal(result.safety.deployed, false);
+  } finally {
+    fs.rmSync(env.root, { recursive: true, force: true });
+  }
+});
+
+
+test('applies an approved patch in a real isolated Git worktree', () => {
+  const env = setupGitRepository();
+  try {
+    const result = applyApprovedPatchInWorktree({
+      ...env, branch: 'agent/real-task-1', baseRef: 'main', diff: patch,
+      approvalRecord: approvedRecord(), now
+    });
+    assert.equal(result.applied, true, JSON.stringify(result));
+    assert.equal(fs.readFileSync(path.join(env.worktreeDir, 'apps', 'api', 'src', 'ready.js'), 'utf8'), 'const ready = true;\\n');
+    assert.equal(fs.existsSync(path.join(env.repoDir, 'apps', 'api', 'src', 'ready.js')), true);
+    assert.equal(result.safety.committed, false);
+    assert.equal(result.safety.pushed, false);
+  } finally {
+    fs.rmSync(env.root, { recursive: true, force: true });
+  }
+});
+
+test('removes the new worktree and branch when Git rejects the patch', () => {
+  const env = setupGitRepository();
+  const invalidHunk = patch.replace('const ready = false;', 'const ready = not-the-current-content;');
+  const invalidApproval = approvedRecord({ patchSha256: sha256OfPatch(invalidHunk) });
+  try {
+    const result = applyApprovedPatchInWorktree({
+      ...env, branch: 'agent/failed-task', baseRef: 'main', diff: invalidHunk,
+      approvalRecord: invalidApproval, now
+    });
+    assert.equal(result.applied, false);
+    assert.equal(result.stage, 'git');
+    assert.deepEqual(result.cleanup, { attempted: true, worktreeRemoved: true, branchDeleted: true });
+    assert.equal(fs.existsSync(env.worktreeDir), false);
+    const branches = gitForTest(env.repoDir, ['branch', '--list', 'agent/failed-task']);
+    assert.equal(branches.trim(), '');
   } finally {
     fs.rmSync(env.root, { recursive: true, force: true });
   }
