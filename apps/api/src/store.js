@@ -84,6 +84,27 @@ export function createStore({ dbPath = null } = {}) {
       memory.orders.set(orderId, updated);
       return updated;
     };
+    memory.appendDisputeResponseAtomically = (orderId, response, at = new Date().toISOString()) => {
+      const order = memory.orders.get(orderId);
+      if (!order) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
+      if (order.status !== 'disputed' || order.dispute?.status !== 'open') {
+        const error = new Error('dispute is not open'); error.code = 'dispute_not_open'; throw error;
+      }
+      const responses = order.dispute.responses ?? [];
+      if (responses.length >= 50) { const error = new Error('dispute response limit reached'); error.code = 'response_limit_reached'; throw error; }
+      if (responses.some((item) => item.id === response.id)) { const error = new Error('dispute response already exists'); error.code = 'response_exists'; throw error; }
+      const updated = {
+        ...order,
+        dispute: { ...order.dispute, responses: [...responses, response] },
+        updatedAt: at,
+        events: [...(order.events ?? []), {
+          type: 'order.dispute_response_added', responseId: response.id,
+          actorId: response.authorId, participantRole: response.participantRole, at
+        }]
+      };
+      memory.orders.set(orderId, updated);
+      return updated;
+    };
     memory.acceptQuoteAtomically = (inquiryId, order, ownerId, at = new Date().toISOString()) => {
       const inquiry = memory.inquiries.get(inquiryId);
       if (!inquiry || inquiry.status !== 'quoted' || inquiry.requesterOwnerId !== ownerId) {
@@ -549,6 +570,37 @@ export function createStore({ dbPath = null } = {}) {
         ...transitioned,
         dispute: { ...order.dispute, status: 'resolved', resolution: outcome, resolutionNote: note, resolvedBy: adminId, resolvedAt: at },
         events: [...transitioned.events, { type: 'order.dispute_resolved', outcome, actorId: adminId, at }]
+      };
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
+        .run(JSON.stringify(updated), at, orderId);
+      database.exec('COMMIT');
+      Map.prototype.set.call(store.orders, orderId, updated);
+      return updated;
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
+  store.appendDisputeResponseAtomically = (orderId, response, at = new Date().toISOString()) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
+      if (!row) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
+      const order = JSON.parse(row.value);
+      if (order.status !== 'disputed' || order.dispute?.status !== 'open') {
+        const error = new Error('dispute is not open'); error.code = 'dispute_not_open'; throw error;
+      }
+      const responses = order.dispute.responses ?? [];
+      if (responses.length >= 50) { const error = new Error('dispute response limit reached'); error.code = 'response_limit_reached'; throw error; }
+      if (responses.some((item) => item.id === response.id)) { const error = new Error('dispute response already exists'); error.code = 'response_exists'; throw error; }
+      const updated = {
+        ...order,
+        dispute: { ...order.dispute, responses: [...responses, response] },
+        updatedAt: at,
+        events: [...(order.events ?? []), {
+          type: 'order.dispute_response_added', responseId: response.id,
+          actorId: response.authorId, participantRole: response.participantRole, at
+        }]
       };
       database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
         .run(JSON.stringify(updated), at, orderId);
