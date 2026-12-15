@@ -21,6 +21,30 @@ function git(args, options = {}) {
   return { stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
 }
 
+function assertNoSymlinkPathComponents(worktreeRoot, diff) {
+  const headers = [...diff.matchAll(/^diff --git a\\/(.+) b\\/(.+)$/gm)];
+  for (const header of headers) {
+    for (const rawPath of [header[1], header[2]]) {
+      let current = worktreeRoot;
+      const segments = rawPath.split('/');
+      for (let index = 0; index < segments.length; index += 1) {
+        current = path.join(current, segments[index]);
+        let stat;
+        try {
+          stat = fs.lstatSync(current);
+        } catch (error) {
+          if (error?.code === 'ENOENT') break;
+          throw new Error('patch_path_inspection_failed');
+        }
+        if (stat.isSymbolicLink()) throw new Error('patch_path_contains_symlink');
+        if (index < segments.length - 1 && !stat.isDirectory()) {
+          throw new Error('patch_path_parent_not_directory');
+        }
+      }
+    }
+  }
+}
+
 /**
  * Apply a prevalidated, explicitly approved patch in a new isolated worktree.
  * Approval is bound to the exact UTF-8 patch digest and revalidated at execution time.
@@ -78,10 +102,15 @@ export function applyApprovedPatchInWorktree({
   }
 
   let worktreeCreated = false;
+  let operationStage = 'worktree_creation';
   try {
     runGit(['-C', repoReal, 'worktree', 'add', '-b', branch, target, baseRef]);
     worktreeCreated = true;
+    operationStage = 'path_safety';
+    assertNoSymlinkPathComponents(target, diff);
+    operationStage = 'patch_check';
     runGit(['-C', target, 'apply', '--check', '-'], { input: diff });
+    operationStage = 'patch_apply';
     runGit(['-C', target, 'apply', '-'], { input: diff });
     return {
       applied: true,
@@ -122,8 +151,8 @@ export function applyApprovedPatchInWorktree({
     }
     return {
       applied: false,
-      stage: 'git',
-      reasons: ['git_worktree_or_patch_operation_failed'],
+      stage: operationStage,
+      reasons: [operationStage === 'path_safety' ? 'patch_path_not_safe' : 'isolated_worktree_operation_failed'],
       worktree: target,
       patchSha256,
       cleanup,
