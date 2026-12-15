@@ -361,7 +361,8 @@ test('resolves an open dispute atomically and persists the decision in SQLite', 
   t.after(() => rm(directory, { recursive: true, force: true }));
   const dbPath = join(directory, 'broker.sqlite');
   const store = createStore({ dbPath });
-  t.after(() => store.close());
+  let storeClosed = false;
+  t.after(() => { if (!storeClosed) store.close(); });
   store.orders.set('order-disputed', {
     id: 'order-disputed', requesterId: 'buyer-agent', providerId: 'seller-agent',
     status: 'disputed', events: [],
@@ -380,8 +381,9 @@ test('resolves an open dispute atomically and persists the decision in SQLite', 
     (error) => error.code === 'dispute_not_open'
   );
   store.close();
+  storeClosed = true;
   const reopened = createStore({ dbPath });
+  t.after(() => reopened.close());
   assert.equal(reopened.orders.get('order-disputed').dispute.resolvedBy, 'admin-1');
   assert.equal(reopened.orders.get('order-disputed').status, 'cancelled');
-  reopened.close();
 });
