@@ -22,6 +22,18 @@ learning.recordOutcome({
 
 Only predefined categories, outcomes, sources, and lesson codes are accepted. A successful observation must correspond to passing tests; a failure must correspond to failed tests. Blocked work is recorded separately.
 
+## CLI
+
+Record a CI result or a human-reviewed outcome:
+
+\`\`\`bash
+node scripts/dev-learning/cli.mjs record broker-1 tests success tests_passed ci true
+node scripts/dev-learning/cli.mjs record broker-1 security failure review_changes_requested review false
+node scripts/dev-learning/cli.mjs recommend
+\`\`\`
+
+Only the documented enums and boolean test result are accepted; arbitrary notes and command strings are rejected.
+
 ## How learning works
 
 - Observations are stored locally in `.broker-dev/learning.jsonl`.
