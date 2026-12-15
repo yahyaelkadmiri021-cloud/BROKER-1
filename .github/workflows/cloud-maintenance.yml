@@ -31,7 +31,7 @@ jobs:
           node-version: 24
 
       - name: Restore private learning memory
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .broker-dev/learning.jsonl
           key: ${{ runner.os }}-broker-learning-viralyze-ai-app-${{ github.run_id }}
@@ -64,7 +64,7 @@ jobs:
 
       - name: Save updated learning memory
         if: always() && steps.learning.outcome == 'success'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .broker-dev/learning.jsonl
           key: ${{ runner.os }}-broker-learning-viralyze-ai-app-${{ github.run_id }}
