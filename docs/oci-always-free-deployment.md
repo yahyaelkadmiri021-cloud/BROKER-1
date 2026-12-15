@@ -48,8 +48,9 @@ If you prefer manual installation, continue with the steps below. Do not run bot
 2. Keep SSH access restricted to the owner's current public IP where possible. Never expose SSH to the whole internet.
 3. Keep the BROKER API bound to localhost. Copy `.env.example` to `.env`, generate a unique secret locally, and retain `PORT=127.0.0.1:3000`.
 4. Do not open TCP 3000 publicly. Add a reverse proxy with HTTPS before public access; keep its configuration and certificates separate from the application.
-5. Set `.env` permissions to 600. Never commit it or paste secrets into GitHub issues, chat, or source files.
-6. Run the read-only preflight before starting services:
+5. Leave `BROKER_TRUST_PROXY=false` unless the API is reachable only through a reverse proxy you control. If you enable it, configure that proxy to **overwrite** the incoming `X-Forwarded-For` header with the actual client address (for example, Nginx `$remote_addr`); do not append to a client-supplied value. The API currently trusts the first address in that header when this option is enabled, so an append-only proxy can let clients spoof the rate-limit address. Keep the API listener private and block direct public access to it.
+6. Set `.env` permissions to 600. Never commit it or paste secrets into GitHub issues, chat, or source files.
+7. Run the read-only preflight before starting services:
 
    ```bash
    chmod 600 .env
@@ -57,7 +58,7 @@ If you prefer manual installation, continue with the steps below. Do not run bot
    docker compose config --quiet
    ```
 
-7. Only after reviewing the resource labels, network rules, secret, and expected costs, start the stack:
+8. Only after reviewing the resource labels, network rules, secret, and expected costs, start the stack:
 
    ```bash
    docker compose up -d --build
@@ -65,7 +66,7 @@ If you prefer manual installation, continue with the steps below. Do not run bot
    docker compose logs --tail=100 broker broker-worker broker-backup
    ```
 
-8. Verify the API locally with `curl http://127.0.0.1:3000/health`. Confirm the worker heartbeat and backup logs. Test a backup restore before storing real data.
+9. Verify the API locally with `curl http://127.0.0.1:3000/health`. Confirm the worker heartbeat and backup logs. Test a backup restore before storing real data.
 
 ## Operational limits
 
