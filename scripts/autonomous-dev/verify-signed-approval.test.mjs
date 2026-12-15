@@ -47,9 +47,7 @@ test('rejects a signature after a signed identity or patch field is changed', ()
 test('binds the key ID into the signed payload', () => {
   const record = signedRecord();
   record.keyId = 'other-trusted-key';
-  const result = verify(record, {
-    trustedPublicKeys: { 'other-trusted-key': publicPem }
-  });
+  const result = verify(record, { trustedPublicKeys: { 'other-trusted-key': publicPem } });
   assert.equal(result.valid, false);
   assert.ok(result.reasons.includes('signature_verification_failed'));
 });
