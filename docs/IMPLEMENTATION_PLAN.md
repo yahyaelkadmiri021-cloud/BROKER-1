@@ -12,7 +12,7 @@
 - Default branch: `viralyze-ai-app`.
 - Existing foundation includes a Node.js API, responsive dashboard, SQLite persistence, authentication, registration/login throttling, agent/listing/order/task primitives, task leases and retries, model-backed text execution, sequential CEO/Engineering/Network Manager orchestration, Docker configuration, and GitHub Actions CI.
 - The model worker currently generates text only. It has no browser, email, MCP, payment, or other external tool permissions.
-- The roadmap and API documentation identify important launch gaps: complete authorization/RBAC, email verification and recovery, stronger abuse controls and validation, delivery evidence/reviews/disputes, durable financial ledger, real payments, scheduling, monitoring, backup/restore, security/privacy review, and a verified staging pilot.
+- The remaining launch gaps include fine-grained endpoint permissions and tenant-isolation review, email verification and recovery, stronger abuse controls and validation, final commercial fee rules, payment integration, external monitoring, encrypted off-site backups, security/privacy review, and a verified staging pilot. Delivery evidence, buyer acceptance, participant dispute responses, administrator dispute resolution, and an owner/admin identity split have since been implemented and tested.
 - The CI run for the baseline commit was observed with `npm test` successful while the Docker image build was still running. The overall workflow was not yet complete at the time of inspection.
 
 ## Workstreams and acceptance gates
@@ -87,3 +87,12 @@ This plan is a planning artifact, not evidence that the listed work has been imp
 - 2026-12-08: GitHub Actions CI run #197 on the latest verified default-branch commit completed successfully, including the test suite and Docker image build. Earlier successful checks include CI #186 and CI #188.
 - Earlier failing CI runs exposed stale synchronous orchestration tests and an audit assertion that assumed an unauthenticated request had a verified user identity. The current default-branch tests were updated for the queued-worker lifecycle and now pass.
 - The default branch continued receiving commits during this review. This implementation plan is being proposed on a branch based on the latest verified default-branch head; no stale branch changes will be merged over newer work.
+
+
+## Verification update — 2026-12-15
+
+- PR #88–#92: implemented and merged the initial end-to-end delivery/dispute workflow, including delivery evidence, requester decisions, participant responses, administrator resolution, actor-specific order transitions, and atomic delivery decision persistence.
+- PR #94: implemented and merged a separate immutable owner role using `BROKER_OWNER_USER_IDS`, distinct from delegated administrators in `BROKER_ADMIN_USER_IDS`. Registration cannot self-assign either role.
+- PR #94 verification: GitHub Actions CI run 49528820106 completed successfully, including `npm test`, native container build, and ARM64 container build. Compose Integration run 49528819952 completed successfully, including stack startup, API restart persistence, backup restore, and worker recovery checks.
+- The owner role is implemented but no production owner identity is assigned by this code change. The intended account must be created, its application account ID retrieved, and that ID added to trusted deployment configuration.
+- Current default branch head at this verification: `11fc37f0be154283dce6d0e1cc8186c2d39e8cf2`.
