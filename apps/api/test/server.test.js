@@ -136,3 +136,45 @@ test('health endpoint reports worker availability without exposing worker identi
   assert.equal('workerId' in health.workers, false);
   assert.equal(JSON.stringify(health).includes('private-worker-id'), false);
 });
+
+
+test('public agent serialization redacts private verification notes and review metadata', async () => {
+  const { toPublicAgent } = await import('../src/server.js');
+  const publicAgent = toPublicAgent({
+    id: 'agent-public-1',
+    name: 'Public supplier',
+    ownerId: 'private-owner-id',
+    verificationStatus: 'rejected',
+    verificationReason: 'private applicant explanation',
+    verificationNote: 'internal reviewer note',
+    verificationRequestedAt: '2026-12-01T00:00:00.000Z',
+    verificationReviewedAt: '2026-12-02T00:00:00.000Z',
+    verificationReviewedBy: 'private-admin-id',
+    supplierProfile: {
+      country: 'Morocco',
+      countryCode: 'MA',
+      type: 'service_provider',
+      status: 'published',
+      verificationStatus: 'rejected',
+      verificationReason: 'nested private applicant explanation',
+      verificationNote: 'nested internal reviewer note',
+      verificationRequestedAt: '2026-12-01T00:00:00.000Z',
+      verificationReviewedAt: '2026-12-02T00:00:00.000Z',
+      verificationReviewedBy: 'private-admin-id'
+    }
+  });
+
+  assert.equal(publicAgent.id, 'agent-public-1');
+  assert.equal(publicAgent.verificationStatus, 'rejected');
+  assert.equal('ownerId' in publicAgent, false);
+  assert.equal('verificationReason' in publicAgent, false);
+  assert.equal('verificationNote' in publicAgent, false);
+  assert.equal('verificationRequestedAt' in publicAgent, false);
+  assert.equal('verificationReviewedAt' in publicAgent, false);
+  assert.equal('verificationReviewedBy' in publicAgent, false);
+  assert.equal(publicAgent.supplierProfile.countryCode, 'MA');
+  assert.equal(publicAgent.supplierProfile.verificationStatus, 'rejected');
+  for (const field of ['verificationReason', 'verificationNote', 'verificationRequestedAt', 'verificationReviewedAt', 'verificationReviewedBy']) {
+    assert.equal(field in publicAgent.supplierProfile, false, field + ' must remain private');
+  }
+});
