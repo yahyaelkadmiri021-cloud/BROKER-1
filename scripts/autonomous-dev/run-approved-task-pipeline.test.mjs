@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import { canonicalApprovalPayload } from './approval-payload.mjs';
 import { sha256OfPatch } from './validate-approval.mjs';
 import { runApprovedTaskPipeline } from './run-approved-task-pipeline.mjs';
 
@@ -54,7 +56,10 @@ function fixture() {
     proposalRule: proposal.evidence.rule,
     proposalPath: proposal.evidence.path
   };
-  return { root, repo, worktree: path.join(root, 'worktree'), proposal, approvalRecord, now };
+  const keys = crypto.generateKeyPairSync('ed25519');
+  approvalRecord.signature = crypto.sign(null, canonicalApprovalPayload(approvalRecord), keys.privateKey).toString('base64');
+  const approvalPublicKey = keys.publicKey.export({ type: 'spki', format: 'pem' });
+  return { root, repo, worktree: path.join(root, 'worktree'), proposal, approvalRecord, approvalPublicKey, now };
 }
 
 function run(env, options = {}) {
@@ -66,6 +71,7 @@ function run(env, options = {}) {
     diff: patch,
     proposal: env.proposal,
     approvalRecord: env.approvalRecord,
+    approvalPublicKey: env.approvalPublicKey,
     now: env.now,
     ...options
   });
@@ -176,6 +182,35 @@ test('failed or timed-out tests leave the patch uncommitted for review', () => {
     assert.equal(result.safety.testsExecuted, true);
     assert.equal(result.safety.committed, false);
     assert.equal(git(env.worktree, ['rev-list', '--count', 'HEAD']), '1');
+  } finally {
+    fs.rmSync(env.root, { recursive: true, force: true });
+  }
+});
+
+test('pipeline rejects an unsigned or tampered approval before creating a worktree', () => {
+  const env = fixture();
+  try {
+    env.approvalRecord.reviewer = 'attacker-controlled-label';
+    let applied = false;
+    const result = run(env, { applyPatch: () => { applied = true; return { applied: true }; } });
+    assert.equal(result.stage, 'task_approval');
+    assert.ok(result.reasons.includes('approval_signature_invalid'));
+    assert.equal(applied, false);
+    assert.equal(fs.existsSync(env.worktree), false);
+  } finally {
+    fs.rmSync(env.root, { recursive: true, force: true });
+  }
+});
+
+test('pipeline rejects a missing trusted public key before creating a worktree', () => {
+  const env = fixture();
+  try {
+    let applied = false;
+    const result = run(env, { approvalPublicKey: undefined, applyPatch: () => { applied = true; return { applied: true }; } });
+    assert.equal(result.stage, 'task_approval');
+    assert.ok(result.reasons.includes('trusted_approval_public_key_missing'));
+    assert.equal(applied, false);
+    assert.equal(fs.existsSync(env.worktree), false);
   } finally {
     fs.rmSync(env.root, { recursive: true, force: true });
   }
