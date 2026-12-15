@@ -77,8 +77,10 @@ export function applyApprovedPatchInWorktree({
     return { applied: false, stage: 'paths', reasons: ['worktree_path_already_exists'] };
   }
 
+  let worktreeCreated = false;
   try {
     runGit(['-C', repoReal, 'worktree', 'add', '-b', branch, target, baseRef]);
+    worktreeCreated = true;
     runGit(['-C', target, 'apply', '--check', '-'], { input: diff });
     runGit(['-C', target, 'apply', '-'], { input: diff });
     return {
@@ -100,12 +102,31 @@ export function applyApprovedPatchInWorktree({
       }
     };
   } catch {
+    let cleanup = { attempted: false, worktreeRemoved: false, branchDeleted: false };
+    if (worktreeCreated) {
+      cleanup.attempted = true;
+      try {
+        runGit(['-C', repoReal, 'worktree', 'remove', '--force', target]);
+        cleanup.worktreeRemoved = true;
+      } catch {
+        // Preserve the original failure and report incomplete cleanup without masking it.
+      }
+      if (cleanup.worktreeRemoved) {
+        try {
+          runGit(['-C', repoReal, 'branch', '-D', branch]);
+          cleanup.branchDeleted = true;
+        } catch {
+          // The branch may remain if Git refuses cleanup; never hide this state.
+        }
+      }
+    }
     return {
       applied: false,
       stage: 'git',
       reasons: ['git_worktree_or_patch_operation_failed'],
       worktree: target,
       patchSha256,
+      cleanup,
       safety: { committed: false, pushed: false, merged: false, deployed: false }
     };
   }
