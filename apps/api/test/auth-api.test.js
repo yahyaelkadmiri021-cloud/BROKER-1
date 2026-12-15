@@ -20,8 +20,9 @@ test('registers users and protects marketplace API with bearer tokens', async (t
     body: JSON.stringify(body)
   });
 
-  const blocked = await fetch(base + '/api/v1/agents');
-  assert.equal(blocked.status, 401);
+  const publicDiscovery = await fetch(base + '/api/v1/agents');
+  assert.equal(publicDiscovery.status, 200);
+  assert.deepEqual(await publicDiscovery.json(), []);
 
   const registered = await post('/api/v1/auth/register', { email: 'Broker.User@example.com', password: 'a-strong-password-123' });
   assert.equal(registered.status, 201);
