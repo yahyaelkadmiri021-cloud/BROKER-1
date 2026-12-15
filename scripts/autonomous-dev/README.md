@@ -40,3 +40,22 @@ node scripts/autonomous-dev/validate-approval.mjs proposed-change.diff approval.
 ```
 
 The record must identify an approver, state `decision: "approved"`, match the patch digest exactly, and have a valid approval window no longer than 24 hours. This is workflow metadata only: it is not cryptographically authenticated and must be created and protected by a trusted human approval workflow. A valid result does not apply a patch, run commands, write Git objects, or deploy.
+
+## Approval-gated isolated patch application
+
+The worktree runner now requires a valid approval record for the exact UTF-8 patch digest before it starts any Git operation:
+
+```js
+import { applyApprovedPatchInWorktree } from './approved-worktree-runner.mjs';
+
+const result = applyApprovedPatchInWorktree({
+  repoDir,
+  worktreeDir,
+  branch,
+  baseRef,
+  diff,
+  approvalRecord
+});
+```
+
+Missing, rejected, expired, malformed, or digest-mismatched approval is rejected before creating a worktree. The runner still applies only a bounded patch in a new worktree outside the source checkout, with `git apply --check` before application. It never commits, pushes, merges, deploys, or runs project tests. A trusted human approval workflow must protect the approval record; the record itself is not a cryptographic identity proof. Tests and independent review remain mandatory after application.
