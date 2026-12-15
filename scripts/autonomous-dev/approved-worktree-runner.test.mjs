@@ -165,11 +165,35 @@ test('removes the new worktree and branch when Git rejects the patch', () => {
       approvalRecord: invalidApproval, now
     });
     assert.equal(result.applied, false);
-    assert.equal(result.stage, 'git');
+    assert.equal(result.stage, 'patch_check');
     assert.deepEqual(result.cleanup, { attempted: true, worktreeRemoved: true, branchDeleted: true });
     assert.equal(fs.existsSync(env.worktreeDir), false);
     const branches = gitForTest(env.repoDir, ['branch', '--list', 'agent/failed-task']);
     assert.equal(branches.trim(), '');
+  } finally {
+    fs.rmSync(env.root, { recursive: true, force: true });
+  }
+});
+
+test('rejects paths that traverse a symlinked directory in the base tree', () => {
+  const env = setupGitRepository();
+  const outside = path.join(env.root, 'outside');
+  fs.mkdirSync(outside);
+  fs.symlinkSync(outside, path.join(env.repoDir, 'apps', 'api', 'src', 'link'), 'dir');
+  gitForTest(env.repoDir, ['add', '.']);
+  gitForTest(env.repoDir, ['commit', '-m', 'add symlink fixture']);
+  const symlinkPatch = patch.replaceAll('apps/api/src/ready.js', 'apps/api/src/link/ready.js');
+  const approval = approvedRecord({ patchSha256: sha256OfPatch(symlinkPatch) });
+  try {
+    const result = applyApprovedPatchInWorktree({
+      ...env, branch: 'agent/symlink-task', baseRef: 'main', diff: symlinkPatch,
+      approvalRecord: approval, now
+    });
+    assert.equal(result.applied, false);
+    assert.equal(result.stage, 'path_safety');
+    assert.ok(result.reasons.includes('patch_path_not_safe'));
+    assert.deepEqual(result.cleanup, { attempted: true, worktreeRemoved: true, branchDeleted: true });
+    assert.equal(fs.readdirSync(outside).length, 0);
   } finally {
     fs.rmSync(env.root, { recursive: true, force: true });
   }
