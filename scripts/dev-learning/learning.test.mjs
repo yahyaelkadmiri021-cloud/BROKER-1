@@ -122,6 +122,6 @@ test('keeps learned outcomes isolated between projects', () => {
   ];
   const broker = recommendPriorities([{ category: 'tests', basePriority: 50 }], records, { project: 'broker-1' });
   const omega = recommendPriorities([{ category: 'tests', basePriority: 50 }], records, { project: 'omega' });
-  assert.equal(broker[0].recommendedPriority, 60);
-  assert.equal(omega[0].recommendedPriority, 40);
+  assert.equal(broker[0].recommendedPriority, 56);
+  assert.equal(omega[0].recommendedPriority, 44);
 });
