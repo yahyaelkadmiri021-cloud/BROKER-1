@@ -668,25 +668,21 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const disputeSummary = typeof body.summary === 'string' ? body.summary.trim() : '';
         if (body.decision === 'dispute' && (!disputeSummary || disputeSummary.length > 2000)) return send(response, 400, { error: 'dispute_summary_required' });
         const at = new Date().toISOString();
-        const nextStatus = body.decision === 'accept' ? 'completed' : 'disputed';
-        let transitioned;
+        let updated;
+        const disputeId = body.decision === 'dispute' ? randomUUID() : null;
         try {
-          transitioned = store.transitionOrderAtomically
-            ? store.transitionOrderAtomically(order.id, nextStatus, requester.id, at)
-            : transitionOrder(order, nextStatus, { actorId: requester.id, at });
+          updated = store.decideDeliveryAtomically(
+            order.id, delivery.id, body.decision, requester.id, request.user.id,
+            disputeSummary, disputeId, at
+          );
         } catch (error) {
           if (error.code === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
           if (error.code === 'actor_not_authorized') return send(response, 403, { error: 'actor_not_authorized' });
+          if (error.code === 'delivery_not_found') return send(response, 404, { error: 'delivery_not_found' });
+          if (error.code === 'delivery_not_reviewable') return send(response, 409, { error: 'delivery_not_reviewable' });
           if (error.message?.startsWith('Invalid order transition:')) return send(response, 409, { error: 'invalid_order_transition' });
           throw error;
         }
-        const reviewedDelivery = { ...delivery, status: body.decision === 'accept' ? 'accepted' : 'disputed', reviewedBy: request.user.id, reviewedAt: at };
-        const updated = {
-          ...transitioned,
-          deliverySubmissions: (order.deliverySubmissions ?? []).map((item) => item.id === delivery.id ? reviewedDelivery : item),
-          ...(body.decision === 'dispute' ? { dispute: { id: randomUUID(), status: 'open', summary: disputeSummary, openedBy: request.user.id, openedAt: at, deliveryId: delivery.id } } : {})
-        };
-        store.orders.set(order.id, updated);
         recordAudit(store, request, body.decision === 'accept' ? 'order.delivery_accepted' : 'order.dispute_opened', 'order', order.id, { deliveryId: delivery.id, disputeId: updated.dispute?.id ?? null });
         return send(response, 200, updated);
       }

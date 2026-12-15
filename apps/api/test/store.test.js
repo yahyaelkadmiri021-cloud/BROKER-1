@@ -413,3 +413,43 @@ test('persists dispute participant responses atomically in SQLite', async (t) =>
   t.after(() => reopened.close());
   assert.equal(reopened.orders.get('order-with-dispute').dispute.responses[0].id, 'response-1');
 });
+
+test('commits delivery review and dispute creation atomically in SQLite', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-delivery-decision-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const store = createStore({ dbPath });
+  let storeClosed = false;
+  t.after(() => { if (!storeClosed) store.close(); });
+  store.orders.set('order-delivery-review', {
+    id: 'order-delivery-review', requesterId: 'buyer-agent', providerId: 'seller-agent',
+    status: 'delivered', events: [],
+    deliverySubmissions: [{
+      id: 'delivery-1', summary: 'Work delivered', evidence: [],
+      submittedBy: 'seller-user', status: 'pending_review'
+    }]
+  });
+  const updated = store.decideDeliveryAtomically(
+    'order-delivery-review', 'delivery-1', 'dispute', 'buyer-agent', 'buyer-user',
+    'The work is incomplete', 'dispute-1', '2026-12-15T13:00:00.000Z'
+  );
+  assert.equal(updated.status, 'disputed');
+  assert.equal(updated.deliverySubmissions[0].status, 'disputed');
+  assert.equal(updated.dispute.status, 'open');
+  assert.equal(updated.dispute.id, 'dispute-1');
+  assert.throws(
+    () => store.decideDeliveryAtomically(
+      'order-delivery-review', 'delivery-1', 'accept', 'buyer-agent', 'buyer-user',
+      '', null, '2026-12-15T13:01:00.000Z'
+    ),
+    (error) => error.code === 'delivery_not_reviewable'
+  );
+  store.close();
+  storeClosed = true;
+  const reopened = createStore({ dbPath });
+  t.after(() => reopened.close());
+  const persisted = reopened.orders.get('order-delivery-review');
+  assert.equal(persisted.status, 'disputed');
+  assert.equal(persisted.deliverySubmissions[0].status, 'disputed');
+  assert.equal(persisted.dispute.status, 'open');
+});
