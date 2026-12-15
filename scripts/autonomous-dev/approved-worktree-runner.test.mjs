@@ -33,7 +33,7 @@ function setup() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'broker-approved-runner-'));
   const repo = path.join(root, 'repo');
   fs.mkdirSync(repo);
-  return { root, repo, worktree: path.join(root, 'worktree') };
+  return { root, repoDir: repo, worktreeDir: path.join(root, 'worktree') };
 }
 
 test('refuses missing approval before invoking Git', () => {
