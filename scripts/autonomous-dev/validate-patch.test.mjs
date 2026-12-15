@@ -20,7 +20,7 @@ test('accepts a small source patch inside an allowed project directory', () => {
 });
 
 test('rejects traversal, absolute, and protected configuration paths', () => {
-  for (const file of ['../../outside.js', '/etc/passwd', 'apps/api/.env.production', 'package.json', '.github/workflows/ci.yml']) {
+  for (const file of ['../../outside.js', '/etc/passwd', 'apps/api/.env.production', 'apps/api/.env/secret', 'apps/api/.git/config', 'apps/api/.github/workflows/ci.yml', 'apps/api/.broker-dev/learning.jsonl', 'package.json', '.github/workflows/ci.yml']) {
     assert.equal(validatePatch(patch(file)).accepted, false, file);
   }
 });
