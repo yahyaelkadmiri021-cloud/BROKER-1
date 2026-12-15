@@ -26,11 +26,11 @@ Only predefined categories, outcomes, sources, and lesson codes are accepted. A 
 
 Record a CI result or a human-reviewed outcome:
 
-\`\`\`bash
+```bash
 node scripts/dev-learning/cli.mjs record broker-1 tests success tests_passed ci true
 node scripts/dev-learning/cli.mjs record broker-1 security failure review_changes_requested review false
 node scripts/dev-learning/cli.mjs recommend
-\`\`\`
+```
 
 Only the documented enums and boolean test result are accepted; arbitrary notes and command strings are rejected.
 
