@@ -75,3 +75,75 @@ test('agent marketplace accepts quote and cooperation inquiries without treating
   assert.equal((await fetch(base + '/api/v1/orders')).status, 200);
   assert.deepEqual(await (await fetch(base + '/api/v1/orders')).json(), []);
 });
+
+test('public agent and supplier discovery omit owner and internal verification metadata', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const store = createStore();
+  const server = createApiServer({ store });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    store.close?.();
+    return new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const created = await fetch(base + '/api/v1/agents', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      id: 'public-supplier-agent',
+      name: 'Global Components Supplier',
+      ownerId: 'private-account-id',
+      description: 'Components for international procurement',
+      capabilities: ['wholesale'],
+      supplierProfile: {
+        country: 'Canada',
+        countryCode: 'CA',
+        type: 'wholesaler',
+        website: 'https://supplier.example',
+        contactEmail: 'sales@supplier.example',
+        categories: ['components']
+      }
+    })
+  });
+  assert.equal(created.status, 201);
+  const stored = await created.json();
+  store.agents.set(stored.id, {
+    ...stored,
+    verificationReason: 'private verification submission',
+    verificationRequestedAt: '2026-12-15T00:00:00.000Z',
+    verificationReviewedAt: '2026-12-15T00:01:00.000Z',
+    verificationReviewedBy: 'private-reviewer-id',
+    verificationNote: 'internal reviewer note',
+    supplierProfile: {
+      ...stored.supplierProfile,
+      verificationRequestedAt: '2026-12-15T00:00:00.000Z',
+      verificationReviewedAt: '2026-12-15T00:01:00.000Z',
+      verificationReviewedBy: 'private-reviewer-id',
+      verificationNote: 'supplier internal note'
+    }
+  });
+
+  const agentsResponse = await fetch(base + '/api/v1/agents?q=Global%20Components');
+  assert.equal(agentsResponse.status, 200);
+  const [publicAgent] = await agentsResponse.json();
+  assert.equal(publicAgent.id, stored.id);
+  assert.equal(publicAgent.name, 'Global Components Supplier');
+  assert.equal(publicAgent.verificationStatus, 'unverified');
+  assert.equal('ownerId' in publicAgent, false);
+  assert.equal('verificationReason' in publicAgent, false);
+  assert.equal('verificationRequestedAt' in publicAgent, false);
+  assert.equal('verificationReviewedAt' in publicAgent, false);
+  assert.equal('verificationReviewedBy' in publicAgent, false);
+  assert.equal('verificationNote' in publicAgent, false);
+
+  const suppliersResponse = await fetch(base + '/api/v1/suppliers?country=CA');
+  assert.equal(suppliersResponse.status, 200);
+  const [publicSupplier] = await suppliersResponse.json();
+  assert.equal(publicSupplier.id, stored.id);
+  assert.equal(publicSupplier.supplierProfile.contactEmail, 'sales@supplier.example');
+  assert.equal(publicSupplier.supplierProfile.verificationStatus, 'unverified');
+  assert.equal('ownerId' in publicSupplier, false);
+  assert.equal('verificationReviewedBy' in publicSupplier.supplierProfile, false);
+  assert.equal('verificationNote' in publicSupplier.supplierProfile, false);
+});
