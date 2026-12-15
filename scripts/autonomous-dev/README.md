@@ -95,3 +95,19 @@ The pipeline validates the proposal identity and exact patch approval before cre
 The resulting worktree remains uncommitted whether tests pass or fail. A passing test run is evidence for review, not permission to commit, push, merge, or deploy. A failing install or test run is reported with a stage-specific result; the worktree is retained for diagnosis. The reviewer field in the approval JSON remains metadata, not cryptographic identity proof. Approval records must be created and protected by a trusted human process.
 
 This pipeline is a manually invoked, approval-gated local/Codespaces tool. It is not a continuously running cloud agent and it does not generate patches or call paid model APIs.
+
+
+## Cryptographically signed task approvals
+
+The approved-task pipeline now requires an Ed25519 signature over the canonical approval claims. The trusted public key is read from `BROKER_APPROVAL_PUBLIC_KEY` at runtime; a key embedded in the approval JSON is never trusted. Editing the reviewer label, proposal identity, patch digest, or approval timestamps invalidates the signature.
+
+Create an Ed25519 key pair in a trusted environment:
+
+```bash
+openssl genpkey -algorithm ED25519 -out approval-private.pem
+openssl pkey -in approval-private.pem -pubout -out approval-public.pem
+```
+
+Keep `approval-private.pem` outside the repository and Codespace; never commit it or place it in a client-side app. Configure only the public PEM as `BROKER_APPROVAL_PUBLIC_KEY` in the trusted execution environment. The private key must be held by the human approver. The current CLI validates signed records but does not yet provide a complete key-management or signing UI; create signatures only through a trusted offline process that signs the canonical payload produced by `approval-payload.mjs`.
+
+A signature proves possession of the configured private key, not the real-world identity of the reviewer. Protect the private key, rotate it if exposed, and require independent review of the resulting worktree. Missing public keys and unsigned/tampered records are rejected before any worktree is created.
