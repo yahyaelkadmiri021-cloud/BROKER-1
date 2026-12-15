@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { applyApprovedPatchInWorktree } from './approved-worktree-runner.mjs';
 import { sha256OfPatch } from './validate-approval.mjs';
-import { validateTaskBoundApproval } from './validate-task-approval.mjs';
+import { validateSignedTaskBoundApproval } from './validate-signed-approval.mjs';
 import { runAllowedTests } from './run-tests.mjs';
 
 const TEST_PROFILES = new Set(['all', 'api', 'core']);
@@ -35,6 +35,7 @@ export function runApprovedTaskPipeline({
   diff,
   proposal,
   approvalRecord,
+  approvalPublicKey = process.env.BROKER_APPROVAL_PUBLIC_KEY,
   testProfile = 'all',
   now = Date.now(),
   applyPatch = applyApprovedPatchInWorktree,
@@ -56,10 +57,11 @@ export function runApprovedTaskPipeline({
     return { success: false, stage: 'test_profile', reasons: ['test_profile_not_allowlisted'], exitCode: 2, safety };
   }
 
-  const approval = validateTaskBoundApproval({
+  const approval = validateSignedTaskBoundApproval({
     proposal,
     approvalRecord,
     expectedPatchSha256: sha256OfPatch(diff),
+    approvalPublicKey,
     now
   });
   if (!approval.valid) {
