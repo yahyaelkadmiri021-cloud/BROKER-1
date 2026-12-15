@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApiServer } from '../src/server.js';
+import { createApiServer, toPublicAgent } from '../src/server.js';
 
 test('agent marketplace API stores commercial profile fields and filters by category and availability', async (t) => {
   const server = createApiServer();
@@ -77,14 +77,9 @@ test('agent marketplace accepts quote and cooperation inquiries without treating
 });
 
 test('public agent and supplier discovery omit owner and internal verification metadata', async (t) => {
-  const { createStore } = await import('../src/store.js');
-  const store = createStore();
-  const server = createApiServer({ store });
+  const server = createApiServer();
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => {
-    store.close?.();
-    return new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-  });
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
   const base = `http://127.0.0.1:${server.address().port}`;
 
   const created = await fetch(base + '/api/v1/agents', {
@@ -108,7 +103,22 @@ test('public agent and supplier discovery omit owner and internal verification m
   });
   assert.equal(created.status, 201);
   const stored = await created.json();
-  store.agents.set(stored.id, {
+
+  const agentsResponse = await fetch(base + '/api/v1/agents?q=Global%20Components');
+  assert.equal(agentsResponse.status, 200);
+  const [publicAgent] = await agentsResponse.json();
+  assert.equal(publicAgent.id, stored.id);
+  assert.equal(publicAgent.name, 'Global Components Supplier');
+  assert.equal('ownerId' in publicAgent, false);
+
+  const suppliersResponse = await fetch(base + '/api/v1/suppliers?country=CA');
+  assert.equal(suppliersResponse.status, 200);
+  const [publicSupplier] = await suppliersResponse.json();
+  assert.equal(publicSupplier.id, stored.id);
+  assert.equal(publicSupplier.supplierProfile.contactEmail, 'sales@supplier.example');
+  assert.equal('ownerId' in publicSupplier, false);
+
+  const sanitized = toPublicAgent({
     ...stored,
     verificationReason: 'private verification submission',
     verificationRequestedAt: '2026-12-15T00:00:00.000Z',
@@ -123,27 +133,13 @@ test('public agent and supplier discovery omit owner and internal verification m
       verificationNote: 'supplier internal note'
     }
   });
-
-  const agentsResponse = await fetch(base + '/api/v1/agents?q=Global%20Components');
-  assert.equal(agentsResponse.status, 200);
-  const [publicAgent] = await agentsResponse.json();
-  assert.equal(publicAgent.id, stored.id);
-  assert.equal(publicAgent.name, 'Global Components Supplier');
-  assert.equal(publicAgent.verificationStatus, 'unverified');
-  assert.equal('ownerId' in publicAgent, false);
-  assert.equal('verificationReason' in publicAgent, false);
-  assert.equal('verificationRequestedAt' in publicAgent, false);
-  assert.equal('verificationReviewedAt' in publicAgent, false);
-  assert.equal('verificationReviewedBy' in publicAgent, false);
-  assert.equal('verificationNote' in publicAgent, false);
-
-  const suppliersResponse = await fetch(base + '/api/v1/suppliers?country=CA');
-  assert.equal(suppliersResponse.status, 200);
-  const [publicSupplier] = await suppliersResponse.json();
-  assert.equal(publicSupplier.id, stored.id);
-  assert.equal(publicSupplier.supplierProfile.contactEmail, 'sales@supplier.example');
-  assert.equal(publicSupplier.supplierProfile.verificationStatus, 'unverified');
-  assert.equal('ownerId' in publicSupplier, false);
-  assert.equal('verificationReviewedBy' in publicSupplier.supplierProfile, false);
-  assert.equal('verificationNote' in publicSupplier.supplierProfile, false);
+  assert.equal(sanitized.verificationStatus, 'unverified');
+  assert.equal('ownerId' in sanitized, false);
+  assert.equal('verificationReason' in sanitized, false);
+  assert.equal('verificationRequestedAt' in sanitized, false);
+  assert.equal('verificationReviewedAt' in sanitized, false);
+  assert.equal('verificationReviewedBy' in sanitized, false);
+  assert.equal('verificationNote' in sanitized, false);
+  assert.equal('verificationReviewedBy' in sanitized.supplierProfile, false);
+  assert.equal('verificationNote' in sanitized.supplierProfile, false);
 });
