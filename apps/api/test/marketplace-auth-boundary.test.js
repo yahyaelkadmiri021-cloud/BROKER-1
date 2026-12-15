@@ -137,3 +137,32 @@ test('protected marketplace rejects order transitions by a different account eve
   assert.equal(unrelatedActor.status, 403);
   assert.deepEqual(await unrelatedActor.json(), { error: 'actor_not_authorized' });
 });
+
+
+test('production authentication guards every sensitive API surface while keeping only discovery public', async (t) => {
+  const base = await withServer(t);
+  const protectedRequests = [
+    ['POST', '/api/v1/knowledge/documents', { title: 'Private', text: 'secret' }],
+    ['POST', '/api/v1/knowledge/search', { query: 'secret' }],
+    ['POST', '/api/v1/ai/execute', { task: { title: 'private task', description: 'do work' } }],
+    ['POST', '/api/v1/agent-inquiries', { requesterAgentId: 'a', providerAgentId: 'b', requestType: 'quote', message: 'quote' }],
+    ['GET', '/api/v1/orders'],
+    ['GET', '/api/v1/tasks'],
+    ['GET', '/api/v1/ai/providers']
+  ];
+
+  for (const [method, route, body] of protectedRequests) {
+    const response = await fetch(base + route, {
+      method,
+      headers: body ? { 'content-type': 'application/json' } : {},
+      ...(body ? { body: JSON.stringify(body) } : {})
+    });
+    assert.equal(response.status, 401, method + ' ' + route + ' must require authentication');
+    assert.deepEqual(await response.json(), { error: 'authentication_required' });
+  }
+
+  for (const route of ['/api/v1/agents', '/api/v1/suppliers']) {
+    const response = await fetch(base + route);
+    assert.equal(response.status, 200, route + ' remains public discovery');
+  }
+});
