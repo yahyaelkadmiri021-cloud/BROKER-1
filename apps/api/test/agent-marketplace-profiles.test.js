@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApiServer } from '../src/server.js';
+import { createApiServer, toPublicAgent } from '../src/server.js';
 
 test('agent marketplace API stores commercial profile fields and filters by category and availability', async (t) => {
   const server = createApiServer();
@@ -74,4 +74,72 @@ test('agent marketplace accepts quote and cooperation inquiries without treating
   assert.equal((await listed.json()).length, 1);
   assert.equal((await fetch(base + '/api/v1/orders')).status, 200);
   assert.deepEqual(await (await fetch(base + '/api/v1/orders')).json(), []);
+});
+
+test('public agent and supplier discovery omit owner and internal verification metadata', async (t) => {
+  const server = createApiServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const created = await fetch(base + '/api/v1/agents', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      id: 'public-supplier-agent',
+      name: 'Global Components Supplier',
+      ownerId: 'private-account-id',
+      description: 'Components for international procurement',
+      capabilities: ['wholesale'],
+      supplierProfile: {
+        country: 'Canada',
+        countryCode: 'CA',
+        type: 'wholesaler',
+        website: 'https://supplier.example',
+        contactEmail: 'sales@supplier.example',
+        categories: ['components']
+      }
+    })
+  });
+  assert.equal(created.status, 201);
+  const stored = await created.json();
+
+  const agentsResponse = await fetch(base + '/api/v1/agents?q=Global%20Components');
+  assert.equal(agentsResponse.status, 200);
+  const [publicAgent] = await agentsResponse.json();
+  assert.equal(publicAgent.id, stored.id);
+  assert.equal(publicAgent.name, 'Global Components Supplier');
+  assert.equal('ownerId' in publicAgent, false);
+
+  const suppliersResponse = await fetch(base + '/api/v1/suppliers?country=CA');
+  assert.equal(suppliersResponse.status, 200);
+  const [publicSupplier] = await suppliersResponse.json();
+  assert.equal(publicSupplier.id, stored.id);
+  assert.equal(publicSupplier.supplierProfile.contactEmail, 'sales@supplier.example');
+  assert.equal('ownerId' in publicSupplier, false);
+
+  const sanitized = toPublicAgent({
+    ...stored,
+    verificationReason: 'private verification submission',
+    verificationRequestedAt: '2026-12-15T00:00:00.000Z',
+    verificationReviewedAt: '2026-12-15T00:01:00.000Z',
+    verificationReviewedBy: 'private-reviewer-id',
+    verificationNote: 'Public status: evidence reviewed',
+    supplierProfile: {
+      ...stored.supplierProfile,
+      verificationRequestedAt: '2026-12-15T00:00:00.000Z',
+      verificationReviewedAt: '2026-12-15T00:01:00.000Z',
+      verificationReviewedBy: 'private-reviewer-id',
+      verificationNote: 'Supplier evidence reviewed'
+    }
+  });
+  assert.equal(sanitized.verificationStatus, 'unverified');
+  assert.equal('ownerId' in sanitized, false);
+  assert.equal('verificationReason' in sanitized, false);
+  assert.equal('verificationRequestedAt' in sanitized, false);
+  assert.equal('verificationReviewedAt' in sanitized, false);
+  assert.equal('verificationReviewedBy' in sanitized, false);
+  assert.equal(sanitized.verificationNote, 'Public status: evidence reviewed');
+  assert.equal('verificationReviewedBy' in sanitized.supplierProfile, false);
+  assert.equal(sanitized.supplierProfile.verificationNote, 'Supplier evidence reviewed');
 });

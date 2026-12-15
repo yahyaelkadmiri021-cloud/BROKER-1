@@ -71,6 +71,25 @@ async function readJson(request) {
   }
   return raw ? JSON.parse(raw) : {};
 }
+export function toPublicAgent(agent) {
+  const {
+    ownerId,
+    verificationReason,
+    verificationRequestedAt,
+    verificationReviewedAt,
+    verificationReviewedBy,
+    supplierProfile,
+    ...publicAgent
+  } = agent;
+  if (!supplierProfile) return publicAgent;
+  const {
+    verificationRequestedAt: supplierVerificationRequestedAt,
+    verificationReviewedAt: supplierVerificationReviewedAt,
+    verificationReviewedBy: supplierVerificationReviewedBy,
+    ...publicSupplierProfile
+  } = supplierProfile;
+  return { ...publicAgent, supplierProfile: publicSupplierProfile };
+}
 export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, ownerUserIds = process.env.BROKER_OWNER_USER_IDS ?? '', adminUserIds = process.env.BROKER_ADMIN_USER_IDS ?? '', modelRunner = createConfiguredTaskRunner(), aiRouter = createConfiguredAiRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
   const configuredOwnerUserIds = new Set(String(ownerUserIds).split(',').map((value) => value.trim()).filter(Boolean));
   const configuredAdminUserIds = new Set(String(adminUserIds).split(',').map((value) => value.trim()).filter(Boolean));
@@ -265,7 +284,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           category: url.searchParams.get('category') ?? undefined,
           currency: url.searchParams.get('currency') ?? undefined
         });
-        return send(response, 200, suppliers);
+        return send(response, 200, suppliers.map(toPublicAgent));
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/suppliers') {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
@@ -408,7 +427,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const enriched = agents.map((agent) => {
           const reviews = [...store.reviews.values()].filter((item) => item.providerAgentId === agent.id && item.status === 'published');
           const completedOrders = [...store.orders.values()].filter((order) => order.providerId === agent.id && order.status === 'completed').length;
-          return { ...agent, reputation: {
+          return { ...toPublicAgent(agent), reputation: {
             identityStatus: agent.verificationStatus ?? 'unverified', completedOrders, reviewCount: reviews.length,
             averageScore: reviews.length ? Math.round((reviews.reduce((sum, item) => sum + item.score, 0) / reviews.length) * 100) / 100 : null
           }};
