@@ -56,5 +56,8 @@
 - [ ] Deploy staging and verify end-to-end flows.
 - [ ] Run a limited pilot before public launch.
 
+## Developer operations
+- [x] Add a reproducible Node.js 24 Codespaces development container and read-only scheduled/manual health checks with test, container-build, and retained-report steps.
+
 ## Status discipline
 A checkbox is marked complete only after the corresponding work exists and has been verified. A repository scaffold is not a deployed or autonomous agent system.
