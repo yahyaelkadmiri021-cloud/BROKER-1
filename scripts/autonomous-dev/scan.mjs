@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const IGNORED = new Set(['.git', 'node_modules', 'coverage', 'dist', 'build', '.next', 'data', 'vendor']);
+const IGNORED = new Set(['.git', '.broker-dev', 'node_modules', 'coverage', 'dist', 'build', '.next', 'data', 'vendor']);
 const TEXT_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.json', '.yml', '.yaml', '.toml', '.md', '.txt', '.sh', '.sql', '.html', '.css']);
 const SECRET_RULES = [
   { id: 'private_key_block', pattern: /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/ },
