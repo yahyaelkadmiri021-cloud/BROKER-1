@@ -48,7 +48,7 @@ test('uses project-scoped learning to rank proposals within the same severity', 
   } finally { fs.rmSync(rootDir, { recursive: true, force: true }); }
 });
 
-test('does not let learning reverse severity ordering', () => {
+test('keeps critical proposals ahead of lower severity after negative learning', () => {
   const rootDir = fixture();
   try {
     const store = createLearningStore({ rootDir });
@@ -61,7 +61,9 @@ test('does not let learning reverse severity ordering', () => {
       { rule: 'github_token', path: 'src/config.js' }
     ]), { rootDir });
     assert.equal(result.proposals[0].priority, 'critical');
-    assert.ok(result.proposals[0].priorityScore < result.proposals[1].priorityScore);
+    assert.equal(result.proposals[0].learning.failures, 3);
+    assert.equal(result.proposals[0].priorityScore, 94);
+    assert.equal(result.proposals[1].priority, 'medium');
   } finally { fs.rmSync(rootDir, { recursive: true, force: true }); }
 });
 
