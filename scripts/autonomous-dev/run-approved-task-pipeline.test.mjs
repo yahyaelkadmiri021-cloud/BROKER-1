@@ -16,7 +16,7 @@ const patch = [
   '-const ready = false;',
   '+const ready = true;',
   ''
-].join('\\n');
+].join('\n');
 
 function git(cwd, args) {
   const result = spawnSync('git', args, { cwd, encoding: 'utf8', shell: false });
@@ -31,7 +31,7 @@ function fixture() {
   git(repo, ['init', '-b', 'main']);
   git(repo, ['config', 'user.name', 'BROKER test']);
   git(repo, ['config', 'user.email', 'broker-test@example.invalid']);
-  fs.writeFileSync(path.join(repo, 'apps', 'api', 'src', 'ready.js'), 'const ready = false;\\n');
+  fs.writeFileSync(path.join(repo, 'apps', 'api', 'src', 'ready.js'), 'const ready = false;\n');
   git(repo, ['add', '.']);
   git(repo, ['commit', '-m', 'initial fixture']);
 
@@ -79,7 +79,7 @@ test('pipeline applies the approved proposal, installs safely, and runs an allow
     const result = run(env, {
       install: (worktree) => {
         installedAt = worktree;
-        assert.equal(fs.readFileSync(path.join(worktree, 'apps/api/src/ready.js'), 'utf8'), 'const ready = true;\\n');
+        assert.equal(fs.readFileSync(path.join(worktree, 'apps/api/src/ready.js'), 'utf8'), 'const ready = true;\n');
         return { status: 0 };
       },
       testRunner: (worktree, profile) => {
@@ -100,7 +100,7 @@ test('pipeline applies the approved proposal, installs safely, and runs an allow
     assert.equal(result.safety.deployed, false);
     assert.equal(installedAt, env.worktree);
     assert.deepEqual(tested, { worktree: env.worktree, profile: 'all' });
-    assert.equal(fs.readFileSync(path.join(env.repo, 'apps/api/src/ready.js'), 'utf8'), 'const ready = false;\\n');
+    assert.equal(fs.readFileSync(path.join(env.repo, 'apps/api/src/ready.js'), 'utf8'), 'const ready = false;\n');
     assert.ok(git(env.worktree, ['status', '--short']).includes('apps/api/src/ready.js'));
     assert.equal(git(env.worktree, ['rev-list', '--count', 'HEAD']), '1');
   } finally {
@@ -157,7 +157,7 @@ test('dependency installation failure prevents tests and preserves the uncommitt
     assert.equal(result.safety.dependenciesInstalled, false);
     assert.equal(result.safety.testsExecuted, false);
     assert.equal(tested, false);
-    assert.equal(fs.readFileSync(path.join(env.worktree, 'apps/api/src/ready.js'), 'utf8'), 'const ready = true;\\n');
+    assert.equal(fs.readFileSync(path.join(env.worktree, 'apps/api/src/ready.js'), 'utf8'), 'const ready = true;\n');
   } finally {
     fs.rmSync(env.root, { recursive: true, force: true });
   }
