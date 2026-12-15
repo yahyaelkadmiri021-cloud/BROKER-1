@@ -121,11 +121,12 @@ export function createLearningStore({ rootDir = process.cwd(), now = () => new D
   });
 }
 
-export function recommendPriorities(candidates, records) {
+export function recommendPriorities(candidates, records, { project } = {}) {
   if (!Array.isArray(candidates) || !Array.isArray(records)) throw new TypeError('invalid_recommendation_input');
+  if (project !== undefined && (typeof project !== 'string' || !PROJECT_ID.test(project))) throw new TypeError('invalid_project_id');
   const stats = new Map(CATEGORIES.map(category => [category, { success: 0, failure: 0, blocked: 0 }]));
   for (const record of records) {
-    if (!stats.has(record.category) || !OUTCOMES.includes(record.outcome)) continue;
+    if ((project !== undefined && record.project !== project) || !stats.has(record.category) || !OUTCOMES.includes(record.outcome)) continue;
     stats.get(record.category)[record.outcome] += 1;
   }
 
