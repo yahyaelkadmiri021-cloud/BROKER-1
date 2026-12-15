@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { applyApprovedPatchInWorktree } from './approved-worktree-runner.mjs';
 import { sha256OfPatch } from './validate-approval.mjs';
 import { validateTaskBoundApproval } from './validate-task-approval.mjs';
@@ -9,11 +10,8 @@ import { runAllowedTests } from './run-tests.mjs';
 const TEST_PROFILES = new Set(['all', 'api', 'core']);
 const INSTALL_TIMEOUT_MS = 300_000;
 
-function installDependencies(worktreeDir, spawn = (command, args, options) => {
-  const { spawnSync } = require('node:child_process');
-  return spawnSync(command, args, options);
-}) {
-  return spawn('npm', ['install', '--ignore-scripts'], {
+function installDependencies(worktreeDir) {
+  return spawnSync('npm', ['install', '--ignore-scripts'], {
     cwd: worktreeDir,
     encoding: 'utf8',
     timeout: INSTALL_TIMEOUT_MS,
