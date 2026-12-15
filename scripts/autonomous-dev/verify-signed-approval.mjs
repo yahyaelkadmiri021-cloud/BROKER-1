@@ -15,7 +15,7 @@ export function approvalSigningPayload(record) {
   }
   const payload = {};
   for (const field of SIGNED_FIELDS) payload[field] = record[field] ?? null;
-  return Buffer.from('BROKER-APPROVAL-ED25519-V1\\n' + JSON.stringify(payload), 'utf8');
+  return Buffer.from('BROKER-APPROVAL-ED25519-V1\n' + JSON.stringify(payload), 'utf8');
 }
 
 /**
@@ -40,7 +40,7 @@ export function verifySignedApproval({ approvalRecord, trustedPublicKeys, now = 
   if (typeof approvalRecord.proposalRule !== 'string' || !/^[a-z0-9_]{1,64}$/.test(approvalRecord.proposalRule)) reasons.push('invalid_proposal_rule');
   const proposalPath = approvalRecord.proposalPath;
   if (typeof proposalPath !== 'string' || proposalPath.length === 0 || proposalPath.length > 512 ||
-      proposalPath.startsWith('/') || proposalPath.includes('\\\\') || proposalPath.includes('\\0') ||
+      proposalPath.startsWith('/') || proposalPath.includes('\\') || proposalPath.includes('\0') ||
       proposalPath.split('/').some(part => !part || part === '.' || part === '..')) {
     reasons.push('invalid_proposal_path');
   }
