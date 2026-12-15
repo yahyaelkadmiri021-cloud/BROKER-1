@@ -139,7 +139,7 @@ test('pipeline fails closed when trusted public keys are missing', () => {
 test('pipeline rejects a tampered signature before creating a worktree', () => {
   const env = fixture();
   try {
-    env.approvalRecord.proposalPath = 'apps/api/src/other.js';
+    env.approvalRecord.reviewer = 'different-reviewer';
     let applied = false;
     const result = run(env, { applyPatch: () => { applied = true; return { applied: true }; } });
     assert.equal(result.success, false);
