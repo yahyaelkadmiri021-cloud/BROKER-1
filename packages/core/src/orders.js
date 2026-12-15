@@ -13,6 +13,31 @@ export function canTransitionOrder(from, to) {
   return transitions[from]?.has(to) ?? false;
 }
 
+const actorTransitions = {
+  requested: {
+    requester: new Set(['cancelled']),
+    provider: new Set(['accepted', 'declined', 'cancelled'])
+  },
+  accepted: {
+    requester: new Set(['cancelled']),
+    provider: new Set(['in_progress', 'cancelled'])
+  },
+  in_progress: {
+    requester: new Set(['cancelled']),
+    provider: new Set(['delivered', 'cancelled'])
+  },
+  delivered: { requester: new Set(), provider: new Set() },
+  disputed: { requester: new Set(), provider: new Set() }
+};
+
+/** Restrict generic order transitions to the participant role that owns each action. */
+export function canActorTransitionOrder(order, nextStatus, actorId) {
+  if (!order || typeof order !== 'object' || typeof actorId !== 'string' || !actorId) return false;
+  const role = actorId === order.requesterId ? 'requester'
+    : actorId === order.providerId ? 'provider' : null;
+  return Boolean(role && actorTransitions[order.status]?.[role]?.has(nextStatus));
+}
+
 export function transitionOrder(order, nextStatus, { actorId, at = new Date().toISOString() } = {}) {
   if (!order || typeof order !== 'object') throw new TypeError('order must be an object');
   if (!actorId || typeof actorId !== 'string') throw new TypeError('actorId is required');
