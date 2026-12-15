@@ -69,6 +69,21 @@ export function createStore({ dbPath = null } = {}) {
       memory.orders.set(orderId, updated);
       return updated;
     };
+    memory.resolveDisputeAtomically = (orderId, outcome, adminId, note, at = new Date().toISOString()) => {
+      const order = memory.orders.get(orderId);
+      if (!order) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
+      if (order.status !== 'disputed' || order.dispute?.status !== 'open') {
+        const error = new Error('dispute is not open'); error.code = 'dispute_not_open'; throw error;
+      }
+      const transitioned = transitionOrder(order, outcome, { actorId: adminId, at });
+      const updated = {
+        ...transitioned,
+        dispute: { ...order.dispute, status: 'resolved', resolution: outcome, resolutionNote: note, resolvedBy: adminId, resolvedAt: at },
+        events: [...transitioned.events, { type: 'order.dispute_resolved', outcome, actorId: adminId, at }]
+      };
+      memory.orders.set(orderId, updated);
+      return updated;
+    };
     memory.acceptQuoteAtomically = (inquiryId, order, ownerId, at = new Date().toISOString()) => {
       const inquiry = memory.inquiries.get(inquiryId);
       if (!inquiry || inquiry.status !== 'quoted' || inquiry.requesterOwnerId !== ownerId) {
@@ -510,6 +525,31 @@ export function createStore({ dbPath = null } = {}) {
         const error = new Error('actor is not an order participant'); error.code = 'actor_not_authorized'; throw error;
       }
       const updated = transitionOrder(order, nextStatus, { actorId, at });
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
+        .run(JSON.stringify(updated), at, orderId);
+      database.exec('COMMIT');
+      Map.prototype.set.call(store.orders, orderId, updated);
+      return updated;
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
+  store.resolveDisputeAtomically = (orderId, outcome, adminId, note, at = new Date().toISOString()) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
+      if (!row) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
+      const order = JSON.parse(row.value);
+      if (order.status !== 'disputed' || order.dispute?.status !== 'open') {
+        const error = new Error('dispute is not open'); error.code = 'dispute_not_open'; throw error;
+      }
+      const transitioned = transitionOrder(order, outcome, { actorId: adminId, at });
+      const updated = {
+        ...transitioned,
+        dispute: { ...order.dispute, status: 'resolved', resolution: outcome, resolutionNote: note, resolvedBy: adminId, resolvedAt: at },
+        events: [...transitioned.events, { type: 'order.dispute_resolved', outcome, actorId: adminId, at }]
+      };
       database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
         .run(JSON.stringify(updated), at, orderId);
       database.exec('COMMIT');
