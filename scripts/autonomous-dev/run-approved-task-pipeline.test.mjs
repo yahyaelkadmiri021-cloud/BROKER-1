@@ -236,3 +236,45 @@ test('pipeline reports thrown test-runner timeouts explicitly and keeps changes 
     fs.rmSync(env.root, { recursive: true, force: true });
   }
 });
+
+test('pipeline reports thrown dependency-install timeouts without running tests', () => {
+  const env = fixture();
+  try {
+    let tested = false;
+    const timeout = new Error('install timed out');
+    timeout.code = 'ETIMEDOUT';
+    const result = run(env, {
+      install: () => { throw timeout; },
+      testRunner: () => { tested = true; return { exitCode: 0 }; }
+    });
+    assert.equal(result.success, false);
+    assert.equal(result.stage, 'dependency_install');
+    assert.deepEqual(result.reasons, ['dependency_install_timed_out']);
+    assert.equal(result.safety.patchApplied, true);
+    assert.equal(result.safety.dependenciesInstalled, false);
+    assert.equal(result.safety.testsExecuted, false);
+    assert.equal(tested, false);
+    assert.equal(result.safety.committed, false);
+  } finally {
+    fs.rmSync(env.root, { recursive: true, force: true });
+  }
+});
+
+test('pipeline reports unexpected test-runner exceptions without claiming tests passed', () => {
+  const env = fixture();
+  try {
+    const result = run(env, {
+      install: () => ({ status: 0 }),
+      testRunner: () => { throw new Error('unexpected runner failure'); }
+    });
+    assert.equal(result.success, false);
+    assert.equal(result.stage, 'tests');
+    assert.deepEqual(result.reasons, ['test_runner_failed']);
+    assert.equal(result.safety.dependenciesInstalled, true);
+    assert.equal(result.safety.testsExecuted, false);
+    assert.equal(result.safety.committed, false);
+    assert.equal(result.safety.pushed, false);
+  } finally {
+    fs.rmSync(env.root, { recursive: true, force: true });
+  }
+});
