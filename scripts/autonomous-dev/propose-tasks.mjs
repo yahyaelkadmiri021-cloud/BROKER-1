@@ -33,10 +33,10 @@ export function buildTaskProposals(report) {
   const proposals = [];
   const seen = new Set();
   for (const finding of report.findings) {
-    if (!finding || typeof finding.rule !== 'string') continue;
+    if (!finding || typeof finding.rule !== 'string' || !Object.hasOwn(RULES, finding.rule)) continue;
     const rule = RULES[finding.rule];
     const file = safeEvidencePath(finding.path);
-    if (!rule || !file) continue;
+    if (!file) continue;
     const key = finding.rule + '\0' + file;
     if (seen.has(key)) continue;
     seen.add(key);
