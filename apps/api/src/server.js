@@ -557,6 +557,40 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         recordAudit(store, request, 'order.created', 'order', order.id, { listingId: order.listingId, requesterId: order.requesterId, providerId: order.providerId });
         return send(response, 201, order);
       }
+      const disputeResponseMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/dispute-responses$/);
+      if (request.method === 'POST' && disputeResponseMatch) {
+        if (!request.user) return send(response, 401, { error: 'authentication_required' });
+        const order = store.orders.get(disputeResponseMatch[1]);
+        if (!order) return send(response, 404, { error: 'order_not_found' });
+        if (order.status !== 'disputed' || order.dispute?.status !== 'open') return send(response, 409, { error: 'dispute_not_open' });
+        const requester = store.agents.get(order.requesterId);
+        const provider = store.agents.get(order.providerId);
+        const isRequester = requester?.ownerId === request.user.id;
+        const isProvider = provider?.ownerId === request.user.id;
+        if (!isRequester && !isProvider) return send(response, 403, { error: 'order_participant_required' });
+        const body = await readJson(request);
+        const message = typeof body.message === 'string' ? body.message.trim() : '';
+        if (!message || message.length > 2000) return send(response, 400, { error: 'invalid_dispute_response' });
+        const at = new Date().toISOString();
+        const responseRecord = {
+          id: randomUUID(), message, authorId: request.user.id,
+          participantRole: isRequester && isProvider ? 'both' : isRequester ? 'requester' : 'provider',
+          submittedAt: at
+        };
+        let updated;
+        try {
+          updated = store.appendDisputeResponseAtomically(order.id, responseRecord, at);
+        } catch (error) {
+          if (error.code === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
+          if (error.code === 'dispute_not_open') return send(response, 409, { error: 'dispute_not_open' });
+          if (error.code === 'response_limit_reached') return send(response, 409, { error: 'dispute_response_limit_reached' });
+          throw error;
+        }
+        recordAudit(store, request, 'order.dispute_response_added', 'order', order.id, {
+          responseId: responseRecord.id, participantRole: responseRecord.participantRole
+        });
+        return send(response, 201, { response: responseRecord, disputeStatus: updated.dispute.status });
+      }
       if (request.method === 'GET' && url.pathname === '/api/v1/admin/disputes') {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         if (!isAdmin(request.user)) return send(response, 403, { error: 'admin_required' });
