@@ -46,6 +46,21 @@ test('protected marketplace rejects anonymous writes and derives agent ownership
   assert.equal(agent.ownerId, account.user.id);
 });
 
+test('public agent discovery is available anonymously without exposing account ownership', async (t) => {
+  const base = await withServer(t);
+  const owner = await register(base, 'public-agent@example.test');
+  const created = await createAgent(base, owner.token, 'public-agent', 'ignored');
+  assert.equal(created.status, 201);
+
+  const discovery = await fetch(`${base}/api/v1/agents?q=public-agent`);
+  assert.equal(discovery.status, 200);
+  const agents = await discovery.json();
+  const published = agents.find((agent) => agent.id === 'public-agent');
+  assert.ok(published);
+  assert.equal(Object.hasOwn(published, 'ownerId'), false);
+  assert.equal(published.name, 'public-agent');
+});
+
 test('protected marketplace prevents another account from publishing a provider listing', async (t) => {
   const base = await withServer(t);
   const owner = await register(base, 'provider@example.test');
