@@ -42,6 +42,23 @@ export function validatePatch(diff, limits = {}) {
   for (const file of files) {
     if ((file.oldPath !== '/dev/null' && !safePath(file.oldPath)) || (file.newPath !== '/dev/null' && !safePath(file.newPath))) reasons.push('path_outside_allowlist_or_protected');
   }
+
+  // Validate the paths Git will actually patch, not only the diff --git summary.
+  // Reject rename/mode-only or malformed blocks that do not contain one unambiguous
+  // pair of unified-diff file headers.
+  const blocks = diff.split(/^diff --git /m).slice(1);
+  if (blocks.length !== files.length) reasons.push('malformed_git_diff_headers');
+  for (let index = 0; index < Math.min(blocks.length, files.length); index += 1) {
+    const oldLine = blocks[index].match(/^--- (.+)$/m)?.[1];
+    const newLine = blocks[index].match(/^\\+\\+\\+ (.+)$/m)?.[1];
+    const expectedOld = `a/${files[index].oldPath}`;
+    const expectedNew = `b/${files[index].newPath}`;
+    if (!oldLine || !newLine ||
+        (oldLine !== expectedOld && oldLine !== '/dev/null') ||
+        (newLine !== expectedNew && newLine !== '/dev/null')) {
+      reasons.push('unified_diff_path_mismatch');
+    }
+  }
   if (/^GIT binary patch$/m.test(diff) || /^Binary files /m.test(diff)) reasons.push('binary_patch_not_allowed');
   if (/^(?:old mode|new mode|new file mode|deleted file mode) 120000$/m.test(diff)) reasons.push('symlink_mode_not_allowed');
   if (/^(?:old mode|new mode|new file mode|deleted file mode) 160000$/m.test(diff)) reasons.push('submodule_mode_not_allowed');
