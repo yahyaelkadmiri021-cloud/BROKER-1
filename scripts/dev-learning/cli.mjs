@@ -17,7 +17,7 @@ function usage() {
 
 export function runLearningCli(args, rootDir = process.cwd()) {
   const [command, ...values] = args;
-  if (command === 'record' && values.length === 7) {
+  if (command === 'record' && values.length === 6) {
     const [project, category, outcome, lessonCode, source, testsValue] = values;
     if (testsValue !== 'true' && testsValue !== 'false') throw new TypeError('testsPassed_must_be_boolean');
     const store = createLearningStore({ rootDir });
