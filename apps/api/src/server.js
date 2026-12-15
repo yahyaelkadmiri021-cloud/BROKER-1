@@ -71,7 +71,7 @@ async function readJson(request) {
   }
   return raw ? JSON.parse(raw) : {};
 }
-function toPublicAgent(agent) {
+export function toPublicAgent(agent) {
   const {
     ownerId,
     verificationReason,
