@@ -71,9 +71,11 @@ async function readJson(request) {
   }
   return raw ? JSON.parse(raw) : {};
 }
-export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, adminUserIds = process.env.BROKER_ADMIN_USER_IDS ?? '', modelRunner = createConfiguredTaskRunner(), aiRouter = createConfiguredAiRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
+export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, ownerUserIds = process.env.BROKER_OWNER_USER_IDS ?? '', adminUserIds = process.env.BROKER_ADMIN_USER_IDS ?? '', modelRunner = createConfiguredTaskRunner(), aiRouter = createConfiguredAiRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
+  const configuredOwnerUserIds = new Set(String(ownerUserIds).split(',').map((value) => value.trim()).filter(Boolean));
   const configuredAdminUserIds = new Set(String(adminUserIds).split(',').map((value) => value.trim()).filter(Boolean));
-  const isAdmin = (user) => Boolean(user && configuredAdminUserIds.has(user.id));
+  const roleForUser = (user) => !user ? 'member' : configuredOwnerUserIds.has(user.id) ? 'owner' : configuredAdminUserIds.has(user.id) ? 'admin' : 'member';
+  const isAdmin = (user) => ['owner', 'admin'].includes(roleForUser(user));
   return createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
@@ -121,7 +123,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (enforceRateLimit(store, request, response, 'auth-login-pair', 8, 15 * 60 * 1000, email)) return;
         const user = [...store.users.values()].find((item) => item.email === email);
         if (!user || !verifyPassword(body.password, user.passwordHash)) return send(response, 401, { error: 'invalid_credentials' });
-        return send(response, 200, { user: { id: user.id, email: user.email, role: isAdmin(user) ? 'admin' : 'member' }, token: issueToken(user, authSecret) });
+        return send(response, 200, { user: { id: user.id, email: user.email, role: roleForUser(user) }, token: issueToken(user, authSecret) });
       }
       const publicMarketplaceRead = request.method === 'GET' && (url.pathname === '/api/v1/suppliers' || /^\/api\/v1\/agents\/[^/]+\/reputation$/.test(url.pathname));
       if (requireAuth && url.pathname.startsWith('/api/v1/') && !publicMarketplaceRead) {
@@ -130,11 +132,11 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const claims = verifyToken(token, authSecret);
         const user = claims ? store.users.get(claims.sub) : null;
         if (!user) return send(response, 401, { error: 'authentication_required' });
-        request.user = isAdmin(user) ? { ...user, role: 'admin' } : user;
+        request.user = { ...user, role: roleForUser(user) };
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/auth/me') {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
-        return send(response, 200, { id: request.user.id, email: request.user.email, role: isAdmin(request.user) ? 'admin' : 'member' });
+        return send(response, 200, { id: request.user.id, email: request.user.email, role: roleForUser(request.user) });
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/audit') {
         const events = [...store.audit.values()].filter((event) => !request.user || event.userId === request.user.id).slice(-200).reverse();
