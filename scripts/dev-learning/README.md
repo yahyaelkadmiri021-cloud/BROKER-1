@@ -37,8 +37,9 @@ Only the documented enums and boolean test result are accepted; arbitrary notes 
 ## How learning works
 
 - Observations are stored locally in `.broker-dev/learning.jsonl`.
-- Each record is chained to the previous record with SHA-256. Tampering or truncation is detected before new records are accepted.
-- The memory is append-only, limited to 10,000 records and 2 MiB.
+- Each record is chained to the previous record with SHA-256. This detects accidental edits, reordering, and removal of records from the middle of the file.
+- Important integrity limit: this is an unkeyed hash chain, not a digital signature. Someone able to rewrite the file can recompute the hashes, and deleting a valid suffix cannot be detected without an independently stored checkpoint. Do not treat it as tamper-proof or as an audit log.
+- The memory is append-only through this API, limited to 10,000 records and 2 MiB.
 - Priority recommendations use historical success/failure rates, with a neutral score until at least three completed observations exist in a category.
 - Learned adjustments are bounded to +/-10 points and cannot change task permissions, safety rules, tests, branch protections, budgets, or approval requirements.
 
