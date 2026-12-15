@@ -5,7 +5,7 @@ const RULE_ID = /^[a-z0-9_]{1,64}$/;
 
 function safeEvidencePath(value) {
   if (typeof value !== 'string' || value.length === 0 || value.length > 512 ||
-      value.includes('\\\\') || value.includes('\\0') || value.startsWith('/')) return false;
+      value.includes('\\') || value.includes('\0') || value.startsWith('/')) return false;
   const segments = value.split('/');
   return segments.every(segment => segment && segment !== '.' && segment !== '..');
 }
