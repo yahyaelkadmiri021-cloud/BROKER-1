@@ -67,3 +67,14 @@ For a patch produced to address one scanner proposal, use `validateTaskBoundAppr
 - `proposalPath`: the exact normalized evidence path from proposal evidence.
 
 The validator rejects a mismatched task ID, rule, path, non-pending proposal, unsafe evidence path, or proposal that enables automatic execution. This prevents a valid approval record for one proposal from being casually reused for another. It remains metadata validation only: the reviewer identity is not cryptographically authenticated, and this module does not apply patches, execute commands, or write Git refs. The trusted human approval process must still create and protect the approval record.
+
+
+## Proposal-bound approved patch CLI
+
+After a trusted human process has created an approval JSON file bound to one pending proposal and the exact patch digest, apply it with:
+
+```bash
+node scripts/autonomous-dev/apply-approved-task-patch.mjs <repo-dir> <worktree-dir> <new-branch> <base-ref> <patch.diff> <proposal.json> <approval.json>
+```
+
+The CLI verifies the proposal ID, scanner rule, normalized evidence path, pending status, human-review flags, exact patch SHA-256, and approval expiry before creating an isolated worktree. A mismatch is rejected before Git worktree operations begin. Exit code `0` means the patch was applied in the separate worktree; `2` means validation or approval rejected it; `1` means input/setup failed. It does not run project tests, commit, push, merge, or deploy. Reviewer identity remains metadata, not cryptographic proof; the trusted human workflow must create and protect the approval record. Run the CLI tests with `node --test scripts/autonomous-dev/apply-approved-task-patch.test.mjs`.
