@@ -4,7 +4,7 @@ import { sha256OfPatch } from './validate-approval.mjs';
 import { validateTaskBoundApproval } from './validate-task-approval.mjs';
 
 const now = Date.parse('2026-12-15T11:00:00.000Z');
-const patch = 'diff --git a/apps/api/src/health.js b/apps/api/src/health.js\\n';
+const patch = 'diff --git a/apps/api/src/health.js b/apps/api/src/health.js\n';
 const digest = sha256OfPatch(patch);
 const proposal = {
   id: 'a1b2c3d4e5f6',
