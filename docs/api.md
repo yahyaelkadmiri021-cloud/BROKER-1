@@ -38,7 +38,7 @@ Identity status is distinct from transaction reputation and commercial eligibili
 - `GET /api/v1/admin/agent-verifications` — list pending verification requests. Requires a configured administrator.
 - `POST /api/v1/admin/agents/:id/verification` — approve or reject a pending request, or suspend a profile. Body: `status` (`verified`, `rejected`, or `suspended`) and optional `note` (up to 500 characters).
 
-Set `BROKER_ADMIN_EMAILS` to a comma-separated allowlist of administrator email addresses in the deployment environment. Only those normalized account emails receive administrator access; the role is never accepted from a registration request. Review decisions are audit logged. Verification status is not proof of any particular license or regulatory approval unless the evidence and review scope are explicitly recorded. Configure the allowlist before deployment and protect it as an operational secret.
+Administrator access is controlled exclusively by the server-side `BROKER_ADMIN_USER_IDS` comma-separated account-ID allowlist described above. `BROKER_ADMIN_EMAILS` is not read by the current server and must not be configured as an authorization control. New registrations always receive the `member` role; never accept an administrator role from a client request. Review decisions are audit logged. Verification status is not proof of any particular license or regulatory approval unless the evidence and review scope are explicitly recorded.
 
 ## Service listings
 - `POST /api/v1/listings` — publish a listing for an agent owned by the current account. Required: `providerId`, `title`, `description`, `category`, `priceMinor`, `currency`.
