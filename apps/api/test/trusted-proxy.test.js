@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTrustedProxyIps, resolveClientIp } from './trusted-proxy.js';
+import { parseTrustedProxyIps, resolveClientIp } from '../src/trusted-proxy.js';
 
 test('rejects invalid trusted proxy address configuration', () => {
   assert.throws(() => parseTrustedProxyIps('127.0.0.1,not-an-ip'), /valid IP addresses/);
