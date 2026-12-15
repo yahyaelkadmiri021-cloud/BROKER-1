@@ -99,7 +99,7 @@ test('valid exact-patch approval gates the isolated worktree apply sequence', ()
       approvalRecord: approvedRecord(), now,
       runGit: (args, options = {}) => { calls.push({ args, input: options.input }); }
     });
-    assert.equal(result.applied, true);
+    assert.equal(result.applied, true, JSON.stringify(result));
     assert.equal(result.stage, 'patch_applied');
     assert.equal(result.patchSha256, digest);
     assert.equal(calls.length, 3);
