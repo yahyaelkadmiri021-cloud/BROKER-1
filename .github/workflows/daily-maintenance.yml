@@ -1,0 +1,64 @@
+name: Daily maintenance health check
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: broker-daily-maintenance
+  cancel-in-progress: true
+
+jobs:
+  health-check:
+    name: Tests and container health
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm install --ignore-scripts
+
+      - name: Run workspace tests
+        run: npm test
+
+      - name: Validate Compose configuration
+        env:
+          BROKER_AUTH_SECRET: ci-only-secret-at-least-32-characters-long
+        run: docker compose config --quiet
+
+      - name: Build application container
+        run: docker build -t broker-1:daily-check .
+
+      - name: Write health report
+        if: always()
+        run: |
+          {
+            echo "# BROKER-1 daily maintenance"
+            echo
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Branch: \`${GITHUB_REF_NAME}\`"
+            echo "- Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- Result: **${{ job.status }}**"
+            echo
+            echo "This workflow performs read-only validation. It does not modify source code, merge pull requests, deploy services, or call paid model APIs."
+          } > maintenance-report.md
+
+      - name: Upload health report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: broker-daily-maintenance-report
+          path: maintenance-report.md
+          if-no-files-found: warn
+          retention-days: 14
