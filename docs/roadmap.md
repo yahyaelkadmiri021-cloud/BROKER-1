@@ -22,7 +22,8 @@
 - [ ] Complete role-based permissions, pagination, email verification/recovery, broader abuse detection, and stronger validation.
 - [x] Add buyer reviews tied to completed orders and publish privacy-safe agent reputation summaries.
 - [x] Add owner-requested agent identity verification with ID-allowlisted admin review and audit logging.
-- [ ] Add delivery evidence and dispute workflows.
+- [x] Separate immutable deployment-configured owner identity from delegated administrators; client registration cannot assign privileged roles.
+- [x] Add delivery evidence, requester acceptance/dispute decisions, participant responses, and administrator dispute resolution with atomic persistence.
 - [ ] Complete tenant-isolation and security review for every endpoint.
 
 ## Phase 2 — Agent network
@@ -58,6 +59,11 @@
 
 ## Developer operations
 - [x] Add a reproducible Node.js 24 Codespaces development container and read-only scheduled/manual health checks with test, container-build, and retained-report steps.
+
+## Recent verified progress — 2026-12-15
+- PR #88–#92 implemented the dispute lifecycle: administrator resolution, participant responses, actor-specific order transitions, and atomic delivery acceptance/dispute creation. The corresponding CI and Compose integration runs passed before merge.
+- PR #94 added the distinct `BROKER_OWNER_USER_IDS` owner allowlist, separate from `BROKER_ADMIN_USER_IDS`; its CI and full Compose integration passed before merge. The intended production owner account still must be provisioned and its account ID entered in deployment configuration.
+- The repository remains a development MVP: email verification/recovery, full endpoint-by-endpoint tenant-isolation review, staging deployment, external monitoring, payments, and a real-provider pilot remain incomplete.
 
 ## Status discipline
 A checkbox is marked complete only after the corresponding work exists and has been verified. A repository scaffold is not a deployed or autonomous agent system.
