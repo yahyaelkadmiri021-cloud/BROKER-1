@@ -29,6 +29,10 @@ function assertEnum(value, allowed, field) {
 
 function validateInput(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('invalid_observation');
+  const allowedKeys = ['project', 'category', 'outcome', 'source', 'lessonCode', 'testsPassed'];
+  if (Object.keys(input).some(key => !allowedKeys.includes(key)) || allowedKeys.some(key => !Object.hasOwn(input, key))) {
+    throw new TypeError('invalid_observation_fields');
+  }
   if (typeof input.project !== 'string' || !PROJECT_ID.test(input.project)) throw new TypeError('invalid_project_id');
   assertEnum(input.category, CATEGORIES, 'category');
   assertEnum(input.outcome, OUTCOMES, 'outcome');
