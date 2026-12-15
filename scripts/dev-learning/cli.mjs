@@ -6,7 +6,7 @@ function usage() {
   return [
     'Usage:',
     '  node scripts/dev-learning/cli.mjs record <project> <category> <outcome> <lessonCode> <source> <testsPassed>',
-    '  node scripts/dev-learning/cli.mjs recommend',
+    '  node scripts/dev-learning/cli.mjs recommend <project>',
     '',
     'Allowed categories: ' + CATEGORIES.join(', '),
     'Allowed outcomes: success, failure, blocked',
@@ -25,13 +25,15 @@ export function runLearningCli(args, rootDir = process.cwd()) {
       project, category, outcome, lessonCode, source, testsPassed: testsValue === 'true'
     });
   }
-  if (command === 'recommend' && values.length === 0) {
+  if (command === 'recommend' && values.length === 1) {
     const memory = store.readMemory();
     return {
-      recordCount: memory.records.length,
+      project: values[0],
+      recordCount: memory.records.filter(record => record.project === values[0]).length,
       recommendations: recommendPriorities(
         CATEGORIES.map(category => ({ category, basePriority: 50 })),
-        memory.records
+        memory.records,
+        { project: values[0] }
       )
     };
   }
