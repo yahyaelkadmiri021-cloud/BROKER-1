@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { approvalSigningPayload, verifySignedApproval } from './verify-signed-approval.mjs';
 
+const NOW = Date.parse('2026-12-15T10:30:00.000Z');
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 const publicPem = publicKey.export({ type: 'spki', format: 'pem' });
 const trustedPublicKeys = { 'owner-key-1': publicPem };
@@ -25,8 +26,11 @@ function signedRecord(overrides = {}) {
   return record;
 }
 
+const verify = (approvalRecord, extra = {}) =>
+  verifySignedApproval({ approvalRecord, trustedPublicKeys, now: NOW, ...extra });
+
 test('accepts a valid Ed25519 signature from a trusted key', () => {
-  const result = verifySignedApproval({ approvalRecord: signedRecord(), trustedPublicKeys });
+  const result = verify(signedRecord());
   assert.equal(result.valid, true);
   assert.equal(result.authenticated, true);
   assert.equal(result.keyId, 'owner-key-1');
@@ -35,37 +39,43 @@ test('accepts a valid Ed25519 signature from a trusted key', () => {
 test('rejects a signature after any security-relevant field is changed', () => {
   const record = signedRecord();
   record.proposalPath = 'apps/api/other.json';
-  const result = verifySignedApproval({ approvalRecord: record, trustedPublicKeys });
+  const result = verify(record);
   assert.equal(result.valid, false);
   assert.ok(result.reasons.includes('signature_verification_failed'));
 });
 
 test('rejects an unknown key ID even when signature encoding is valid', () => {
-  const result = verifySignedApproval({
-    approvalRecord: signedRecord({ keyId: 'untrusted-key' }),
-    trustedPublicKeys
-  });
+  const result = verify(signedRecord({ keyId: 'untrusted-key' }));
   assert.equal(result.valid, false);
   assert.ok(result.reasons.includes('untrusted_key_id'));
 });
 
 test('rejects malformed and non-approved records before cryptographic verification', () => {
-  const result = verifySignedApproval({
-    approvalRecord: signedRecord({ decision: 'denied' }),
-    trustedPublicKeys
-  });
+  const result = verify(signedRecord({ decision: 'denied' }));
   assert.equal(result.valid, false);
   assert.ok(result.reasons.includes('approval_not_approved'));
 });
 
 test('rejects non-Ed25519 trusted public keys', () => {
   const { publicKey: rsaPublic } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const result = verifySignedApproval({
-    approvalRecord: signedRecord(),
+  const result = verify(signedRecord(), {
     trustedPublicKeys: { 'owner-key-1': rsaPublic.export({ type: 'spki', format: 'pem' }) }
   });
   assert.equal(result.valid, false);
   assert.ok(result.reasons.includes('trusted_key_not_ed25519'));
+});
+
+test('rejects expired approvals even when their signature is cryptographically valid', () => {
+  const result = verify(signedRecord(), { now: Date.parse('2026-12-15T11:00:00.000Z') });
+  assert.equal(result.valid, false);
+  assert.ok(result.reasons.includes('approval_expired_or_invalid'));
+});
+
+test('rejects approvals issued in the future or with excessive validity windows', () => {
+  const future = verify(signedRecord({ approvedAt: '2026-12-15T10:31:00.000Z' }));
+  assert.ok(future.reasons.includes('approval_time_out_of_window'));
+  const longWindow = verify(signedRecord({ expiresAt: '2026-12-16T10:00:00.000Z' }));
+  assert.ok(longWindow.reasons.includes('approval_window_too_long'));
 });
 
 test('signing payload is domain separated and stable across signature metadata', () => {
