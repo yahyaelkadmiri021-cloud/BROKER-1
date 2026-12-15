@@ -7,6 +7,7 @@ const SIGNED_FIELDS = [
 const KEY_ID = /^[A-Za-z0-9._-]{1,64}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const MAX_APPROVAL_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export function approvalSigningPayload(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) {
@@ -21,7 +22,7 @@ export function approvalSigningPayload(record) {
  * A valid signature proves possession of the private key. The operator must
  * securely bind keyId to the intended human reviewer outside this repository.
  */
-export function verifySignedApproval({ approvalRecord, trustedPublicKeys } = {}) {
+export function verifySignedApproval({ approvalRecord, trustedPublicKeys, now = Date.now() } = {}) {
   const reasons = [];
   if (!approvalRecord || typeof approvalRecord !== 'object' || Array.isArray(approvalRecord)) {
     return { valid: false, reasons: ['approval_record_required'], authenticated: false };
@@ -34,7 +35,7 @@ export function verifySignedApproval({ approvalRecord, trustedPublicKeys } = {})
   }
   if (approvalRecord.schemaVersion !== 1) reasons.push('unsupported_schema_version');
   if (approvalRecord.decision !== 'approved') reasons.push('approval_not_approved');
-  if (typeof approvalRecord.reviewer !== 'string' || approvalRecord.reviewer.length === 0) reasons.push('reviewer_required');
+  if (typeof approvalRecord.reviewer !== 'string' || approvalRecord.reviewer.trim().length === 0 || approvalRecord.reviewer.length > 120) reasons.push('reviewer_required');
   if (typeof approvalRecord.taskId !== 'string' || !/^[a-f0-9]{12}$/.test(approvalRecord.taskId)) reasons.push('invalid_task_id');
   if (typeof approvalRecord.proposalRule !== 'string' || !/^[a-z0-9_]{1,64}$/.test(approvalRecord.proposalRule)) reasons.push('invalid_proposal_rule');
   const proposalPath = approvalRecord.proposalPath;
@@ -44,8 +45,15 @@ export function verifySignedApproval({ approvalRecord, trustedPublicKeys } = {})
     reasons.push('invalid_proposal_path');
   }
   if (typeof approvalRecord.patchSha256 !== 'string' || !SHA256.test(approvalRecord.patchSha256)) reasons.push('invalid_patch_digest');
-  for (const field of ['approvedAt', 'expiresAt']) {
-    if (typeof approvalRecord[field] !== 'string' || !Number.isFinite(Date.parse(approvalRecord[field]))) reasons.push('invalid_' + field);
+
+  const approvedAt = Date.parse(approvalRecord.approvedAt);
+  const expiresAt = Date.parse(approvalRecord.expiresAt);
+  if (!Number.isFinite(approvedAt) || !Number.isFinite(expiresAt)) {
+    reasons.push('invalid_approval_timestamps');
+  } else {
+    if (approvedAt > now || approvedAt < now - MAX_APPROVAL_WINDOW_MS) reasons.push('approval_time_out_of_window');
+    if (expiresAt <= now || expiresAt <= approvedAt) reasons.push('approval_expired_or_invalid');
+    if (expiresAt - approvedAt > MAX_APPROVAL_WINDOW_MS) reasons.push('approval_window_too_long');
   }
   if (reasons.length) return { valid: false, reasons, authenticated: false };
 
