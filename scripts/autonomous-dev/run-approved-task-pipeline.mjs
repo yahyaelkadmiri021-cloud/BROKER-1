@@ -85,8 +85,15 @@ export function runApprovedTaskPipeline({
   let installResult;
   try {
     installResult = install(path.resolve(worktreeDir));
-  } catch {
-    return { success: false, stage: 'dependency_install', reasons: ['dependency_install_failed'], apply: applied, exitCode: 1, safety };
+  } catch (error) {
+    return {
+      success: false,
+      stage: 'dependency_install',
+      reasons: [error?.code === 'ETIMEDOUT' ? 'dependency_install_timed_out' : 'dependency_install_failed'],
+      apply: applied,
+      exitCode: 1,
+      safety
+    };
   }
   if (installResult?.error || installResult?.status !== 0) {
     return {
@@ -103,8 +110,19 @@ export function runApprovedTaskPipeline({
   let tests;
   try {
     tests = testRunner(path.resolve(worktreeDir), testProfile);
-  } catch {
-    return { success: false, stage: 'tests', reasons: ['test_runner_failed'], apply: applied, exitCode: 1, safety };
+  } catch (error) {
+    const timedOut = error?.code === 'ETIMEDOUT' || error?.signal === 'SIGTERM';
+    return {
+      success: false,
+      stage: 'tests',
+      reasons: [timedOut ? 'tests_timed_out' : 'test_runner_failed'],
+      testProfile,
+      testExitCode: 1,
+      timedOut,
+      apply: applied,
+      exitCode: 1,
+      safety
+    };
   }
   safety.testsExecuted = true;
   const passed = tests?.exitCode === 0 && tests?.timedOut !== true;
