@@ -83,3 +83,30 @@ test('adjusts category priorities from repeated outcomes and never exceeds bound
   assert.equal(security.recommendedPriority, 0);
   assert.equal(tests.confidence, 'usable');
 });
+
+import { runLearningCli } from './cli.mjs';
+
+test('CLI records structured outcomes and emits bounded recommendations', () => {
+  const root = tempRoot();
+  try {
+    const recorded = runLearningCli([
+      'record', 'broker-1', 'tests', 'success', 'tests_passed', 'ci', 'true'
+    ], root);
+    assert.equal(recorded.recorded, true);
+    const report = runLearningCli(['recommend'], root);
+    assert.equal(report.recordCount, 1);
+    assert.equal(report.recommendations.find(item => item.category === 'tests').confidence, 'low');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('CLI rejects arbitrary free-form or malformed commands', () => {
+  const root = tempRoot();
+  try {
+    assert.throws(() => runLearningCli(['record', 'broker-1', 'tests', 'success', 'tests_passed', 'ci', 'true', 'secret'], root));
+    assert.throws(() => runLearningCli(['record', 'broker-1', 'tests', 'success', 'tests_passed', 'ci', 'maybe'], root));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
