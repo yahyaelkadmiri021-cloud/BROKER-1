@@ -22,7 +22,7 @@ jobs:
       BROKER_BACKUP_INTERVAL_MS: "60000"
       BROKER_BACKUP_RETRY_INTERVAL_MS: "10000"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Verify private deployment port bindings
         shell: bash
         run: |
