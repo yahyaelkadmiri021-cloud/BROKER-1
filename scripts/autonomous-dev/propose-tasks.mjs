@@ -33,11 +33,9 @@ export function buildTaskProposals(report, { rootDir = process.cwd(), project = 
   }
   const store = createLearningStore({ rootDir });
   const memory = store.readMemory();
-  const candidates = Object.entries(RULES).map(([rule, definition]) => ({
-    rule, category: definition.category, basePriority: definition.basePriority
-  }));
-  const learned = recommendPriorities(candidates, memory.records, { project });
-  const learnedByRule = new Map(learned.map(item => [item.category, item]));
+  const categories = [...new Set(Object.values(RULES).map(definition => definition.category))];
+  const learned = recommendPriorities(categories.map(category => ({ category, basePriority: 50 })), memory.records, { project });
+  const learnedByCategory = new Map(learned.map(item => [item.category, item]));
   const proposals = [];
   const seen = new Set();
   for (const finding of report.findings) {
@@ -48,12 +46,12 @@ export function buildTaskProposals(report, { rootDir = process.cwd(), project = 
     const key = finding.rule + '\0' + file;
     if (seen.has(key)) continue;
     seen.add(key);
-    const learning = learnedByRule.get(rule.category);
+    const learning = learnedByCategory.get(rule.category);
     proposals.push({
       id: stableId(finding.rule, file),
       status: 'proposed',
       priority: rule.priority,
-      priorityScore: learning.recommendedPriority,
+      priorityScore: Math.max(0, Math.min(100, rule.basePriority + learning.learnedAdjustment)),
       category: rule.category,
       title: rule.title,
       evidence: { rule: finding.rule, path: file },
