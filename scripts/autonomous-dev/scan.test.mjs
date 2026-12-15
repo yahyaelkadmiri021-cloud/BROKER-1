@@ -63,3 +63,12 @@ test('flags nested environment files but permits .env.example', () => {
     assert.deepEqual(scanRepository(root).findings, [{ rule: 'environment_file_present', path: 'apps/api/.env.production' }]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('does not inventory private development learning memory', () => {
+  const root = fixture();
+  try {
+    fs.mkdirSync(path.join(root, '.broker-dev'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.broker-dev', 'learning.jsonl'), JSON.stringify({ private: 'memory' }));
+    assert.equal(scanRepository(root).fileCount, 0);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
