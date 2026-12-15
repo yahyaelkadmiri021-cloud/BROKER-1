@@ -44,3 +44,66 @@ test('falls back to the immediate peer when the forwarded value is malformed', (
     trustedProxyIps: parseTrustedProxyIps('203.0.113.10')
   }), '203.0.113.10');
 });
+
+
+import { createApiServer } from '../src/server.js';
+import { createStore } from '../src/store.js';
+
+test('refuses trusted-proxy mode without an explicit proxy IP allowlist', () => {
+  const store = createStore();
+  try {
+    assert.throws(() => createApiServer({
+      store,
+      trustProxy: true,
+      trustedProxyIpList: ''
+    }), /BROKER_TRUST_PROXY requires BROKER_TRUSTED_PROXY_IPS/);
+  } finally {
+    store.close();
+  }
+});
+
+test('untrusted direct clients cannot evade registration throttling with forwarded headers', async (t) => {
+  const store = createStore();
+  const server = createApiServer({
+    store,
+    requireAuth: true,
+    authSecret: 'trusted-proxy-integration-test-secret-at-least-32',
+    trustProxy: true,
+    trustedProxyIpList: '203.0.113.10'
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    store.close();
+  });
+
+  const base = 'http://127.0.0.1:' + server.address().port;
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const response = await fetch(base + '/api/v1/auth/register', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-forwarded-for': '198.51.100.' + attempt
+      },
+      body: JSON.stringify({
+        email: 'untrusted-proxy-' + attempt + '@example.test',
+        password: 'strong-proxy-test-password-123'
+      })
+    });
+    assert.equal(response.status, 201);
+  }
+
+  const sixth = await fetch(base + '/api/v1/auth/register', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-forwarded-for': '203.0.113.99'
+    },
+    body: JSON.stringify({
+      email: 'untrusted-proxy-six@example.test',
+      password: 'strong-proxy-test-password-123'
+    })
+  });
+  assert.equal(sixth.status, 429);
+  assert.equal((await sixth.json()).error, 'rate_limit_exceeded');
+});
