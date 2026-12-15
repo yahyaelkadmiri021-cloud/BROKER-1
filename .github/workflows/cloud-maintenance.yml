@@ -7,7 +7,7 @@ on:
 
 permissions:
   contents: read
-  actions: write # Required only to persist the small, branch-scoped learning cache.
+  actions: read
 
 concurrency:
   group: broker-cloud-maintenance
