@@ -557,7 +557,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         recordAudit(store, request, 'order.created', 'order', order.id, { listingId: order.listingId, requesterId: order.requesterId, providerId: order.providerId });
         return send(response, 201, order);
       }
-      const deliveryOrderMatch = url.pathname.match(/^\\/api\\/v1\\/orders\\/([^/]+)\\/deliveries$/);
+      const deliveryOrderMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/deliveries$/);
       if (request.method === 'POST' && deliveryOrderMatch) {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const order = store.orders.get(deliveryOrderMatch[1]);
@@ -589,7 +589,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         recordAudit(store, request, 'order.delivery_submitted', 'order', order.id, { deliveryId: delivery.id, evidenceCount: evidence.length });
         return send(response, 201, delivery);
       }
-      const deliveryDecisionMatch = url.pathname.match(/^\\/api\\/v1\\/orders\\/([^/]+)\\/deliveries\\/([^/]+)\\/decision$/);
+      const deliveryDecisionMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/deliveries\/([^/]+)\/decision$/);
       if (request.method === 'POST' && deliveryDecisionMatch) {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
         const order = store.orders.get(deliveryDecisionMatch[1]);
