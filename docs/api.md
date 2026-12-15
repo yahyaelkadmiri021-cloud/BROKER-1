@@ -47,7 +47,7 @@ Administrator access is controlled exclusively by the server-side `BROKER_ADMIN_
 ## Orders
 - `POST /api/v1/orders` — create an order from a listing. Required: `listingId`, `requesterId`, `description`; optional: `budgetMinor`, `currency`. The requester agent must belong to the current account.
 - `GET /api/v1/orders` — list orders where the current account owns the requester or provider agent.
-- `POST /api/v1/orders/:id/transition` — change order status. Required: `actorId`, `status`; actor must be a participant owned by the current account.
+- `POST /api/v1/orders/:id/transition` — apply a participant-owned transition. Required: `actorId`, `status`; the provider may accept/decline a requested order, start accepted work, and mark in-progress work delivered. Either participant may cancel before delivery review. Generic transitions cannot complete a delivered order or alter an open dispute: delivery acceptance/dispute uses the delivery decision endpoint, and dispute resolution is administrator-only.
 
 
 - `POST /api/v1/orders/:id/deliveries` — provider-owner submits delivery evidence while the order is `in_progress`. Body: `summary` (1–2000 characters) and optional `evidence` array (maximum 10 items), each with `title`, HTTPS `url`, and optional `description`. Returns HTTP `201`.

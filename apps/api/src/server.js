@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { createAgent, findAgents, findSuppliers, createListing, searchListings, createOrder, transitionOrder, calculateCommission, createTask, assignTask, transitionTask } from '../../../packages/core/src/index.js';
+import { createAgent, findAgents, findSuppliers, createListing, searchListings, createOrder, transitionOrder, canActorTransitionOrder, calculateCommission, createTask, assignTask, transitionTask } from '../../../packages/core/src/index.js';
 import { createStore } from './store.js';
 import { normalizeEmail, hashPassword, verifyPassword, issueToken, verifyToken } from './auth.js';
 import { createConfiguredAiRouter, createConfiguredTaskRunner } from './ai-provider-config.js';
@@ -697,6 +697,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!order) return send(response, 404, { error: 'order_not_found' });
         const actor = store.agents.get(body.actorId);
         if (!actor || ![order.requesterId, order.providerId].includes(actor.id) || (request.user && actor.ownerId !== request.user.id)) return send(response, 403, { error: 'actor_not_authorized' });
+        if (!canActorTransitionOrder(order, body.status, actor.id)) return send(response, 409, { error: 'invalid_order_transition' });
         let updated;
         try {
           updated = store.transitionOrderAtomically
