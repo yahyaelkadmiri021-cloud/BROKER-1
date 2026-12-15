@@ -71,7 +71,7 @@ async function readJson(request) {
   }
   return raw ? JSON.parse(raw) : {};
 }
-export function toPublicAgent(agent) {
+export function toPublicAgent(agent, { includeOwnerId = false } = {}) {
   const {
     ownerId,
     verificationReason,
@@ -81,14 +81,15 @@ export function toPublicAgent(agent) {
     supplierProfile,
     ...publicAgent
   } = agent;
-  if (!supplierProfile) return publicAgent;
+  const withOwner = includeOwnerId ? { ...publicAgent, ownerId } : publicAgent;
+  if (!supplierProfile) return withOwner;
   const {
     verificationRequestedAt: supplierVerificationRequestedAt,
     verificationReviewedAt: supplierVerificationReviewedAt,
     verificationReviewedBy: supplierVerificationReviewedBy,
     ...publicSupplierProfile
   } = supplierProfile;
-  return { ...publicAgent, supplierProfile: publicSupplierProfile };
+  return { ...withOwner, supplierProfile: publicSupplierProfile };
 }
 export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, ownerUserIds = process.env.BROKER_OWNER_USER_IDS ?? '', adminUserIds = process.env.BROKER_ADMIN_USER_IDS ?? '', modelRunner = createConfiguredTaskRunner(), aiRouter = createConfiguredAiRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
   const configuredOwnerUserIds = new Set(String(ownerUserIds).split(',').map((value) => value.trim()).filter(Boolean));
@@ -145,13 +146,13 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 200, { user: { id: user.id, email: user.email, role: roleForUser(user) }, token: issueToken(user, authSecret) });
       }
       const publicMarketplaceRead = request.method === 'GET' && (url.pathname === '/api/v1/agents' || url.pathname === '/api/v1/suppliers' || /^\/api\/v1\/agents\/[^/]+\/reputation$/.test(url.pathname));
-      if (requireAuth && url.pathname.startsWith('/api/v1/') && !publicMarketplaceRead) {
+      if (requireAuth && url.pathname.startsWith('/api/v1/')) {
         const header = request.headers.authorization ?? '';
         const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-        const claims = verifyToken(token, authSecret);
+        const claims = token ? verifyToken(token, authSecret) : null;
         const user = claims ? store.users.get(claims.sub) : null;
-        if (!user) return send(response, 401, { error: 'authentication_required' });
-        request.user = { ...user, role: roleForUser(user) };
+        if (user) request.user = { ...user, role: roleForUser(user) };
+        else if (!publicMarketplaceRead) return send(response, 401, { error: 'authentication_required' });
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/auth/me') {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
@@ -284,7 +285,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           category: url.searchParams.get('category') ?? undefined,
           currency: url.searchParams.get('currency') ?? undefined
         });
-        return send(response, 200, suppliers.map(toPublicAgent));
+        return send(response, 200, suppliers.map((agent) => toPublicAgent(agent, { includeOwnerId: request.user?.id === agent.ownerId })));
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/suppliers') {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
@@ -427,7 +428,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const enriched = agents.map((agent) => {
           const reviews = [...store.reviews.values()].filter((item) => item.providerAgentId === agent.id && item.status === 'published');
           const completedOrders = [...store.orders.values()].filter((order) => order.providerId === agent.id && order.status === 'completed').length;
-          return { ...toPublicAgent(agent), reputation: {
+          return { ...toPublicAgent(agent, { includeOwnerId: request.user?.id === agent.ownerId }), reputation: {
             identityStatus: agent.verificationStatus ?? 'unverified', completedOrders, reviewCount: reviews.length,
             averageScore: reviews.length ? Math.round((reviews.reduce((sum, item) => sum + item.score, 0) / reviews.length) * 100) / 100 : null
           }};
