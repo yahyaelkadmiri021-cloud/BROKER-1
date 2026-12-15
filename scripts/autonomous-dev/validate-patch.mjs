@@ -50,7 +50,7 @@ export function validatePatch(diff, limits = {}) {
   if (blocks.length !== files.length) reasons.push('malformed_git_diff_headers');
   for (let index = 0; index < Math.min(blocks.length, files.length); index += 1) {
     const oldLine = blocks[index].match(/^--- (.+)$/m)?.[1];
-    const newLine = blocks[index].match(/^\\+\\+\\+ (.+)$/m)?.[1];
+    const newLine = blocks[index].match(/^\+\+\+ (.+)$/m)?.[1];
     const expectedOld = `a/${files[index].oldPath}`;
     const expectedNew = `b/${files[index].newPath}`;
     if (!oldLine || !newLine ||
