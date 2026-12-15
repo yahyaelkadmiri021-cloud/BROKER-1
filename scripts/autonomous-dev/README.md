@@ -80,3 +80,16 @@ node scripts/autonomous-dev/apply-approved-task-patch.mjs <repo-dir> <worktree-d
 The CLI checks the proposal ID, scanner rule, normalized evidence path, pending status, human-review flags, exact patch SHA-256, reviewer field, and approval expiry before it invokes the isolated worktree runner. A rejection exits with code `2` before Git worktree or branch creation; setup/input failures exit with code `1`.
 
 The CLI does not authenticate the reviewer identity: the reviewer field is metadata, not cryptographic proof. A trusted human approval process must create and protect approval records. Successful patches remain uncommitted in a separate worktree. The CLI never runs project code or tests, commits, pushes, merges, or deploys. Run the project test suite and conduct independent review before any separately authorized integration.
+
+
+## Approved task pipeline: apply, install, test
+
+For a proposal that has a trusted, task-bound human approval record for the exact patch digest, run:
+
+```bash
+node scripts/autonomous-dev/run-approved-task-pipeline.mjs <repo-dir> <worktree-dir> <new-branch> <base-ref> <patch.diff> <proposal.json> <approval.json> [all|api|core]
+```
+
+The pipeline validates task-bound approval and the exact patch digest, applies the patch in an isolated worktree, installs dependencies with lifecycle scripts disabled, then runs only one fixed test profile. The resulting worktree remains uncommitted whether tests pass or fail. A passing test run is evidence for independent review, not permission to commit, push, merge, or deploy.
+
+This is a manually invoked, approval-gated tool, not a continuously running cloud agent. Reviewer identity remains metadata rather than cryptographic proof; approval records must be created and protected by a trusted human process.
