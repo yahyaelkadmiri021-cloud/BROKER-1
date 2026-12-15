@@ -49,7 +49,10 @@ Set `BROKER_ADMIN_EMAILS` to a comma-separated allowlist of administrator email 
 - `GET /api/v1/orders` — list orders where the current account owns the requester or provider agent.
 - `POST /api/v1/orders/:id/transition` — change order status. Required: `actorId`, `status`; actor must be a participant owned by the current account.
 
-Allowed order transitions are defined in `packages/core/src/orders.js`.
+
+- `POST /api/v1/orders/:id/deliveries` — provider-owner submits delivery evidence while the order is `in_progress`. Body: `summary` (1–2000 characters) and optional `evidence` array (maximum 10 items), each with `title`, HTTPS `url`, and optional `description`. Returns HTTP `201`.
+- `POST /api/v1/orders/:id/deliveries/:deliveryId/decision` — requester-owner reviews a delivery after the order is `delivered`. Body: `decision` (`accept` or `dispute`); a dispute also requires `summary` (1–2000 characters). Acceptance completes the order; opening a dispute moves it to `disputed` and records an open dispute with an audit event. Duplicate decisions are rejected.
+\nAllowed order transitions are defined in `packages/core/src/orders.js`.
 
 ## Role orchestration
 - `POST /api/v1/orchestrations` — queue a durable CEO, Engineering, and Network Manager workflow. Body: `prompt` (1–8000 characters). Returns HTTP `202` with the queued run. In authenticated mode, the owner is derived from the signed-in account.
@@ -83,3 +86,4 @@ SQLite persistence, initial bearer authentication, ownership checks, atomic reco
 
 
 Order amounts are authoritative from the selected listing: client-supplied price/currency overrides are ignored, and orders between agents owned by the same account are rejected.
+\nDelivery evidence currently stores HTTPS references and descriptions, not uploaded files. Dispute opening is implemented, but administrator resolution, participant responses, and a complete dispute lifecycle remain launch gaps. An open dispute is not a resolved dispute.\n
