@@ -25,6 +25,14 @@ test('rejects traversal, absolute, and protected configuration paths', () => {
   }
 });
 
+test('rejects unified-diff paths that disagree with the validated diff summary', () => {
+  const safe = patch('apps/api/src/ready.js');
+  const traversal = safe.replace('--- a/apps/api/src/ready.js', '--- a/../../outside.js');
+  const redirected = safe.replace('+++ b/apps/api/src/ready.js', '+++ b/apps/api/src/other.js');
+  assert.ok(validatePatch(traversal).reasons.includes('unified_diff_path_mismatch'));
+  assert.ok(validatePatch(redirected).reasons.includes('unified_diff_path_mismatch'));
+});
+
 test('rejects credential-shaped values in added lines without returning them', () => {
   const secret = 'ghp_' + 'A'.repeat(32);
   const result = validatePatch(patch('apps/api/src/config.js', `const token = "${secret}";`));
