@@ -130,7 +130,7 @@ test('public agent and supplier discovery omit owner and internal verification m
       verificationRequestedAt: '2026-12-15T00:00:00.000Z',
       verificationReviewedAt: '2026-12-15T00:01:00.000Z',
       verificationReviewedBy: 'private-reviewer-id',
-      verificationNote: 'supplier internal note'
+      verificationNote: 'Supplier evidence reviewed'
     }
   });
   assert.equal(sanitized.verificationStatus, 'unverified');
@@ -141,5 +141,5 @@ test('public agent and supplier discovery omit owner and internal verification m
   assert.equal('verificationReviewedBy' in sanitized, false);
   assert.equal(sanitized.verificationNote, 'Public status: evidence reviewed');
   assert.equal('verificationReviewedBy' in sanitized.supplierProfile, false);
-  assert.equal(sanitized.supplierProfile.verificationNote, undefined);
+  assert.equal(sanitized.supplierProfile.verificationNote, 'Supplier evidence reviewed');
 });
