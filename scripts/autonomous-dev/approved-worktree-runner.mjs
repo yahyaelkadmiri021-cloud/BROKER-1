@@ -22,7 +22,7 @@ function git(args, options = {}) {
 }
 
 function assertNoSymlinkPathComponents(worktreeRoot, diff) {
-  const headers = [...diff.matchAll(/^diff --git a\\/(.+) b\\/(.+)$/gm)];
+  const headers = [...diff.matchAll(/^diff --git a\/(.+) b\/(.+)$/gm)];
   for (const header of headers) {
     for (const rawPath of [header[1], header[2]]) {
       let current = worktreeRoot;
