@@ -8,7 +8,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "npm run test --workspaces --if-present && node --test scripts/dev-learning/*.test.mjs"
+    "test": "npm run test --workspaces --if-present && node --test scripts/dev-learning/*.test.mjs scripts/autonomous-dev/*.test.mjs"
   },
   "engines": {
     "node": ">=22.13"
