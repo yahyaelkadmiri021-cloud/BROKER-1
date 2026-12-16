@@ -649,7 +649,6 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (!order) return send(response, 404, { error: 'order_not_found' });
         const provider = store.agents.get(order.providerId);
         if (!provider || provider.ownerId !== request.user.id) return send(response, 403, { error: 'provider_not_owned_by_user' });
-        if (order.status !== 'in_progress') return send(response, 409, { error: 'delivery_requires_in_progress_order' });
         const body = await readJson(request);
         const summary = typeof body.summary === 'string' ? body.summary.trim() : '';
         const rawEvidence = body.evidence === undefined ? [] : body.evidence;
@@ -670,7 +669,16 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         }
         const at = new Date().toISOString();
         const delivery = { id: randomUUID(), summary, evidence, submittedBy: request.user.id, submittedAt: at, status: 'pending_review' };
-        store.orders.set(order.id, { ...order, deliverySubmissions: [...(order.deliverySubmissions ?? []), delivery], updatedAt: at });
+        try {
+          store.appendDeliveryAtomically(order.id, provider.id, delivery, at);
+        } catch (error) {
+          if (error.code === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
+          if (error.code === 'actor_not_authorized') return send(response, 403, { error: 'provider_not_owned_by_user' });
+          if (error.code === 'order_not_in_progress') return send(response, 409, { error: 'delivery_requires_in_progress_order' });
+          if (error.code === 'delivery_limit_reached') return send(response, 409, { error: 'delivery_submission_limit_reached' });
+          if (error.code === 'delivery_exists') return send(response, 409, { error: 'delivery_already_exists' });
+          throw error;
+        }
         recordAudit(store, request, 'order.delivery_submitted', 'order', order.id, { deliveryId: delivery.id, evidenceCount: evidence.length });
         return send(response, 201, delivery);
       }
