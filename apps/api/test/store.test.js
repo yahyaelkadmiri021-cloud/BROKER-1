@@ -516,6 +516,7 @@ test('SQLite delivery submissions serialize concurrent writers and reject stale 
     (event) => event.type === 'order.delivery_submitted'
   ).length, 2);
 
+  first.refresh('orders');
   first.orders.set('order-atomic-delivery', {
     ...first.orders.get('order-atomic-delivery'), status: 'delivered'
   });
