@@ -90,9 +90,9 @@ The task apply/install/test pipeline requires both task-bound approval metadata 
 - The operator supplies a trusted public-key map through BROKER_APPROVAL_PUBLIC_KEYS_JSON. The map is external runtime configuration; do not commit it or accept it from a task payload.
 - Example shape (replace the placeholder with a real Ed25519 public key; JSON \n escapes become PEM newlines after parsing):
 
-  \`\`\`sh
+  ```sh
   export BROKER_APPROVAL_PUBLIC_KEYS_JSON='{"owner-key-1":"-----BEGIN PUBLIC KEY-----\nREPLACE_WITH_BASE64_DER\n-----END PUBLIC KEY-----\n"}'
-  \`\`\`
+  ```
 
 - The corresponding private key must remain outside the repository and outside agent-controlled environments. The operator must independently bind each key ID to the intended human reviewer.
 - A signature proves possession of a private key, not a person's legal identity. A public key must be provisioned through a trusted out-of-band process before the pipeline can run.
@@ -102,8 +102,8 @@ The task apply/install/test pipeline requires both task-bound approval metadata 
 
 Run the integrated pipeline with:
 
-\`\`\`sh
+```sh
 node scripts/autonomous-dev/run-approved-task-pipeline.mjs <repo-dir> <worktree-dir> <branch> <base-ref> <patch.diff> <proposal.json> <approval.json> [all|api|core]
-\`\`\`
+```
 
 This is an approval-gated development primitive, not a continuously hosted agent. CI verifies the code; a trusted operator must still review the resulting worktree and PR before any merge or deployment.
