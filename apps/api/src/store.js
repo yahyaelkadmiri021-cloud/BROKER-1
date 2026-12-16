@@ -105,6 +105,29 @@ export function createStore({ dbPath = null } = {}) {
       memory.orders.set(orderId, updated);
       return updated;
     };
+    memory.appendDeliveryAtomically = (orderId, providerAgentId, delivery, at = new Date().toISOString()) => {
+      const order = memory.orders.get(orderId);
+      if (!order) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
+      if (order.providerId !== providerAgentId) {
+        const error = new Error('provider is not authorized'); error.code = 'actor_not_authorized'; throw error;
+      }
+      if (order.status !== 'in_progress') {
+        const error = new Error('delivery submission requires an in-progress order'); error.code = 'order_not_in_progress'; throw error;
+      }
+      const submissions = order.deliverySubmissions ?? [];
+      if (submissions.length >= 20) { const error = new Error('delivery submission limit reached'); error.code = 'delivery_limit_reached'; throw error; }
+      if (submissions.some((item) => item.id === delivery.id)) {
+        const error = new Error('delivery already exists'); error.code = 'delivery_exists'; throw error;
+      }
+      const updated = {
+        ...order,
+        deliverySubmissions: [...submissions, delivery],
+        updatedAt: at,
+        events: [...(order.events ?? []), { type: 'order.delivery_submitted', deliveryId: delivery.id, actorId: providerAgentId, at }]
+      };
+      memory.orders.set(orderId, updated);
+      return updated;
+    };
     memory.decideDeliveryAtomically = (orderId, deliveryId, decision, requesterAgentId, requesterUserId, summary, disputeId, at = new Date().toISOString()) => {
       const order = memory.orders.get(orderId);
       if (!order) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
@@ -632,6 +655,39 @@ export function createStore({ dbPath = null } = {}) {
           type: 'order.dispute_response_added', responseId: response.id,
           actorId: response.authorId, participantRole: response.participantRole, at
         }]
+      };
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
+        .run(JSON.stringify(updated), at, orderId);
+      database.exec('COMMIT');
+      Map.prototype.set.call(store.orders, orderId, updated);
+      return updated;
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
+  store.appendDeliveryAtomically = (orderId, providerAgentId, delivery, at = new Date().toISOString()) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
+      if (!row) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
+      const order = JSON.parse(row.value);
+      if (order.providerId !== providerAgentId) {
+        const error = new Error('provider is not authorized'); error.code = 'actor_not_authorized'; throw error;
+      }
+      if (order.status !== 'in_progress') {
+        const error = new Error('delivery submission requires an in-progress order'); error.code = 'order_not_in_progress'; throw error;
+      }
+      const submissions = order.deliverySubmissions ?? [];
+      if (submissions.length >= 20) { const error = new Error('delivery submission limit reached'); error.code = 'delivery_limit_reached'; throw error; }
+      if (submissions.some((item) => item.id === delivery.id)) {
+        const error = new Error('delivery already exists'); error.code = 'delivery_exists'; throw error;
+      }
+      const updated = {
+        ...order,
+        deliverySubmissions: [...submissions, delivery],
+        updatedAt: at,
+        events: [...(order.events ?? []), { type: 'order.delivery_submitted', deliveryId: delivery.id, actorId: providerAgentId, at }]
       };
       database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
         .run(JSON.stringify(updated), at, orderId);
