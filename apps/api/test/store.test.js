@@ -453,3 +453,36 @@ test('commits delivery review and dispute creation atomically in SQLite', async 
   assert.equal(persisted.deliverySubmissions[0].status, 'disputed');
   assert.equal(persisted.dispute.status, 'open');
 });
+
+
+test('delivery submission commits atomically to persistent SQLite storage', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-atomic-delivery-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  first.orders.set('order-delivery-1', {
+    id: 'order-delivery-1',
+    requesterId: 'buyer-agent',
+    providerId: 'seller-agent',
+    status: 'in_progress',
+    deliverySubmissions: [],
+    events: []
+  });
+
+  const delivery = {
+    id: 'delivery-persisted-1',
+    summary: 'Persistent delivery',
+    evidence: [],
+    submittedBy: 'seller-user',
+    submittedAt: '2026-12-16T12:00:00.000Z',
+    status: 'pending_review'
+  };
+  const updated = first.appendDeliveryAtomically('order-delivery-1', 'seller-agent', delivery, delivery.submittedAt);
+  assert.equal(updated.deliverySubmissions.length, 1);
+  first.close();
+
+  const reopened = createStore({ dbPath });
+  t.after(() => reopened.close());
+  assert.equal(reopened.orders.get('order-delivery-1').deliverySubmissions[0].id, delivery.id);
+  assert.equal(reopened.orders.get('order-delivery-1').events.at(-1).type, 'order.delivery_submitted');
+});
