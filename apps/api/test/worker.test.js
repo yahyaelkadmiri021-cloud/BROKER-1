@@ -250,3 +250,31 @@ test('a fresh worker runtime recovers and completes a task after the previous ru
     (event) => event.type === 'task.recovered_after_worker_lease_expiry'
   ));
 });
+
+
+test('worker reopens a task when its assigned agent is missing or inactive', async (t) => {
+  const store = await makeStore(t);
+  addTask(store);
+  store.agents.set('agent-1', {
+    ...store.agents.get('agent-1'),
+    status: 'inactive'
+  });
+
+  const outcomes = await runAssignedTasks(store, async () => {
+    assert.fail('model runner must not execute for an inactive agent');
+  }, 'worker-unavailable-agent');
+
+  assert.deepEqual(outcomes, [{
+    taskId: 'task-1',
+    status: 'reopened',
+    reason: 'assigned_agent_unavailable'
+  }]);
+  const reopened = store.tasks.get('task-1');
+  assert.equal(reopened.status, 'open');
+  assert.equal(reopened.assignedTo, null);
+  assert.equal(reopened.nextAttemptAt, undefined);
+  assert.ok(reopened.events.some((event) => event.type === 'task.agent_unavailable'));
+  assert.ok([...store.audit.values()].some((event) =>
+    event.action === 'task.agent_unavailable' && event.entityId === 'task-1'
+  ));
+});
