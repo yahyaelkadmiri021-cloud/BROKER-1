@@ -196,3 +196,23 @@ test('delivery endpoints require authentication and correct buyer ownership', as
   const wrongBuyer = await post('/api/v1/orders/order-1/deliveries', 'outsider', { summary: 'Attempt' });
   assert.equal(wrongBuyer.status, 403);
 });
+
+
+test('delivery submissions are capped and reject stale order state atomically', async (t) => {
+  const { store } = await fixture(t);
+  const order = store.orders.get('order-1');
+  const delivery = {
+    id: 'delivery-atomic-1', summary: 'Completed work', evidence: [],
+    submittedBy: 'seller', submittedAt: new Date().toISOString(), status: 'pending_review'
+  };
+  const inserted = store.appendDeliveryAtomically(order.id, 'seller-agent', delivery);
+  assert.equal(inserted.deliverySubmissions.length, 1);
+  assert.equal(inserted.events.at(-1).type, 'order.delivery_submitted');
+
+  store.orders.set(order.id, { ...inserted, status: 'delivered' });
+  assert.throws(
+    () => store.appendDeliveryAtomically(order.id, 'seller-agent', { ...delivery, id: 'delivery-atomic-2' }),
+    (error) => error.code === 'order_not_in_progress'
+  );
+  assert.equal(store.orders.get(order.id).deliverySubmissions.length, 1);
+});

@@ -453,3 +453,85 @@ test('commits delivery review and dispute creation atomically in SQLite', async 
   assert.equal(persisted.deliverySubmissions[0].status, 'disputed');
   assert.equal(persisted.dispute.status, 'open');
 });
+
+
+test('delivery submission commits atomically to persistent SQLite storage', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-atomic-delivery-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  first.orders.set('order-delivery-1', {
+    id: 'order-delivery-1',
+    requesterId: 'buyer-agent',
+    providerId: 'seller-agent',
+    status: 'in_progress',
+    deliverySubmissions: [],
+    events: []
+  });
+
+  const delivery = {
+    id: 'delivery-persisted-1',
+    summary: 'Persistent delivery',
+    evidence: [],
+    submittedBy: 'seller-user',
+    submittedAt: '2026-12-16T12:00:00.000Z',
+    status: 'pending_review'
+  };
+  const updated = first.appendDeliveryAtomically('order-delivery-1', 'seller-agent', delivery, delivery.submittedAt);
+  assert.equal(updated.deliverySubmissions.length, 1);
+  first.close();
+
+  const reopened = createStore({ dbPath });
+  t.after(() => reopened.close());
+  assert.equal(reopened.orders.get('order-delivery-1').deliverySubmissions[0].id, delivery.id);
+  assert.equal(reopened.orders.get('order-delivery-1').events.at(-1).type, 'order.delivery_submitted');
+});
+
+
+test('SQLite delivery submissions serialize concurrent writers and reject stale cached order state', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-atomic-delivery-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const first = createStore({ dbPath });
+  const second = createStore({ dbPath });
+  let storesClosed = false;
+  t.after(() => { if (!storesClosed) { first.close(); second.close(); } });
+
+  first.orders.set('order-atomic-delivery', {
+    id: 'order-atomic-delivery', requesterId: 'buyer-agent', providerId: 'seller-agent',
+    status: 'in_progress', events: [], deliverySubmissions: []
+  });
+  second.refresh('orders');
+
+  first.appendDeliveryAtomically('order-atomic-delivery', 'seller-agent', {
+    id: 'delivery-1', summary: 'First delivery', evidence: [], status: 'pending_review'
+  }, '2026-12-16T12:00:00.000Z');
+  second.appendDeliveryAtomically('order-atomic-delivery', 'seller-agent', {
+    id: 'delivery-2', summary: 'Second delivery', evidence: [], status: 'pending_review'
+  }, '2026-12-16T12:01:00.000Z');
+
+  second.refresh('orders');
+  assert.equal(second.orders.get('order-atomic-delivery').deliverySubmissions.length, 2);
+  assert.equal(second.orders.get('order-atomic-delivery').events.filter(
+    (event) => event.type === 'order.delivery_submitted'
+  ).length, 2);
+
+  first.refresh('orders');
+  first.orders.set('order-atomic-delivery', {
+    ...first.orders.get('order-atomic-delivery'), status: 'delivered'
+  });
+  assert.throws(
+    () => second.appendDeliveryAtomically('order-atomic-delivery', 'seller-agent', {
+      id: 'delivery-3', summary: 'Stale write', evidence: [], status: 'pending_review'
+    }),
+    (error) => error.code === 'order_not_in_progress'
+  );
+
+  first.close();
+  second.close();
+  storesClosed = true;
+  const reopened = createStore({ dbPath });
+  t.after(() => reopened.close());
+  assert.equal(reopened.orders.get('order-atomic-delivery').status, 'delivered');
+  assert.equal(reopened.orders.get('order-atomic-delivery').deliverySubmissions.length, 2);
+});
