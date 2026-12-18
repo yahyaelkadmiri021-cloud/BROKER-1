@@ -124,10 +124,11 @@ export function createStore({ dbPath = null } = {}) {
       memory.orders.set(orderId, updated);
       return updated;
     };
-    memory.appendDeliveryAtomically = (orderId, providerAgentId, delivery, at = new Date().toISOString()) => {
+    memory.appendDeliveryAtomically = (orderId, providerAgentId, providerOwnerId, delivery, at = new Date().toISOString()) => {
       const order = memory.orders.get(orderId);
       if (!order) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
-      if (order.providerId !== providerAgentId) {
+      const provider = memory.agents.get(providerAgentId);
+      if (order.providerId !== providerAgentId || provider?.ownerId !== providerOwnerId || delivery.submittedBy !== providerOwnerId) {
         const error = new Error('provider is not authorized'); error.code = 'actor_not_authorized'; throw error;
       }
       if (order.status !== 'in_progress') {
@@ -719,13 +720,15 @@ export function createStore({ dbPath = null } = {}) {
       throw error;
     }
   };
-  store.appendDeliveryAtomically = (orderId, providerAgentId, delivery, at = new Date().toISOString()) => {
+  store.appendDeliveryAtomically = (orderId, providerAgentId, providerOwnerId, delivery, at = new Date().toISOString()) => {
     database.exec('BEGIN IMMEDIATE');
     try {
       const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
       if (!row) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
       const order = JSON.parse(row.value);
-      if (order.providerId !== providerAgentId) {
+      const providerRow = database.prepare("SELECT value FROM records WHERE collection = 'agents' AND id = ?").get(providerAgentId);
+      const provider = providerRow ? JSON.parse(providerRow.value) : null;
+      if (order.providerId !== providerAgentId || provider?.ownerId !== providerOwnerId || delivery.submittedBy !== providerOwnerId) {
         const error = new Error('provider is not authorized'); error.code = 'actor_not_authorized'; throw error;
       }
       if (order.status !== 'in_progress') {

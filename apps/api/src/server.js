@@ -825,7 +825,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const at = new Date().toISOString();
         const delivery = { id: randomUUID(), summary, evidence, submittedBy: request.user.id, submittedAt: at, status: 'pending_review' };
         try {
-          store.appendDeliveryAtomically(order.id, provider.id, delivery, at);
+          store.appendDeliveryAtomically(order.id, provider.id, request.user.id, delivery, at);
         } catch (error) {
           if (error.code === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
           if (error.code === 'actor_not_authorized') return send(response, 403, { error: 'provider_not_owned_by_user' });
