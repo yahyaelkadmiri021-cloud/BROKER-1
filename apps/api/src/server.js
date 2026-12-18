@@ -604,7 +604,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           availability: availability ?? undefined
         });
         const pagination = parsePagination(url);
-        if (pagination.error) return send(response, 400, { error: pagination.error, message: 'page must be 1–1000000 and limit must be 1–100.' });
+        if (pagination.error) return send(response, 400, { error: pagination.error, message: 'limit must be 1–100 and offset must be 0–1000000.' });
         return send(response, 200, pagination.requested ? paginateItems(listings, pagination) : listings);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/listings/compare') {
