@@ -159,6 +159,18 @@ export function createStore({ dbPath = null } = {}) {
       memory.orders.set(orderId, updated);
       return updated;
     };
+    memory.respondInquiryAtomically = (inquiryId, providerOwnerId, update, at = new Date().toISOString()) => {
+      const inquiry = memory.inquiries.get(inquiryId);
+      if (!inquiry || inquiry.providerOwnerId !== providerOwnerId) {
+        const error = new Error('provider is not authorized for this inquiry'); error.code = 'provider_not_authorized'; throw error;
+      }
+      if (inquiry.status !== 'submitted') {
+        const error = new Error('inquiry has already been answered'); error.code = 'inquiry_already_answered'; throw error;
+      }
+      const updated = { ...update, updatedAt: at };
+      memory.inquiries.set(inquiryId, updated);
+      return updated;
+    };
     memory.acceptQuoteAtomically = (inquiryId, order, ownerId, at = new Date().toISOString()) => {
       const inquiry = memory.inquiries.get(inquiryId);
       if (!inquiry || inquiry.status !== 'quoted' || inquiry.requesterOwnerId !== ownerId) {
@@ -734,6 +746,28 @@ export function createStore({ dbPath = null } = {}) {
         .run(JSON.stringify(updated), at, orderId);
       database.exec('COMMIT');
       Map.prototype.set.call(store.orders, orderId, updated);
+      return updated;
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  };
+  store.respondInquiryAtomically = (inquiryId, providerOwnerId, update, at = new Date().toISOString()) => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare("SELECT value FROM records WHERE collection = 'inquiries' AND id = ?").get(inquiryId);
+      const inquiry = row ? JSON.parse(row.value) : null;
+      if (!inquiry || inquiry.providerOwnerId !== providerOwnerId) {
+        const error = new Error('provider is not authorized for this inquiry'); error.code = 'provider_not_authorized'; throw error;
+      }
+      if (inquiry.status !== 'submitted') {
+        const error = new Error('inquiry has already been answered'); error.code = 'inquiry_already_answered'; throw error;
+      }
+      const updated = { ...update, updatedAt: at };
+      database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'inquiries' AND id = ?")
+        .run(JSON.stringify(updated), at, inquiryId);
+      database.exec('COMMIT');
+      Map.prototype.set.call(store.inquiries, inquiryId, updated);
       return updated;
     } catch (error) {
       try { database.exec('ROLLBACK'); } catch {}
