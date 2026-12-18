@@ -242,3 +242,54 @@ test('rejects invalid marketplace listing metadata', async (t) => {
   assert.equal(response.status, 422);
   assert.deepEqual(await response.json(), { error: 'invalid_request', message: 'availability must be available, limited, or unavailable' });
 });
+
+
+test('compares two to five published marketplace listings in requested order', async (t) => {
+  const base = await withServer(t);
+  const agentResponse = await fetch(\`${base}/api/v1/agents\`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'compare-provider', name: 'Compare Provider', ownerId: 'compare-owner' })
+  });
+  assert.equal(agentResponse.status, 201);
+
+  const ids = [];
+  for (const [title, priceMinor, availability] of [
+    ['Fast research', 3000, 'available'],
+    ['Deep research', 5000, 'limited']
+  ]) {
+    const response = await fetch(\`${base}/api/v1/listings\`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        providerId: 'compare-provider', title, description: title,
+        category: 'research', priceMinor, currency: 'USD',
+        capabilities: ['market-analysis'], availability
+      })
+    });
+    assert.equal(response.status, 201);
+    ids.push((await response.json()).id);
+  }
+
+  const response = await fetch(\`${base}/api/v1/listings/compare?ids=${ids.join(",")}\`);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.deepEqual(result.listings.map((item) => item.id), ids);
+  assert.deepEqual(result.listings.map((item) => item.priceMinor), [3000, 5000]);
+  assert.deepEqual(result.listings.map((item) => item.availability), ['available', 'limited']);
+  assert.deepEqual(result.listings[0].capabilities, ['market-analysis']);
+});
+
+test('rejects invalid listing comparison IDs and hides missing listings', async (t) => {
+  const base = await withServer(t);
+  const tooFew = await fetch(\`${base}/api/v1/listings/compare?ids=one\`);
+  assert.equal(tooFew.status, 400);
+  assert.deepEqual(await tooFew.json(), {
+    error: 'invalid_comparison_ids', message: 'Provide 2–5 unique listing IDs.'
+  });
+
+  const duplicates = await fetch(\`${base}/api/v1/listings/compare?ids=one,one\`);
+  assert.equal(duplicates.status, 400);
+
+  const missing = await fetch(\`${base}/api/v1/listings/compare?ids=one,two\`);
+  assert.equal(missing.status, 404);
+  assert.deepEqual(await missing.json(), { error: 'listing_not_found' });
+});
