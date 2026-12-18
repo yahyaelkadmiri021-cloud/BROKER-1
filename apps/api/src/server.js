@@ -488,9 +488,19 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           if (decision === 'respond' && inquiry.requestType !== 'cooperation') return send(response, 400, { error: 'response_not_supported_for_inquiry_type' });
           update = { ...inquiry, status: decision === 'decline' ? 'declined' : 'responded', responseMessage, respondedAt: at, updatedAt: at };
         }
-        store.inquiries.set(inquiry.id, update);
-        recordAudit(store, request, 'agent.inquiry_responded', 'agent_inquiry', inquiry.id, { status: update.status });
-        return send(response, 200, update);
+        let savedUpdate;
+        try {
+          savedUpdate = store.respondInquiryAtomically
+            ? store.respondInquiryAtomically(inquiry.id, request.user.id, update, at)
+            : null;
+        } catch (error) {
+          if (error.code === 'provider_not_authorized') return send(response, 403, { error: 'provider_not_owned_by_user' });
+          if (error.code === 'inquiry_already_answered') return send(response, 409, { error: 'inquiry_already_responded' });
+          throw error;
+        }
+        if (!savedUpdate) return send(response, 503, { error: 'atomic_inquiry_response_unavailable' });
+        recordAudit(store, request, 'agent.inquiry_responded', 'agent_inquiry', inquiry.id, { status: savedUpdate.status });
+        return send(response, 200, savedUpdate);
       }
       const inquiryAcceptMatch = url.pathname.match(/^\/api\/v1\/agent-inquiries\/([^/]+)\/accept$/);
       if (request.method === 'POST' && inquiryAcceptMatch) {
