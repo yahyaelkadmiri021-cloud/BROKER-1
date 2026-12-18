@@ -927,10 +927,12 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const runs = [...store.tasks.values()].filter((item) => item.kind === 'orchestration' && (!request.user ? true : item.ownerId === request.user.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         return send(response, 200, runs);
       }
-      const orchestrationTraceMatch = url.pathname.match(/^\\/api\\/v1\\/orchestrations\\/([^/]+)\\/traces$/);
-      if (request.method === 'GET' && orchestrationTraceMatch) {
+      const orchestrationTraceParts = url.pathname.split('/');
+      if (request.method === 'GET' && orchestrationTraceParts.length === 6 &&
+          orchestrationTraceParts[1] === 'api' && orchestrationTraceParts[2] === 'v1' &&
+          orchestrationTraceParts[3] === 'orchestrations' && orchestrationTraceParts[5] === 'traces') {
         store.refresh?.('tasks');
-        const run = store.tasks.get(orchestrationTraceMatch[1]);
+        const run = store.tasks.get(orchestrationTraceParts[4]);
         if (!run || run.kind !== 'orchestration' || (request.user && run.ownerId !== request.user.id)) {
           return send(response, 404, { error: 'orchestration_not_found' });
         }
