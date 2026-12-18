@@ -339,6 +339,55 @@ test('rejects orders for listings marked unavailable', async (t) => {
 });
 
 
+test('supplier discovery supports bounded deterministic pagination and preserves legacy responses', async (t) => {
+  const base = await withServer(t);
+  const supplierIds = ['supplier-zeta', 'supplier-alpha', 'supplier-delta', 'supplier-beta'];
+  for (const id of supplierIds) {
+    const response = await fetch(`${base}/api/v1/agents`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        id, name: id, ownerId: id,
+        supplierProfile: {
+          country: 'Morocco', countryCode: 'MA', type: 'manufacturer',
+          categories: ['textiles'], currencies: ['MAD', 'EUR'], status: 'published'
+        }
+      })
+    });
+    assert.equal(response.status, 201);
+  }
+
+  const first = await (await fetch(`${base}/api/v1/suppliers?country=MA&category=textiles&limit=2`)).json();
+  const second = await (await fetch(`${base}/api/v1/suppliers?country=MA&category=textiles&limit=2&offset=2`)).json();
+  assert.equal(first.pagination.limit, 2);
+  assert.equal(first.pagination.offset, 0);
+  assert.equal(first.pagination.total, 4);
+  assert.equal(first.items.length, 2);
+  assert.equal(second.items.length, 2);
+  assert.deepEqual(first.items.map((item) => item.id), ['supplier-alpha', 'supplier-beta']);
+  assert.deepEqual(second.items.map((item) => item.id), ['supplier-delta', 'supplier-zeta']);
+  assert.equal(first.pagination.hasNextPage, true);
+  assert.equal(first.pagination.nextOffset, 2);
+  assert.equal(second.pagination.hasPreviousPage, true);
+  assert.equal(second.pagination.hasNextPage, false);
+  assert.equal(second.pagination.nextOffset, null);
+
+  const legacy = await (await fetch(`${base}/api/v1/suppliers?country=MA`)).json();
+  assert.ok(Array.isArray(legacy));
+  assert.equal(legacy.length, 4);
+
+  const empty = await (await fetch(`${base}/api/v1/suppliers?limit=2&offset=20`)).json();
+  assert.equal(empty.items.length, 0);
+  assert.equal(empty.pagination.total, 4);
+
+  for (const query of ['?limit=0', '?limit=101', '?limit=1.5', '?offset=-1', '?offset=abc', '?offset=1000001']) {
+    const response = await fetch(`${base}/api/v1/suppliers${query}`);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), {
+      error: 'invalid_pagination', message: 'limit must be 1–100 and offset must be 0–1000000.'
+    });
+  }
+});
+
 test('agent and listing discovery support bounded limit/offset pagination without changing legacy responses', async (t) => {
   const base = await withServer(t);
   for (const id of ['page-provider', 'page-requester', 'page-agent-3', 'page-agent-4']) {
