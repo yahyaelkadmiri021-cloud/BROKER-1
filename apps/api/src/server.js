@@ -36,6 +36,7 @@ function parsePagination(url) {
 const ORCHESTRATION_TRACE_EVENTS = new Set([
   'orchestration.queued',
   'orchestration.worker_claimed',
+  'orchestration.worker_recovered',
   'orchestration.started',
   'orchestration.step_started',
   'orchestration.step_completed',
