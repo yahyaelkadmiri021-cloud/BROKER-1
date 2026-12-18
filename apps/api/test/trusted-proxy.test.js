@@ -106,3 +106,17 @@ test('untrusted direct clients cannot evade registration throttling with forward
   assert.equal(sixth.status, 429);
   assert.equal((await sixth.json()).error, 'rate_limit_exceeded');
 });
+
+test('ignores malformed trusted proxy configuration when proxy trust is disabled', () => {
+  const store = createStore();
+  try {
+    const server = createApiServer({
+      store,
+      trustProxy: false,
+      trustedProxyIpList: 'not-an-ip'
+    });
+    assert.equal(typeof server.listen, 'function');
+  } finally {
+    store.close();
+  }
+});
