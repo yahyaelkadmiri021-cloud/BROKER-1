@@ -94,6 +94,12 @@ export async function runAssignedTasks(store, modelRunner = createConfiguredTask
     started.maxAttempts = boundedInteger(task.maxAttempts ?? maxAttempts, maxAttempts, 1, MAX_ALLOWED_ATTEMPTS);
     delete started.nextAttemptAt;
     delete started.failure;
+    if (started.kind === 'orchestration') {
+      started.events = [...(started.events ?? []),
+        { type: 'orchestration.worker_claimed', attempt: started.attemptCount, at: started.updatedAt },
+        { type: 'orchestration.started', attempt: started.attemptCount, at: started.updatedAt }
+      ];
+    }
     store.tasks.set(started.id, started);
 
     const result = started.kind === 'orchestration'
@@ -135,7 +141,15 @@ export async function runAssignedTasks(store, modelRunner = createConfiguredTask
       error.cancelled = true;
       throw error;
     }
-    const completed = completion.task;
+    let completed = completion.task;
+    if (completed.kind === 'orchestration' &&
+        !(completed.events ?? []).some((event) => event.type === 'orchestration.completed')) {
+      completed = {
+        ...completed,
+        events: [...(completed.events ?? []), { type: 'orchestration.completed', attempt: started.attemptCount, at: completedAt }]
+      };
+      store.tasks.set(completed.id, completed);
+    }
     auditWorkerEvent(store, task.kind === 'orchestration' ? 'orchestration.completed' : 'task.completed', completed, { attemptCount: started.attemptCount });
     return [{ taskId: task.id, status: 'completed', attemptCount: started.attemptCount }];
   } catch (error) {
@@ -199,7 +213,15 @@ export async function runAssignedTasks(store, modelRunner = createConfiguredTask
         failure: { code, at },
         deadLettered: retryable && activeTask.attemptCount >= activeTask.maxAttempts
       };
-      if (failed.deadLettered) {
+      if (failed.kind === 'orchestration') {
+        failed.events = [...(failed.events ?? []), {
+          type: failed.deadLettered ? 'orchestration.dead_lettered' : 'orchestration.failed',
+          attempt: activeTask.attemptCount,
+          maxAttempts: activeTask.maxAttempts,
+          errorCode: code,
+          at
+        }];
+      } else if (failed.deadLettered) {
         failed.events = [...failed.events, { type: 'task.dead_lettered', attempt: activeTask.attemptCount, errorCode: code, at }];
       }
       store.tasks.set(failed.id, failed);
