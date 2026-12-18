@@ -19,6 +19,36 @@ const SECURITY_HEADERS = Object.freeze({
   'content-security-policy': "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'"
 });
 
+function parsePagination(url) {
+  const hasPagination = url.searchParams.has('page') || url.searchParams.has('limit');
+  if (!hasPagination) return { requested: false };
+  const rawPage = url.searchParams.get('page') ?? '1';
+  const rawLimit = url.searchParams.get('limit') ?? '20';
+  if (!/^\\d+$/.test(rawPage) || !/^\\d+$/.test(rawLimit)) return { error: 'invalid_pagination' };
+  const page = Number(rawPage);
+  const limit = Number(rawLimit);
+  if (!Number.isSafeInteger(page) || page < 1 || page > 1000000 ||
+      !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    return { error: 'invalid_pagination' };
+  }
+  return { requested: true, page, limit };
+}
+function paginateItems(items, pagination) {
+  const total = items.length;
+  const totalPages = Math.ceil(total / pagination.limit);
+  const start = (pagination.page - 1) * pagination.limit;
+  return {
+    items: items.slice(start, start + pagination.limit),
+    pagination: {
+      page: pagination.page,
+      limit: pagination.limit,
+      total,
+      totalPages,
+      hasNextPage: pagination.page < totalPages,
+      hasPreviousPage: pagination.page > 1 && total > 0
+    }
+  };
+}
 function send(response, status, body, extraHeaders = {}) {
   response.writeHead(status, {
     ...SECURITY_HEADERS,
@@ -432,7 +462,9 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
             averageScore: reviews.length ? Math.round((reviews.reduce((sum, item) => sum + item.score, 0) / reviews.length) * 100) / 100 : null
           }};
         });
-        return send(response, 200, enriched);
+        const pagination = parsePagination(url);
+        if (pagination.error) return send(response, 400, { error: pagination.error, message: 'page must be 1–1000000 and limit must be 1–100.' });
+        return send(response, 200, pagination.requested ? paginateItems(enriched, pagination) : enriched);
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/agent-inquiries') {
         const body = await readJson(request);
@@ -563,13 +595,16 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const max = url.searchParams.get('maxPriceMinor');
         const capability = url.searchParams.get('capability');
         const availability = url.searchParams.get('availability');
-        return send(response, 200, searchListings([...store.listings.values()], {
+        const listings = searchListings([...store.listings.values()], {
           query: url.searchParams.get('q') ?? undefined,
           category: url.searchParams.get('category') ?? undefined,
           maxPriceMinor: max === null ? undefined : Number(max),
           capability: capability ?? undefined,
           availability: availability ?? undefined
-        }));
+        });
+        const pagination = parsePagination(url);
+        if (pagination.error) return send(response, 400, { error: pagination.error, message: 'page must be 1–1000000 and limit must be 1–100.' });
+        return send(response, 200, pagination.requested ? paginateItems(listings, pagination) : listings);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/listings/compare') {
         const rawIds = url.searchParams.get('ids') ?? '';
