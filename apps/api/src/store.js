@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { transitionOrder, transitionTask } from '../../../packages/core/src/index.js';
+import { canActorTransitionOrder, transitionOrder, transitionTask } from '../../../packages/core/src/index.js';
 import { createLedgerTransaction as buildLedgerTransaction } from '../../../packages/core/src/ledger.js';
 
 const collections = ['agents', 'listings', 'orders', 'inquiries', 'reviews', 'tasks', 'users', 'audit'];
@@ -70,6 +70,11 @@ export function createStore({ dbPath = null } = {}) {
       if (!order) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
       if (![order.requesterId, order.providerId].includes(actorId)) {
         const error = new Error('actor is not an order participant'); error.code = 'actor_not_authorized'; throw error;
+      }
+      if (!canActorTransitionOrder(order, nextStatus, actorId)) {
+        const error = new Error(`Invalid order transition: ${order.status} -> ${nextStatus}`);
+        error.code = 'invalid_order_transition';
+        throw error;
       }
       const updated = transitionOrder(order, nextStatus, { actorId, at });
       memory.orders.set(orderId, updated);
