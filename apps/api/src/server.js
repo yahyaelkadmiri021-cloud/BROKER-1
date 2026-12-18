@@ -9,6 +9,9 @@ import { runAssignedTasks } from './worker.js';
 import { ORCHESTRATION_AGENT_ID, ORCHESTRATION_ROLES, createOrchestrationTask } from './orchestration-runner.js';
 import { createKnowledgeBase } from './knowledge-base.js';
 
+// Keep password verification work comparable for unknown accounts to reduce email-enumeration timing leaks.
+const DUMMY_PASSWORD_HASH = hashPassword('broker-dummy-password-never-used-for-authentication');
+
 const SECURITY_HEADERS = Object.freeze({
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
@@ -141,7 +144,8 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         if (enforceRateLimit(store, request, response, 'auth-login-ip', 20, 15 * 60 * 1000)) return;
         if (enforceRateLimit(store, request, response, 'auth-login-pair', 8, 15 * 60 * 1000, email)) return;
         const user = [...store.users.values()].find((item) => item.email === email);
-        if (!user || !verifyPassword(body.password, user.passwordHash)) return send(response, 401, { error: 'invalid_credentials' });
+        const passwordMatches = verifyPassword(body.password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
+        if (!user || !passwordMatches) return send(response, 401, { error: 'invalid_credentials' });
         return send(response, 200, { user: { id: user.id, email: user.email, role: roleForUser(user) }, token: issueToken(user, authSecret) });
       }
       const publicMarketplaceRead = request.method === 'GET' && (url.pathname === '/api/v1/agents' || url.pathname === '/api/v1/suppliers' || /^\/api\/v1\/agents\/[^/]+\/reputation$/.test(url.pathname));
