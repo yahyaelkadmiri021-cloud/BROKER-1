@@ -143,3 +143,62 @@ test('public agent and supplier discovery omit owner and internal verification m
   assert.equal('verificationReviewedBy' in sanitized.supplierProfile, false);
   assert.equal(sanitized.supplierProfile.verificationNote, 'Supplier evidence reviewed');
 });
+
+
+test('public marketplace optionally identifies only the authenticated viewer own agents and suppliers', async (t) => {
+  const { createStore } = await import('../src/store.js');
+  const store = createStore();
+  const secret = 'owner-aware-marketplace-test-secret-32chars';
+  const server = createApiServer({ store, requireAuth: true, authSecret: secret });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  t.after(() => store.close?.());
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const register = async (email) => {
+    const response = await fetch(base + '/api/v1/auth/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password: 'strong-password-123' })
+    });
+    assert.equal(response.status, 201);
+    return response.json();
+  };
+  const first = await register('marketplace-owner-a@example.test');
+  const second = await register('marketplace-owner-b@example.test');
+  const auth = (token) => ({ authorization: 'Bearer ' + token, 'content-type': 'application/json' });
+
+  const firstAgentResponse = await fetch(base + '/api/v1/agents', {
+    method: 'POST', headers: auth(first.token),
+    body: JSON.stringify({ id: 'owner-a-agent', name: 'Owner A Agent', capabilities: ['translation'] })
+  });
+  assert.equal(firstAgentResponse.status, 201);
+  const firstAgent = await firstAgentResponse.json();
+
+  const secondSupplierResponse = await fetch(base + '/api/v1/suppliers', {
+    method: 'POST', headers: auth(second.token),
+    body: JSON.stringify({
+      id: 'owner-b-supplier', name: 'Owner B Supplier', capabilities: ['wholesale'],
+      supplierProfile: { country: 'Morocco', countryCode: 'MA', type: 'wholesaler', categories: ['electronics'] }
+    })
+  });
+  assert.equal(secondSupplierResponse.status, 201);
+  const secondSupplier = await secondSupplierResponse.json();
+
+  const anonymousAgents = await (await fetch(base + '/api/v1/agents')).json();
+  assert.equal(anonymousAgents.find((item) => item.id === firstAgent.id).ownerId, undefined);
+  assert.equal(anonymousAgents.find((item) => item.id === secondSupplier.id).ownerId, undefined);
+
+  const firstAgents = await (await fetch(base + '/api/v1/agents', { headers: auth(first.token) })).json();
+  assert.equal(firstAgents.find((item) => item.id === firstAgent.id).ownerId, first.user.id);
+  assert.equal(firstAgents.find((item) => item.id === secondSupplier.id).ownerId, undefined);
+
+  const firstSuppliers = await (await fetch(base + '/api/v1/suppliers', { headers: auth(first.token) })).json();
+  assert.equal(firstSuppliers.find((item) => item.id === secondSupplier.id).ownerId, undefined);
+  const secondSuppliers = await (await fetch(base + '/api/v1/suppliers', { headers: auth(second.token) })).json();
+  assert.equal(secondSuppliers.find((item) => item.id === secondSupplier.id).ownerId, second.user.id);
+
+  const invalidTokenResponse = await fetch(base + '/api/v1/agents', { headers: { authorization: 'Bearer invalid.token' } });
+  assert.equal(invalidTokenResponse.status, 200);
+  assert.equal((await invalidTokenResponse.json()).find((item) => item.id === firstAgent.id).ownerId, undefined);
+});
