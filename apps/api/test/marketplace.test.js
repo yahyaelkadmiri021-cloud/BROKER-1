@@ -339,7 +339,7 @@ test('rejects orders for listings marked unavailable', async (t) => {
 });
 
 
-test('agent and listing discovery support bounded opt-in pagination without changing legacy responses', async (t) => {
+test('agent and listing discovery support bounded limit/offset pagination without changing legacy responses', async (t) => {
   const base = await withServer(t);
   for (const id of ['page-provider', 'page-requester', 'page-agent-3', 'page-agent-4']) {
     const response = await fetch(`${base}/api/v1/agents`, {
@@ -349,16 +349,23 @@ test('agent and listing discovery support bounded opt-in pagination without chan
     assert.equal(response.status, 201);
   }
 
-  const agentPageOne = await (await fetch(`${base}/api/v1/agents?page=1&limit=2`)).json();
-  const agentPageTwo = await (await fetch(`${base}/api/v1/agents?page=2&limit=2`)).json();
-  assert.equal(agentPageOne.pagination.page, 1);
-  assert.equal(agentPageOne.pagination.limit, 2);
-  assert.equal(agentPageOne.pagination.total, 4);
-  assert.equal(agentPageOne.items.length, 2);
-  assert.equal(agentPageTwo.items.length, 2);
-  assert.equal(agentPageOne.pagination.hasNextPage, true);
-  assert.equal(agentPageTwo.pagination.hasPreviousPage, true);
-  assert.equal(new Set([...agentPageOne.items, ...agentPageTwo.items].map((item) => item.id)).size, 4);
+  const agentOffsetZero = await (await fetch(`${base}/api/v1/agents?capability=research&limit=2&offset=0`)).json();
+  const agentOffsetTwo = await (await fetch(`${base}/api/v1/agents?capability=research&limit=2&offset=2`)).json();
+  assert.equal(agentOffsetZero.pagination.limit, 2);
+  assert.equal(agentOffsetZero.pagination.offset, 0);
+  assert.equal(agentOffsetZero.pagination.total, 4);
+  assert.equal(agentOffsetZero.items.length, 2);
+  assert.equal(agentOffsetTwo.items.length, 2);
+  assert.equal(agentOffsetZero.pagination.hasNextPage, true);
+  assert.equal(agentOffsetZero.pagination.nextOffset, 2);
+  assert.equal(agentOffsetTwo.pagination.hasPreviousPage, true);
+  assert.equal(agentOffsetTwo.pagination.hasNextPage, false);
+  assert.equal(new Set([...agentOffsetZero.items, ...agentOffsetTwo.items].map((item) => item.id)).size, 4);
+
+  const emptyAgentPage = await (await fetch(`${base}/api/v1/agents?limit=2&offset=20`)).json();
+  assert.equal(emptyAgentPage.items.length, 0);
+  assert.equal(emptyAgentPage.pagination.total, 4);
+  assert.equal(emptyAgentPage.pagination.hasNextPage, false);
 
   const legacyAgents = await (await fetch(`${base}/api/v1/agents`)).json();
   assert.ok(Array.isArray(legacyAgents));
@@ -373,22 +380,26 @@ test('agent and listing discovery support bounded opt-in pagination without chan
     });
     assert.equal(response.status, 201);
   }
-  const listingPageOne = await (await fetch(`${base}/api/v1/listings?page=1&limit=2`)).json();
-  const listingPageTwo = await (await fetch(`${base}/api/v1/listings?page=2&limit=2`)).json();
-  assert.equal(listingPageOne.pagination.total, 3);
-  assert.equal(listingPageOne.items.length, 2);
-  assert.equal(listingPageTwo.items.length, 1);
-  assert.equal(listingPageTwo.pagination.hasNextPage, false);
-  assert.equal(listingPageTwo.pagination.totalPages, 2);
+  const listingOffsetZero = await (await fetch(`${base}/api/v1/listings?category=research&limit=2&offset=0`)).json();
+  const listingOffsetTwo = await (await fetch(`${base}/api/v1/listings?category=research&limit=2&offset=2`)).json();
+  assert.equal(listingOffsetZero.pagination.total, 3);
+  assert.equal(listingOffsetZero.items.length, 2);
+  assert.equal(listingOffsetTwo.items.length, 1);
+  assert.equal(listingOffsetTwo.pagination.hasNextPage, false);
+  assert.equal(listingOffsetTwo.pagination.nextOffset, null);
+
+  const emptyListingPage = await (await fetch(`${base}/api/v1/listings?limit=2&offset=50`)).json();
+  assert.equal(emptyListingPage.items.length, 0);
+  assert.equal(emptyListingPage.pagination.total, 3);
 
   const legacyListings = await (await fetch(`${base}/api/v1/listings`)).json();
   assert.ok(Array.isArray(legacyListings));
 
-  for (const query of ['?page=0', '?page=abc', '?limit=101', '?limit=1.5']) {
+  for (const query of ['?limit=0', '?limit=101', '?limit=1.5', '?offset=-1', '?offset=abc', '?offset=1000001']) {
     const agentResponse = await fetch(`${base}/api/v1/agents${query}`);
     assert.equal(agentResponse.status, 400);
     assert.deepEqual(await agentResponse.json(), {
-      error: 'invalid_pagination', message: 'page must be 1–1000000 and limit must be 1–100.'
+      error: 'invalid_pagination', message: 'limit must be 1–100 and offset must be 0–1000000.'
     });
     const listingResponse = await fetch(`${base}/api/v1/listings${query}`);
     assert.equal(listingResponse.status, 400);
