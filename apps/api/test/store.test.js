@@ -563,6 +563,13 @@ test('delivery submission commits atomically to persistent SQLite storage', asyn
     submittedAt: '2026-12-16T12:00:00.000Z',
     status: 'pending_review'
   };
+  assert.throws(
+    () => first.appendDeliveryAtomically('order-delivery-1', 'seller-agent', 'outsider-user', {
+      ...delivery, id: 'delivery-outsider', submittedBy: 'outsider-user'
+    }, delivery.submittedAt),
+    (error) => error.code === 'actor_not_authorized'
+  );
+  assert.equal(first.orders.get('order-delivery-1').deliverySubmissions.length, 0);
   const updated = first.appendDeliveryAtomically('order-delivery-1', 'seller-agent', 'seller-user', delivery, delivery.submittedAt);
   assert.equal(updated.deliverySubmissions.length, 1);
   first.close();
