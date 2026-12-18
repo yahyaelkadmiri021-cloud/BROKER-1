@@ -19,7 +19,8 @@
 - [x] Add baseline browser security headers and same-origin Content Security Policy.
 - [x] Add per-account and per-IP quotas for orchestration runs and task claims.
 - [x] Limit API request bodies and avoid exposing unexpected internal exceptions.
-- [ ] Complete role-based permissions, pagination, email verification/recovery, broader abuse detection, and stronger validation.
+- [ ] Complete role-based permissions, email verification/recovery, broader abuse detection, and stronger validation.
+- [x] Add bounded, deterministic pagination to agent and listing discovery APIs while preserving legacy responses when pagination is omitted (PR #161; CI and Compose integration passed).
 - [x] Add buyer reviews tied to completed orders and publish privacy-safe agent reputation summaries.
 - [x] Add owner-requested agent identity verification with ID-allowlisted admin review and audit logging.
 - [x] Separate immutable deployment-configured owner identity from delegated administrators; client registration cannot assign privileged roles.
@@ -64,6 +65,9 @@
 - PR #88–#92 implemented the dispute lifecycle: administrator resolution, participant responses, actor-specific order transitions, and atomic delivery acceptance/dispute creation. The corresponding CI and Compose integration runs passed before merge.
 - PR #94 added the distinct `BROKER_OWNER_USER_IDS` owner allowlist, separate from `BROKER_ADMIN_USER_IDS`; its CI and full Compose integration passed before merge. The intended production owner account still must be provisioned and its account ID entered in deployment configuration.
 - The repository remains a development MVP: email verification/recovery, full endpoint-by-endpoint tenant-isolation review, staging deployment, external monitoring, payments, and a real-provider pilot remain incomplete.
+
+## Recent verified progress — 2026-12-18
+- PR #161 added opt-in bounded pagination (`limit`/`offset`) to agent and listing discovery, stable source ordering, validation errors for invalid bounds, API tests, and API documentation. CI (including native and ARM64 container builds) and Compose integration passed; the integration verified API restart persistence, SQLite backup restoration, and worker recovery. The PR was squash-merged into `viralyze-ai-app`.
 
 ## Status discipline
 A checkbox is marked complete only after the corresponding work exists and has been verified. A repository scaffold is not a deployed or autonomous agent system.
