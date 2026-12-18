@@ -49,3 +49,39 @@ test('SQLite orchestration cancellation enforces owner scope and persists cancel
     { accepted: false, status: 'cancelled' }
   );
 });
+
+
+test('SQLite claim finalizes a cancellation after the worker lease expires instead of reassigning it', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-orchestration-cancel-lease-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const store = createStore({ dbPath });
+  seedOrchestration(store);
+
+  const claimedAt = Date.parse('2026-12-18T11:00:00.000Z');
+  const claimed = store.claimNextTask('worker-a', 1000, claimedAt);
+  assert.equal(claimed.id, 'cancel-boundary-run');
+  store.tasks.set(claimed.id, { ...claimed, status: 'in_progress' });
+
+  const requestedAt = '2026-12-18T11:00:00.500Z';
+  assert.deepEqual(
+    store.requestOrchestrationCancellation(claimed.id, 'owner-a', requestedAt),
+    { accepted: true, status: 'in_progress', cancellationRequested: true }
+  );
+
+  assert.equal(store.claimNextTask('worker-b', 1000, claimedAt + 1001), null);
+  const cancelled = store.tasks.get(claimed.id);
+  assert.equal(cancelled.status, 'cancelled');
+  assert.equal(cancelled.cancelledAt, new Date(claimedAt + 1001).toISOString());
+  assert.equal(cancelled.cancelRequestedAt, requestedAt);
+  assert.deepEqual(cancelled.events.at(-1), {
+    type: 'orchestration.cancelled',
+    at: new Date(claimedAt + 1001).toISOString()
+  });
+  store.close();
+
+  const reopened = createStore({ dbPath });
+  t.after(() => reopened.close());
+  assert.equal(reopened.tasks.get(claimed.id).status, 'cancelled');
+  assert.equal(reopened.claimNextTask('worker-c', 1000, claimedAt + 2000), null);
+});
