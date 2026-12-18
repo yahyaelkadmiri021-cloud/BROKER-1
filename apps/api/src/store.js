@@ -629,6 +629,11 @@ export function createStore({ dbPath = null } = {}) {
       if (![order.requesterId, order.providerId].includes(actorId)) {
         const error = new Error('actor is not an order participant'); error.code = 'actor_not_authorized'; throw error;
       }
+      if (!canActorTransitionOrder(order, nextStatus, actorId)) {
+        const error = new Error(`Invalid order transition: ${order.status} -> ${nextStatus}`);
+        error.code = 'invalid_order_transition';
+        throw error;
+      }
       const updated = transitionOrder(order, nextStatus, { actorId, at });
       database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'orders' AND id = ?")
         .run(JSON.stringify(updated), at, orderId);
