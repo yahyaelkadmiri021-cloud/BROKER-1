@@ -881,7 +881,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         let updated;
         try {
           updated = store.transitionOrderAtomically
-            ? store.transitionOrderAtomically(order.id, body.status, actor.id)
+            ? store.transitionOrderAtomically(order.id, body.status, actor.id, request.user?.id ?? actor.ownerId)
             : transitionOrder(order, body.status, { actorId: actor.id });
         } catch (error) {
           if (error.code === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
