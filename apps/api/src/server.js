@@ -754,11 +754,12 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         };
         let updated;
         try {
-          updated = store.appendDisputeResponseAtomically(order.id, responseRecord, at);
+          updated = store.appendDisputeResponseAtomically(order.id, responseRecord, request.user.id, at);
         } catch (error) {
           if (error.code === 'order_not_found') return send(response, 404, { error: 'order_not_found' });
           if (error.code === 'dispute_not_open') return send(response, 409, { error: 'dispute_not_open' });
           if (error.code === 'response_limit_reached') return send(response, 409, { error: 'dispute_response_limit_reached' });
+          if (error.code === 'actor_not_authorized') return send(response, 403, { error: 'order_participant_required' });
           throw error;
         }
         recordAudit(store, request, 'order.dispute_response_added', 'order', order.id, {
