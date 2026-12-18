@@ -9,6 +9,9 @@ import { runAssignedTasks } from './worker.js';
 import { ORCHESTRATION_AGENT_ID, ORCHESTRATION_ROLES, createOrchestrationTask } from './orchestration-runner.js';
 import { createKnowledgeBase } from './knowledge-base.js';
 
+// Keep password verification work comparable for unknown accounts to reduce email-enumeration timing leaks.
+const DUMMY_PASSWORD_HASH = hashPassword('broker-dummy-password-never-used-for-authentication');
+
 const SECURITY_HEADERS = Object.freeze({
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
