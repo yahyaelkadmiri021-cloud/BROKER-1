@@ -517,11 +517,35 @@ test('commits delivery review and dispute creation atomically in SQLite', async 
 });
 
 
+test('rejects delivery submissions from a non-owner in memory', () => {
+  const store = createStore();
+  store.agents.set('seller-agent', { id: 'seller-agent', ownerId: 'seller-user' });
+  store.orders.set('order-delivery-memory', {
+    id: 'order-delivery-memory', requesterId: 'buyer-agent', providerId: 'seller-agent',
+    status: 'in_progress', deliverySubmissions: [], events: []
+  });
+  const delivery = {
+    id: 'delivery-outsider', summary: 'Attempted delivery', evidence: [],
+    submittedBy: 'outsider-user', status: 'pending_review'
+  };
+  assert.throws(
+    () => store.appendDeliveryAtomically('order-delivery-memory', 'seller-agent', 'outsider-user', delivery),
+    (error) => error.code === 'actor_not_authorized'
+  );
+  assert.equal(store.orders.get('order-delivery-memory').deliverySubmissions.length, 0);
+  const accepted = store.appendDeliveryAtomically(
+    'order-delivery-memory', 'seller-agent', 'seller-user',
+    { ...delivery, id: 'delivery-owner', submittedBy: 'seller-user' }
+  );
+  assert.equal(accepted.deliverySubmissions.length, 1);
+});
+
 test('delivery submission commits atomically to persistent SQLite storage', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'broker-atomic-delivery-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const dbPath = join(directory, 'broker.sqlite');
   const first = createStore({ dbPath });
+  first.agents.set('seller-agent', { id: 'seller-agent', ownerId: 'seller-user' });
   first.orders.set('order-delivery-1', {
     id: 'order-delivery-1',
     requesterId: 'buyer-agent',
@@ -539,7 +563,7 @@ test('delivery submission commits atomically to persistent SQLite storage', asyn
     submittedAt: '2026-12-16T12:00:00.000Z',
     status: 'pending_review'
   };
-  const updated = first.appendDeliveryAtomically('order-delivery-1', 'seller-agent', delivery, delivery.submittedAt);
+  const updated = first.appendDeliveryAtomically('order-delivery-1', 'seller-agent', 'seller-user', delivery, delivery.submittedAt);
   assert.equal(updated.deliverySubmissions.length, 1);
   first.close();
 
@@ -559,17 +583,19 @@ test('SQLite delivery submissions serialize concurrent writers and reject stale 
   let storesClosed = false;
   t.after(() => { if (!storesClosed) { first.close(); second.close(); } });
 
+  first.agents.set('seller-agent', { id: 'seller-agent', ownerId: 'seller-user' });
   first.orders.set('order-atomic-delivery', {
     id: 'order-atomic-delivery', requesterId: 'buyer-agent', providerId: 'seller-agent',
     status: 'in_progress', events: [], deliverySubmissions: []
   });
   second.refresh('orders');
+  second.refresh('agents');
 
-  first.appendDeliveryAtomically('order-atomic-delivery', 'seller-agent', {
-    id: 'delivery-1', summary: 'First delivery', evidence: [], status: 'pending_review'
+  first.appendDeliveryAtomically('order-atomic-delivery', 'seller-agent', 'seller-user', {
+    id: 'delivery-1', summary: 'First delivery', evidence: [], submittedBy: 'seller-user', status: 'pending_review'
   }, '2026-12-16T12:00:00.000Z');
-  second.appendDeliveryAtomically('order-atomic-delivery', 'seller-agent', {
-    id: 'delivery-2', summary: 'Second delivery', evidence: [], status: 'pending_review'
+  second.appendDeliveryAtomically('order-atomic-delivery', 'seller-agent', 'seller-user', {
+    id: 'delivery-2', summary: 'Second delivery', evidence: [], submittedBy: 'seller-user', status: 'pending_review'
   }, '2026-12-16T12:01:00.000Z');
 
   second.refresh('orders');
@@ -583,8 +609,8 @@ test('SQLite delivery submissions serialize concurrent writers and reject stale 
     ...first.orders.get('order-atomic-delivery'), status: 'delivered'
   });
   assert.throws(
-    () => second.appendDeliveryAtomically('order-atomic-delivery', 'seller-agent', {
-      id: 'delivery-3', summary: 'Stale write', evidence: [], status: 'pending_review'
+    () => second.appendDeliveryAtomically('order-atomic-delivery', 'seller-agent', 'seller-user', {
+      id: 'delivery-3', summary: 'Stale write', evidence: [], submittedBy: 'seller-user', status: 'pending_review'
     }),
     (error) => error.code === 'order_not_in_progress'
   );
