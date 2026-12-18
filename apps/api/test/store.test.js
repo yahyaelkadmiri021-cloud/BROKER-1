@@ -349,33 +349,37 @@ test('order transitions are atomic across persistent store instances and reject 
   t.after(() => { first.close(); second.close(); });
   first.orders.set('order-1', {
     id: 'order-1', requesterId: 'requester-1', providerId: 'provider-1',
-    status: 'delivered', events: []
+    status: 'accepted', events: []
   });
-  const completed = first.transitionOrderAtomically('order-1', 'completed', 'requester-1');
-  assert.equal(completed.status, 'completed');
+  const started = first.transitionOrderAtomically('order-1', 'in_progress', 'provider-1');
+  assert.equal(started.status, 'in_progress');
   assert.throws(
-    () => second.transitionOrderAtomically('order-1', 'completed', 'provider-1'),
-    /Invalid order transition: completed -> completed/
+    () => second.transitionOrderAtomically('order-1', 'in_progress', 'provider-1'),
+    /Invalid order transition: in_progress -> in_progress/
   );
   assert.throws(
-    () => second.transitionOrderAtomically('order-1', 'completed', 'attacker-1'),
+    () => second.transitionOrderAtomically('order-1', 'in_progress', 'attacker-1'),
     (error) => error.code === 'actor_not_authorized'
   );
   second.refresh('orders');
-  assert.equal(second.orders.get('order-1').status, 'completed');
+  assert.equal(second.orders.get('order-1').status, 'in_progress');
 });
 
-test('in-memory order transition enforces participant and state checks', () => {
+test('in-memory order transition enforces participant and actor-role checks', () => {
   const store = createStore();
   store.orders.set('order-1', {
     id: 'order-1', requesterId: 'requester-1', providerId: 'provider-1',
-    status: 'delivered', events: []
+    status: 'accepted', events: []
   });
   assert.throws(
-    () => store.transitionOrderAtomically('order-1', 'completed', 'outsider'),
+    () => store.transitionOrderAtomically('order-1', 'in_progress', 'outsider'),
     (error) => error.code === 'actor_not_authorized'
   );
-  assert.equal(store.transitionOrderAtomically('order-1', 'completed', 'provider-1').status, 'completed');
+  assert.throws(
+    () => store.transitionOrderAtomically('order-1', 'in_progress', 'requester-1'),
+    (error) => error.code === 'invalid_order_transition'
+  );
+  assert.equal(store.transitionOrderAtomically('order-1', 'in_progress', 'provider-1').status, 'in_progress');
 });
 
 test('resolves an open dispute atomically and persists the decision in SQLite', async (t) => {
