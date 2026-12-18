@@ -98,9 +98,10 @@ test('owner-scoped orchestration traces expose sanitized lifecycle metadata only
   assert.ok(trace.steps.every((step) => step.status === 'completed' && Number.isFinite(step.durationMs)));
   assert.deepEqual(trace.events.map((event) => event.type), [
     'orchestration.queued',
-    'orchestration.step_started', 'orchestration.step_completed',
-    'orchestration.step_started', 'orchestration.step_completed',
-    'orchestration.step_started', 'orchestration.step_completed',
+    'orchestration.worker_claimed', 'orchestration.started',
+    'orchestration.step_started', 'orchestration.step_completed', 'orchestration.step_checkpointed',
+    'orchestration.step_started', 'orchestration.step_completed', 'orchestration.step_checkpointed',
+    'orchestration.step_started', 'orchestration.step_completed', 'orchestration.step_checkpointed',
     'orchestration.completed'
   ]);
   assert.equal(JSON.stringify(trace).includes('PRIVATE PROMPT'), false);
@@ -111,6 +112,32 @@ test('owner-scoped orchestration traces expose sanitized lifecycle metadata only
   const forbidden = await fetch(base + '/api/v1/orchestrations/' + run.id + '/traces', { headers: otherHeaders });
   assert.equal(forbidden.status, 404);
   assert.deepEqual(await forbidden.json(), { error: 'orchestration_not_found' });
+});
+
+test('orchestration trace records sanitized terminal failure events', async (t) => {
+  const store = createStore();
+  t.after(() => store.close?.());
+  const api = await withServer(t, { store });
+  const created = await api.post('/api/v1/orchestrations', {
+    ownerId: 'trace-failure-owner', prompt: 'Exercise a permanent provider failure'
+  });
+  assert.equal(created.status, 202);
+  const run = await created.json();
+  const outcomes = await runAssignedTasks(store, async () => {
+    const error = new Error('raw provider response with private credential');
+    error.code = 'provider_http_401';
+    throw error;
+  }, 'trace-failure-worker');
+  assert.equal(outcomes[0].status, 'failed');
+
+  const response = await api.get('/api/v1/orchestrations/' + run.id + '/traces');
+  assert.equal(response.status, 200);
+  const trace = await response.json();
+  assert.ok(trace.events.some((event) => event.type === 'orchestration.worker_claimed'));
+  assert.ok(trace.events.some((event) => event.type === 'orchestration.step_failed' && event.errorCode === 'provider_http_401'));
+  assert.ok(trace.events.some((event) => event.type === 'orchestration.failed' && event.errorCode === 'provider_http_401'));
+  assert.equal(JSON.stringify(trace).includes('raw provider response'), false);
+  assert.equal(JSON.stringify(trace).includes('private credential'), false);
 });
 
 test('rejects empty orchestration prompts', async (t) => {
