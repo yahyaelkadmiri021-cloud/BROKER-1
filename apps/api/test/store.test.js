@@ -347,18 +347,20 @@ test('order transitions are atomic across persistent store instances and reject 
   const first = createStore({ dbPath });
   const second = createStore({ dbPath });
   t.after(() => { first.close(); second.close(); });
+  first.agents.set('requester-1', { id: 'requester-1', ownerId: 'requester-owner' });
+  first.agents.set('provider-1', { id: 'provider-1', ownerId: 'provider-owner' });
   first.orders.set('order-1', {
     id: 'order-1', requesterId: 'requester-1', providerId: 'provider-1',
     status: 'accepted', events: []
   });
-  const started = first.transitionOrderAtomically('order-1', 'in_progress', 'provider-1');
+  const started = first.transitionOrderAtomically('order-1', 'in_progress', 'provider-1', 'provider-owner');
   assert.equal(started.status, 'in_progress');
   assert.throws(
-    () => second.transitionOrderAtomically('order-1', 'in_progress', 'provider-1'),
+    () => second.transitionOrderAtomically('order-1', 'in_progress', 'provider-1', 'provider-owner'),
     /Invalid order transition: in_progress -> in_progress/
   );
   assert.throws(
-    () => second.transitionOrderAtomically('order-1', 'in_progress', 'attacker-1'),
+    () => second.transitionOrderAtomically('order-1', 'in_progress', 'attacker-1', 'attacker-owner'),
     (error) => error.code === 'actor_not_authorized'
   );
   second.refresh('orders');
@@ -367,19 +369,21 @@ test('order transitions are atomic across persistent store instances and reject 
 
 test('in-memory order transition enforces participant and actor-role checks', () => {
   const store = createStore();
+  store.agents.set('requester-1', { id: 'requester-1', ownerId: 'requester-owner' });
+  store.agents.set('provider-1', { id: 'provider-1', ownerId: 'provider-owner' });
   store.orders.set('order-1', {
     id: 'order-1', requesterId: 'requester-1', providerId: 'provider-1',
     status: 'accepted', events: []
   });
   assert.throws(
-    () => store.transitionOrderAtomically('order-1', 'in_progress', 'outsider'),
+    () => store.transitionOrderAtomically('order-1', 'in_progress', 'outsider', 'outsider-owner'),
     (error) => error.code === 'actor_not_authorized'
   );
   assert.throws(
-    () => store.transitionOrderAtomically('order-1', 'in_progress', 'requester-1'),
+    () => store.transitionOrderAtomically('order-1', 'in_progress', 'requester-1', 'requester-owner'),
     (error) => error.code === 'invalid_order_transition'
   );
-  assert.equal(store.transitionOrderAtomically('order-1', 'in_progress', 'provider-1').status, 'in_progress');
+  assert.equal(store.transitionOrderAtomically('order-1', 'in_progress', 'provider-1', 'provider-owner').status, 'in_progress');
 });
 
 test('resolves an open dispute atomically and persists the decision in SQLite', async (t) => {
