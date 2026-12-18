@@ -19,6 +19,16 @@ Prompts must be 1–8000 characters. Runs are stored in the SQLite `tasks` colle
 
 Each role's status, output, model, provider, and completion timestamp are stored as the role finishes. Later roles receive the earlier completed outputs as context. A transient provider failure schedules the task using the worker's bounded retry policy. On retry or worker recovery after a lease expiry, completed roles are skipped and execution resumes from the first incomplete role. Permanent errors stop the pipeline and mark the failed role and run as failed. The run can be monitored through the GET endpoints or the dashboard's progress polling.
 
+## Provider lifecycle status
+
+The authenticated `GET /api/v1/ai/providers` endpoint reports a sanitized runtime state for each configured provider:
+- `configured`: enabled and not yet successfully checked in this process.
+- `available`: the most recent generation request completed with a valid result.
+- `degraded`: the most recent generation attempt failed. The response includes only a validated error code, whether the failure was transient or permanent, a bounded consecutive-failure count, and the last-check timestamp.
+- `disabled`: the provider is not enabled by trusted server configuration.
+
+A later successful request moves a degraded provider back to `available`. Transient task failures continue to use the worker's existing bounded retry/backoff and dead-letter policy; provider state reporting does not add unbounded retries or automatic paid fallback. State is in-memory for the running API process and resets on restart. Provider credentials, raw error messages, request bodies, and response bodies are never included in the status response.
+
 ## Safety and current limitations
 
 This is a sequential workflow, not three independent autonomous agents. The model client has no tools or external permissions. The roles can draft plans and recommendations only: they cannot edit repository files, send messages, contact providers, publish listings, accept contracts, spend money, or deploy services. Those actions require separately implemented permissioned adapters and explicit human approval.

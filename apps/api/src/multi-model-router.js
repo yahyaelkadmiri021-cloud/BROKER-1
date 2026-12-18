@@ -51,12 +51,20 @@ export function createMultiModelRouter({
   }
 
   const registry = new Map();
+  const providerStates = new Map();
   for (const provider of providers) {
     if (!provider || !safeProviderId(provider.id) || typeof provider.generate !== 'function') {
       throw new TypeError('provider must have a valid id and generate function');
     }
     if (registry.has(provider.id)) throw new TypeError('duplicate provider id: ' + provider.id);
     registry.set(provider.id, provider);
+    providerStates.set(provider.id, {
+      state: provider.enabled === false ? 'disabled' : 'configured',
+      consecutiveFailures: 0,
+      lastErrorCode: null,
+      lastFailureType: null,
+      lastCheckedAt: null
+    });
   }
   if (!registry.has(defaultProvider)) {
     throw new TypeError('default provider is not registered: ' + defaultProvider);
@@ -70,6 +78,11 @@ export function createMultiModelRouter({
         id: provider.id,
         displayName: provider.displayName || provider.id,
         enabled: provider.enabled !== false,
+        state: providerStates.get(provider.id).state,
+        consecutiveFailures: providerStates.get(provider.id).consecutiveFailures,
+        lastErrorCode: providerStates.get(provider.id).lastErrorCode,
+        lastFailureType: providerStates.get(provider.id).lastFailureType,
+        lastCheckedAt: providerStates.get(provider.id).lastCheckedAt,
         capabilities: Array.isArray(provider.capabilities) ? [...provider.capabilities] : [],
         costStatus: Number.isFinite(provider.estimatedCostUsd)
           ? 'estimated'
@@ -94,10 +107,29 @@ export function createMultiModelRouter({
         throw providerError('provider_budget_exceeded', 'Provider call exceeds the configured run budget');
       }
 
-      const result = await provider.generate(request);
-      if (!result || typeof result.content !== 'string' || !result.content.trim()) {
-        throw providerError('provider_invalid_result', 'Provider returned an invalid result');
+      const state = providerStates.get(providerId);
+      let result;
+      try {
+        result = await provider.generate(request);
+        if (!result || typeof result.content !== 'string' || !result.content.trim()) {
+          throw providerError('provider_invalid_result', 'Provider returned an invalid result');
+        }
+      } catch (error) {
+        const code = typeof error?.code === 'string' && /^[a-z0-9_]{1,64}$/.test(error.code)
+          ? error.code
+          : 'provider_execution_failed';
+        state.state = 'degraded';
+        state.consecutiveFailures = Math.min(state.consecutiveFailures + 1, 1000);
+        state.lastErrorCode = code;
+        state.lastFailureType = error?.retryable === true ? 'transient' : 'permanent';
+        state.lastCheckedAt = new Date().toISOString();
+        throw error;
       }
+      state.state = 'available';
+      state.consecutiveFailures = 0;
+      state.lastErrorCode = null;
+      state.lastFailureType = null;
+      state.lastCheckedAt = new Date().toISOString();
       return {
         content: result.content.trim(),
         model: typeof result.model === 'string' ? result.model : provider.id,
