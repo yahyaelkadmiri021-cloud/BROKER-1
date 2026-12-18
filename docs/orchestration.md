@@ -19,6 +19,13 @@ Prompts must be 1–8000 characters. Runs are stored in the SQLite `tasks` colle
 
 Each role's status, output, model, provider, and completion timestamp are stored as the role finishes. Later roles receive the earlier completed outputs as context. A transient provider failure schedules the task using the worker's bounded retry policy. On retry or worker recovery after a lease expiry, completed roles are skipped and execution resumes from the first incomplete role. Permanent errors stop the pipeline and mark the failed role and run as failed. The run can be monitored through the GET endpoints or the dashboard's progress polling.
 
+## Owner-scoped execution traces
+
+- `GET /api/v1/orchestrations/:id/traces` returns a structured timeline for one orchestration run, including a stable event sequence, lifecycle event types, role identifiers, timestamps, retry metadata, sanitized error codes, and per-role duration/status summaries.
+- In authenticated mode, the signed-in account must own the run. Requests for another owner's run return the same `404 orchestration_not_found` response as an unknown run.
+- Trace responses exclude the original prompt, role output text, provider/model names, credentials, raw exception messages, and request/response bodies. Only allowlisted event fields and validated error codes are serialized.
+- Trace history is bounded to the latest 500 lifecycle events; the role summary contains only the three known orchestration roles.
+
 ## Provider lifecycle status
 
 The authenticated `GET /api/v1/ai/providers` endpoint reports a sanitized runtime state for each configured provider:
