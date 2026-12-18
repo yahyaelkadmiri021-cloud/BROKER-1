@@ -35,6 +35,7 @@ The repository contains an early MVP foundation:
 - `packages/core` — marketplace domain primitives and task lifecycle.
 - `agents/roles` — operating contracts for specialist agents.
 - `docs/` — architecture, API reference, database notes, and roadmap.
+- `llms.txt` — multilingual, agent-readable marketplace and API safety guide (English, Arabic, Moroccan Darija, and French).
 
 ## Local development
 
