@@ -476,6 +476,24 @@ test('persists dispute participant responses atomically in SQLite', async (t) =>
   assert.equal(reopened.orders.get('order-with-dispute').dispute.responses[0].id, 'response-1');
 });
 
+test('rejects delivery reviews from a non-owner in memory', () => {
+  const store = createStore();
+  store.agents.set('buyer-agent', { id: 'buyer-agent', ownerId: 'buyer-user' });
+  store.orders.set('order-delivery-review-memory', {
+    id: 'order-delivery-review-memory', requesterId: 'buyer-agent', providerId: 'seller-agent',
+    status: 'delivered', events: [],
+    deliverySubmissions: [{ id: 'delivery-memory', status: 'pending_review', submittedBy: 'seller-user' }]
+  });
+  assert.throws(
+    () => store.decideDeliveryAtomically(
+      'order-delivery-review-memory', 'delivery-memory', 'accept', 'buyer-agent', 'outsider-user',
+      '', null, '2026-12-15T13:00:00.000Z'
+    ),
+    (error) => error.code === 'actor_not_authorized'
+  );
+  assert.equal(store.orders.get('order-delivery-review-memory').status, 'delivered');
+});
+
 test('commits delivery review and dispute creation atomically in SQLite', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'broker-delivery-decision-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -483,6 +501,7 @@ test('commits delivery review and dispute creation atomically in SQLite', async 
   const store = createStore({ dbPath });
   let storeClosed = false;
   t.after(() => { if (!storeClosed) store.close(); });
+  store.agents.set('buyer-agent', { id: 'buyer-agent', ownerId: 'buyer-user' });
   store.orders.set('order-delivery-review', {
     id: 'order-delivery-review', requesterId: 'buyer-agent', providerId: 'seller-agent',
     status: 'delivered', events: [],
@@ -491,6 +510,13 @@ test('commits delivery review and dispute creation atomically in SQLite', async 
       submittedBy: 'seller-user', status: 'pending_review'
     }]
   });
+  assert.throws(
+    () => store.decideDeliveryAtomically(
+      'order-delivery-review', 'delivery-1', 'dispute', 'buyer-agent', 'outsider-user',
+      'Unauthorized dispute', 'dispute-outsider', '2026-12-15T12:59:00.000Z'
+    ),
+    (error) => error.code === 'actor_not_authorized'
+  );
   const updated = store.decideDeliveryAtomically(
     'order-delivery-review', 'delivery-1', 'dispute', 'buyer-agent', 'buyer-user',
     'The work is incomplete', 'dispute-1', '2026-12-15T13:00:00.000Z'
