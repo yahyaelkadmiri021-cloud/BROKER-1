@@ -65,10 +65,11 @@ export function createStore({ dbPath = null } = {}) {
       return { created: true, replayed: false, transaction };
     };
     memory.getLedgerTransactionByIdempotencyKey = (key) => [...memory.ledgerTransactions.values()].find((item) => item.idempotencyKey === key) ?? null;
-    memory.transitionOrderAtomically = (orderId, nextStatus, actorId, at = new Date().toISOString()) => {
+    memory.transitionOrderAtomically = (orderId, nextStatus, actorId, actorOwnerId, at = new Date().toISOString()) => {
       const order = memory.orders.get(orderId);
       if (!order) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
-      if (![order.requesterId, order.providerId].includes(actorId)) {
+      const actor = memory.agents.get(actorId);
+      if (![order.requesterId, order.providerId].includes(actorId) || actor?.ownerId !== actorOwnerId) {
         const error = new Error('actor is not an order participant'); error.code = 'actor_not_authorized'; throw error;
       }
       if (!canActorTransitionOrder(order, nextStatus, actorId)) {
@@ -630,13 +631,15 @@ export function createStore({ dbPath = null } = {}) {
       throw error;
     }
   };
-  store.transitionOrderAtomically = (orderId, nextStatus, actorId, at = new Date().toISOString()) => {
+  store.transitionOrderAtomically = (orderId, nextStatus, actorId, actorOwnerId, at = new Date().toISOString()) => {
     database.exec('BEGIN IMMEDIATE');
     try {
       const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
       if (!row) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
       const order = JSON.parse(row.value);
-      if (![order.requesterId, order.providerId].includes(actorId)) {
+      const actorRow = database.prepare("SELECT value FROM records WHERE collection = 'agents' AND id = ?").get(actorId);
+      const actor = actorRow ? JSON.parse(actorRow.value) : null;
+      if (![order.requesterId, order.providerId].includes(actorId) || actor?.ownerId !== actorOwnerId) {
         const error = new Error('actor is not an order participant'); error.code = 'actor_not_authorized'; throw error;
       }
       if (!canActorTransitionOrder(order, nextStatus, actorId)) {
