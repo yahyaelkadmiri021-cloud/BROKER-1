@@ -35,13 +35,19 @@ function parsePagination(url) {
 }
 const ORCHESTRATION_TRACE_EVENTS = new Set([
   'orchestration.queued',
+  'orchestration.worker_claimed',
+  'orchestration.started',
   'orchestration.step_started',
   'orchestration.step_completed',
+  'orchestration.step_checkpointed',
   'orchestration.step_retryable_failure',
   'orchestration.step_failed',
   'orchestration.retry_scheduled',
   'orchestration.cancel_requested',
-  'orchestration.cancelled'
+  'orchestration.cancelled',
+  'orchestration.completed',
+  'orchestration.failed',
+  'orchestration.dead_lettered'
 ]);
 const ORCHESTRATION_TRACE_ROLES = new Set(ORCHESTRATION_ROLES.map((role) => role.id));
 
