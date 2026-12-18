@@ -8,6 +8,11 @@ const DEFAULT_MAX_ATTEMPTS = 3;
 const MAX_ALLOWED_ATTEMPTS = 10;
 const DEFAULT_RETRY_BASE_MS = 5000;
 const MAX_RETRY_DELAY_MS = 300000;
+const MAX_ORCHESTRATION_EVENTS = 500;
+
+function appendOrchestrationEvents(existing, additions) {
+  return [...(Array.isArray(existing) ? existing : []), ...additions].slice(-MAX_ORCHESTRATION_EVENTS);
+}
 
 function boundedInteger(value, fallback, min, max) {
   const parsed = Number(value);
@@ -95,10 +100,10 @@ export async function runAssignedTasks(store, modelRunner = createConfiguredTask
     delete started.nextAttemptAt;
     delete started.failure;
     if (started.kind === 'orchestration') {
-      started.events = [...(started.events ?? []),
+      started.events = appendOrchestrationEvents(started.events, [
         { type: 'orchestration.worker_claimed', attempt: started.attemptCount, at: started.updatedAt },
         { type: 'orchestration.started', attempt: started.attemptCount, at: started.updatedAt }
-      ];
+      ]);
     }
     store.tasks.set(started.id, started);
 
@@ -146,7 +151,7 @@ export async function runAssignedTasks(store, modelRunner = createConfiguredTask
         !(completed.events ?? []).some((event) => event.type === 'orchestration.completed')) {
       completed = {
         ...completed,
-        events: [...(completed.events ?? []), { type: 'orchestration.completed', attempt: started.attemptCount, at: completedAt }]
+        events: appendOrchestrationEvents(completed.events, [{ type: 'orchestration.completed', attempt: started.attemptCount, at: completedAt }])
       };
       store.tasks.set(completed.id, completed);
     }
@@ -188,7 +193,7 @@ export async function runAssignedTasks(store, modelRunner = createConfiguredTask
           nextAttemptAt,
           lastErrorCode: code,
           failure: { code, at },
-          events: [...(activeTask.events ?? []), {
+          events: task.kind === 'orchestration' ? appendOrchestrationEvents(activeTask.events, [{
             type: task.kind === 'orchestration' ? 'orchestration.retry_scheduled' : 'task.retry_scheduled',
             attempt: activeTask.attemptCount,
             maxAttempts: activeTask.maxAttempts,
@@ -214,13 +219,13 @@ export async function runAssignedTasks(store, modelRunner = createConfiguredTask
         deadLettered: retryable && activeTask.attemptCount >= activeTask.maxAttempts
       };
       if (failed.kind === 'orchestration') {
-        failed.events = [...(failed.events ?? []), {
+        failed.events = appendOrchestrationEvents(failed.events, [{
           type: failed.deadLettered ? 'orchestration.dead_lettered' : 'orchestration.failed',
           attempt: activeTask.attemptCount,
           maxAttempts: activeTask.maxAttempts,
           errorCode: code,
           at
-        }];
+        }]);
       } else if (failed.deadLettered) {
         failed.events = [...failed.events, { type: 'task.dead_lettered', attempt: activeTask.attemptCount, errorCode: code, at }];
       }
