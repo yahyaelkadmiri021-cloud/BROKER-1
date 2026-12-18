@@ -89,3 +89,88 @@ test('background task runner preserves the existing model client unless Gemini i
   assert.equal(result.content, 'worker result');
   assert.equal(calls.length, 1);
 });
+
+
+test('provider lifecycle reports configured, degraded, recovered, and disabled states without secrets', async () => {
+  let shouldFail = true;
+  const router = (await import('../src/multi-model-router.js')).createMultiModelRouter({
+    providers: [
+      {
+        id: 'remote-test',
+        displayName: 'Remote Test Provider',
+        enabled: true,
+        apiKey: 'never-expose-this-secret',
+        estimatedCostUsd: 0.001,
+        async generate() {
+          if (shouldFail) {
+            const error = new Error('sensitive provider response must not be exposed');
+            error.code = 'provider_rate_limited';
+            error.retryable = true;
+            throw error;
+          }
+          return { content: 'recovered result', model: 'test-model' };
+        }
+      },
+      {
+        id: 'disabled-test',
+        displayName: 'Disabled Test Provider',
+        enabled: false,
+        apiKey: 'another-secret',
+        estimatedCostUsd: 0,
+        async generate() { throw new Error('must not run'); }
+      }
+    ],
+    defaultProvider: 'remote-test',
+    maxCostUsd: 0.01
+  });
+
+  const initial = router.listProviders();
+  assert.equal(initial.find((item) => item.id === 'remote-test').state, 'configured');
+  assert.equal(initial.find((item) => item.id === 'disabled-test').state, 'disabled');
+  assert.equal(JSON.stringify(initial).includes('never-expose-this-secret'), false);
+  assert.equal(JSON.stringify(initial).includes('another-secret'), false);
+
+  await assert.rejects(router.run(), (error) => error.code === 'provider_rate_limited');
+  const degraded = router.listProviders().find((item) => item.id === 'remote-test');
+  assert.equal(degraded.state, 'degraded');
+  assert.equal(degraded.consecutiveFailures, 1);
+  assert.equal(degraded.lastErrorCode, 'provider_rate_limited');
+  assert.equal(degraded.lastFailureType, 'transient');
+  assert.equal(JSON.stringify(degraded).includes('sensitive provider response'), false);
+
+  shouldFail = false;
+  const result = await router.run();
+  assert.equal(result.content, 'recovered result');
+  const recovered = router.listProviders().find((item) => item.id === 'remote-test');
+  assert.equal(recovered.state, 'available');
+  assert.equal(recovered.consecutiveFailures, 0);
+  assert.equal(recovered.lastErrorCode, null);
+  assert.equal(recovered.lastFailureType, null);
+
+  await assert.rejects(router.run({ providerId: 'disabled-test' }), (error) => error.code === 'provider_disabled');
+  assert.equal(router.listProviders().find((item) => item.id === 'disabled-test').state, 'disabled');
+});
+
+test('provider lifecycle classifies permanent failures without exposing error messages', async () => {
+  const router = (await import('../src/multi-model-router.js')).createMultiModelRouter({
+    providers: [{
+      id: 'permanent-test',
+      enabled: true,
+      estimatedCostUsd: 0,
+      async generate() {
+        const error = new Error('private response body containing credential');
+        error.code = 'provider_http_401';
+        error.retryable = false;
+        throw error;
+      }
+    }],
+    defaultProvider: 'permanent-test',
+    maxCostUsd: 0
+  });
+  await assert.rejects(router.run(), (error) => error.code === 'provider_http_401');
+  const status = router.listProviders()[0];
+  assert.equal(status.state, 'degraded');
+  assert.equal(status.lastFailureType, 'permanent');
+  assert.equal(status.lastErrorCode, 'provider_http_401');
+  assert.equal(JSON.stringify(status).includes('credential'), false);
+});
