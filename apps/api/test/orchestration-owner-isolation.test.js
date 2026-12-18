@@ -89,5 +89,6 @@ test('orchestration list, detail, traces, and cancellation are owner-scoped', as
 
   const ownerCancel = await api.post(`${runPath}/cancel`, {}, api.ownerHeaders);
   assert.equal(ownerCancel.status, 200);
-  assert.equal(api.store.tasks.get(run.id).cancellationRequested, true);
+  assert.equal(api.store.tasks.get(run.id).status, 'cancelled');
+  assert.ok(api.store.tasks.get(run.id).cancelledAt);
 });
