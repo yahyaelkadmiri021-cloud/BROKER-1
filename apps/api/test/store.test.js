@@ -353,6 +353,10 @@ test('order transitions are atomic across persistent store instances and reject 
     id: 'order-1', requesterId: 'requester-1', providerId: 'provider-1',
     status: 'accepted', events: []
   });
+  assert.throws(
+    () => first.transitionOrderAtomically('order-1', 'in_progress', 'provider-1', 'attacker-owner'),
+    (error) => error.code === 'actor_not_authorized'
+  );
   const started = first.transitionOrderAtomically('order-1', 'in_progress', 'provider-1', 'provider-owner');
   assert.equal(started.status, 'in_progress');
   assert.throws(
@@ -377,6 +381,10 @@ test('in-memory order transition enforces participant and actor-role checks', ()
   });
   assert.throws(
     () => store.transitionOrderAtomically('order-1', 'in_progress', 'outsider', 'outsider-owner'),
+    (error) => error.code === 'actor_not_authorized'
+  );
+  assert.throws(
+    () => store.transitionOrderAtomically('order-1', 'in_progress', 'provider-1', 'attacker-owner'),
     (error) => error.code === 'actor_not_authorized'
   );
   assert.throws(
