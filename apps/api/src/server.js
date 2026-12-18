@@ -560,6 +560,32 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           availability: availability ?? undefined
         }));
       }
+      if (request.method === 'GET' && url.pathname === '/api/v1/listings/compare') {
+        const rawIds = url.searchParams.get('ids') ?? '';
+        const ids = rawIds.split(',').map((id) => id.trim()).filter(Boolean);
+        if (ids.length < 2 || ids.length > 5 || new Set(ids).size !== ids.length) {
+          return send(response, 400, { error: 'invalid_comparison_ids', message: 'Provide 2–5 unique listing IDs.' });
+        }
+        const listings = ids.map((id) => store.listings.get(id));
+        if (listings.some((listing) => !listing || listing.status !== 'published')) {
+          return send(response, 404, { error: 'listing_not_found' });
+        }
+        const comparison = listings.map((listing) => ({
+          id: listing.id,
+          providerId: listing.providerId,
+          title: listing.title,
+          description: listing.description,
+          category: listing.category,
+          priceMinor: listing.priceMinor,
+          currency: listing.currency,
+          deliveryDays: listing.deliveryDays,
+          capabilities: listing.capabilities ?? [],
+          availability: listing.availability ?? 'available',
+          terms: listing.terms ?? '',
+          tags: listing.tags ?? []
+        }));
+        return send(response, 200, { listings: comparison });
+      }
       if (request.method === 'POST' && url.pathname === '/api/v1/orders') {
         const body = await readJson(request);
         const listing = store.listings.get(body.listingId);
