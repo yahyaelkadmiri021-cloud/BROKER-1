@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStore } from '../src/store.js';
+import { createOrchestrationTask } from '../src/orchestration-runner.js';
 import { backupDatabase } from '../src/backup.js';
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
@@ -22,6 +23,27 @@ test('persists marketplace records across store instances', async (t) => {
   assert.equal(second.tasks.get('task-1').status, 'open');
   assert.equal(second.users.get('user-1').email, 'user@example.com');
   second.close();
+});
+
+test('SQLite worker lease recovery keeps orchestration events bounded and records recovery', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-orchestration-retention-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const store = createStore({ dbPath });
+  t.after(() => store.close());
+  const task = createOrchestrationTask({
+    id: 'retention-recovery-run', ownerId: 'retention-owner', prompt: 'Recover safely'
+  });
+  task.status = 'in_progress';
+  task.events = Array.from({ length: 500 }, (_, index) => ({
+    type: 'orchestration.step_started', role: 'ceo', at: new Date(index).toISOString()
+  }));
+  store.tasks.set(task.id, task);
+  const recovered = store.claimNextTask('retention-worker', 60000, Date.now());
+  assert.equal(recovered.id, task.id);
+  assert.equal(recovered.events.length, 500);
+  assert.equal(recovered.events.at(-1).type, 'orchestration.worker_recovered');
+  assert.equal(recovered.events.some((event) => event.at === new Date(0).toISOString()), false);
 });
 
 test('migrates an earlier database schema without losing records', async (t) => {
