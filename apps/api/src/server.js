@@ -927,6 +927,15 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const runs = [...store.tasks.values()].filter((item) => item.kind === 'orchestration' && (!request.user ? true : item.ownerId === request.user.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         return send(response, 200, runs);
       }
+      const orchestrationTraceMatch = url.pathname.match(/^\\/api\\/v1\\/orchestrations\\/([^/]+)\\/traces$/);
+      if (request.method === 'GET' && orchestrationTraceMatch) {
+        store.refresh?.('tasks');
+        const run = store.tasks.get(orchestrationTraceMatch[1]);
+        if (!run || run.kind !== 'orchestration' || (request.user && run.ownerId !== request.user.id)) {
+          return send(response, 404, { error: 'orchestration_not_found' });
+        }
+        return send(response, 200, toOrchestrationTrace(run));
+      }
       const orchestrationCancelMatch = url.pathname.match(/^\/api\/v1\/orchestrations\/([^/]+)\/cancel$/);
       if (request.method === 'POST' && orchestrationCancelMatch) {
         const run = store.tasks.get(orchestrationCancelMatch[1]);
