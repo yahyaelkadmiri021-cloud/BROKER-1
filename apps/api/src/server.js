@@ -449,7 +449,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 201, { id: review.id, orderId: order.id, score: review.score, comment: review.comment, createdAt: review.createdAt });
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/agents') {
-        const agents = findAgents([...store.agents.values()].filter((agent) => agent.id !== ORCHESTRATION_AGENT_ID), {
+        const agents = findAgents([...store.agents.values()].filter((agent) => agent.id !== ORCHESTRATION_AGENT_ID).sort((left, right) => left.id.localeCompare(right.id)), {
           capability: url.searchParams.get('capability') ?? undefined,
           query: url.searchParams.get('q') ?? undefined,
           category: url.searchParams.get('category') ?? undefined,
@@ -596,7 +596,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const max = url.searchParams.get('maxPriceMinor');
         const capability = url.searchParams.get('capability');
         const availability = url.searchParams.get('availability');
-        const listings = searchListings([...store.listings.values()], {
+        const listings = searchListings([...store.listings.values()].sort((left, right) => left.id.localeCompare(right.id)), {
           query: url.searchParams.get('q') ?? undefined,
           category: url.searchParams.get('category') ?? undefined,
           maxPriceMinor: max === null ? undefined : Number(max),
