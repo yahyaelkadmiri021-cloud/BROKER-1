@@ -550,7 +550,15 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/listings') {
         const max = url.searchParams.get('maxPriceMinor');
-        return send(response, 200, searchListings([...store.listings.values()], { query: url.searchParams.get('q') ?? undefined, category: url.searchParams.get('category') ?? undefined, maxPriceMinor: max === null ? undefined : Number(max) }));
+        const capability = url.searchParams.get('capability');
+        const availability = url.searchParams.get('availability');
+        return send(response, 200, searchListings([...store.listings.values()], {
+          query: url.searchParams.get('q') ?? undefined,
+          category: url.searchParams.get('category') ?? undefined,
+          maxPriceMinor: max === null ? undefined : Number(max),
+          capability: capability ?? undefined,
+          availability: availability ?? undefined
+        }));
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/orders') {
         const body = await readJson(request);
