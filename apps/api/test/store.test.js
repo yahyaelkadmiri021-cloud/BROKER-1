@@ -541,7 +541,8 @@ test('atomic inquiry responses recheck supplier verification inside the SQLite t
   t.after(() => rm(directory, { recursive: true, force: true }));
   const dbPath = join(directory, 'broker.sqlite');
   const store = createStore({ dbPath });
-  t.after(() => store.close());
+  let storeClosed = false;
+  t.after(() => { if (!storeClosed) store.close(); });
 
   const supplier = {
     id: 'supplier-agent',
@@ -589,6 +590,7 @@ test('atomic inquiry responses recheck supplier verification inside the SQLite t
   assert.equal(accepted.status, 'quoted');
 
   store.close();
+  storeClosed = true;
   const reopened = createStore({ dbPath });
   t.after(() => reopened.close());
   assert.equal(reopened.inquiries.get('inquiry-suspended').status, 'submitted');
