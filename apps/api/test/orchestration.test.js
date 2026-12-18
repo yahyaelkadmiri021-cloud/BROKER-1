@@ -61,6 +61,26 @@ test('queues a durable orchestration and worker runs CEO, Engineering, and Netwo
   assert.equal(fetched.status, 'completed');
 });
 
+test('orchestration lifecycle event storage retains only the latest 500 events', async (t) => {
+  const store = createStore();
+  t.after(() => store.close?.());
+  const api = await withServer(t, { store, modelRunner: async () => ({ content: 'ok' }) });
+  const created = await api.post('/api/v1/orchestrations', { ownerId: 'retention-owner', prompt: 'Retention test' });
+  assert.equal(created.status, 202);
+  const run = await created.json();
+  run.events = Array.from({ length: 500 }, (_, index) => ({
+    type: 'orchestration.step_started', role: 'ceo', at: new Date(index).toISOString(), attempt: 1
+  }));
+  store.tasks.set(run.id, run);
+  await runAssignedTasks(store, async () => ({ content: 'ok' }), 'retention-worker');
+  const persisted = store.tasks.get(run.id);
+  assert.equal(persisted.events.length, 500);
+  assert.ok(persisted.events.some((event) => event.type === 'orchestration.completed'));
+  assert.equal(persisted.events.some((event) => event.at === new Date(0).toISOString()), false);
+  const trace = await (await api.get('/api/v1/orchestrations/' + run.id + '/traces')).json();
+  assert.ok(trace.events.length > 0 && trace.events.length <= 500);
+});
+
 test('owner-scoped orchestration traces expose sanitized lifecycle metadata only', async (t) => {
   const store = createStore();
   const secret = 'orchestration-trace-test-secret-at-least-32-characters';

@@ -2,6 +2,12 @@ import { randomUUID } from 'node:crypto';
 
 export const ORCHESTRATION_AGENT_ID = 'broker-orchestration-system';
 
+const MAX_ORCHESTRATION_EVENTS = 500;
+
+function appendOrchestrationEvents(existing, additions) {
+  return [...(Array.isArray(existing) ? existing : []), ...additions].slice(-MAX_ORCHESTRATION_EVENTS);
+}
+
 export const ORCHESTRATION_ROLES = [
   {
     id: 'ceo',
@@ -98,7 +104,7 @@ export async function runOrchestrationTask(store, modelRunner, task, { ensureLea
         ? { ...item, status: 'running', startedAt, error: undefined }
         : item),
       updatedAt: startedAt,
-      events: [...(run.events ?? []), { type: 'orchestration.step_started', role: role.id, at: startedAt }]
+      events: appendOrchestrationEvents(run.events, [{ type: 'orchestration.step_started', role: role.id, at: startedAt }])
     };
     store.tasks.set(run.id, run);
 
@@ -130,10 +136,10 @@ export async function runOrchestrationTask(store, modelRunner, task, { ensureLea
             }
           : item),
         updatedAt: completedAt,
-        events: [...(run.events ?? []),
+        events: appendOrchestrationEvents(run.events, [
           { type: 'orchestration.step_completed', role: role.id, at: completedAt },
           { type: 'orchestration.step_checkpointed', role: role.id, at: completedAt }
-        ]
+        ])
       };
       store.tasks.set(run.id, run);
       finalModel = result.model ?? finalModel;
@@ -151,12 +157,12 @@ export async function runOrchestrationTask(store, modelRunner, task, { ensureLea
           ? { ...item, status: error?.retryable === true ? 'pending' : 'failed', lastFailure: failure }
           : item),
         updatedAt: failedAt,
-        events: [...(run.events ?? []), {
+        events: appendOrchestrationEvents(run.events, [{
           type: error?.retryable === true ? 'orchestration.step_retryable_failure' : 'orchestration.step_failed',
           role: role.id,
           errorCode: failure.code,
           at: failedAt
-        }]
+        }])
       };
       store.tasks.set(run.id, run);
       throw error;
