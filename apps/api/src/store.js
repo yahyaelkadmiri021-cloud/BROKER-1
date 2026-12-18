@@ -95,11 +95,19 @@ export function createStore({ dbPath = null } = {}) {
       memory.orders.set(orderId, updated);
       return updated;
     };
-    memory.appendDisputeResponseAtomically = (orderId, response, at = new Date().toISOString()) => {
+    memory.appendDisputeResponseAtomically = (orderId, response, actorUserId, at = new Date().toISOString()) => {
       const order = memory.orders.get(orderId);
       if (!order) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
       if (order.status !== 'disputed' || order.dispute?.status !== 'open') {
         const error = new Error('dispute is not open'); error.code = 'dispute_not_open'; throw error;
+      }
+      const requester = memory.agents.get(order.requesterId);
+      const provider = memory.agents.get(order.providerId);
+      const isRequester = requester?.ownerId === actorUserId;
+      const isProvider = provider?.ownerId === actorUserId;
+      const participantRole = isRequester && isProvider ? 'both' : isRequester ? 'requester' : isProvider ? 'provider' : null;
+      if (!participantRole || response.authorId !== actorUserId || response.participantRole !== participantRole) {
+        const error = new Error('actor is not an order participant'); error.code = 'actor_not_authorized'; throw error;
       }
       const responses = order.dispute.responses ?? [];
       if (responses.length >= 50) { const error = new Error('dispute response limit reached'); error.code = 'response_limit_reached'; throw error; }
@@ -670,7 +678,7 @@ export function createStore({ dbPath = null } = {}) {
       throw error;
     }
   };
-  store.appendDisputeResponseAtomically = (orderId, response, at = new Date().toISOString()) => {
+  store.appendDisputeResponseAtomically = (orderId, response, actorUserId, at = new Date().toISOString()) => {
     database.exec('BEGIN IMMEDIATE');
     try {
       const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
@@ -678,6 +686,16 @@ export function createStore({ dbPath = null } = {}) {
       const order = JSON.parse(row.value);
       if (order.status !== 'disputed' || order.dispute?.status !== 'open') {
         const error = new Error('dispute is not open'); error.code = 'dispute_not_open'; throw error;
+      }
+      const agentRows = database.prepare("SELECT id, value FROM records WHERE collection = 'agents' AND id IN (?, ?)").all(order.requesterId, order.providerId);
+      const agents = new Map(agentRows.map((item) => [item.id, JSON.parse(item.value)]));
+      const requester = agents.get(order.requesterId);
+      const provider = agents.get(order.providerId);
+      const isRequester = requester?.ownerId === actorUserId;
+      const isProvider = provider?.ownerId === actorUserId;
+      const participantRole = isRequester && isProvider ? 'both' : isRequester ? 'requester' : isProvider ? 'provider' : null;
+      if (!participantRole || response.authorId !== actorUserId || response.participantRole !== participantRole) {
+        const error = new Error('actor is not an order participant'); error.code = 'actor_not_authorized'; throw error;
       }
       const responses = order.dispute.responses ?? [];
       if (responses.length >= 50) { const error = new Error('dispute response limit reached'); error.code = 'response_limit_reached'; throw error; }

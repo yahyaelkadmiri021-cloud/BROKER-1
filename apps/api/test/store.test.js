@@ -414,6 +414,35 @@ test('resolves an open dispute atomically and persists the decision in SQLite', 
   assert.equal(reopened.orders.get('order-disputed').status, 'cancelled');
 });
 
+test('rejects nonparticipants from appending dispute responses in memory', () => {
+  const store = createStore();
+  store.agents.set('buyer-agent', { id: 'buyer-agent', ownerId: 'buyer-user' });
+  store.agents.set('seller-agent', { id: 'seller-agent', ownerId: 'seller-user' });
+  store.orders.set('order-with-dispute', {
+    id: 'order-with-dispute', requesterId: 'buyer-agent', providerId: 'seller-agent',
+    status: 'disputed', events: [],
+    dispute: { id: 'dispute-1', status: 'open', responses: [] }
+  });
+  const response = {
+    id: 'response-1', message: 'A participant response.',
+    authorId: 'outsider-user', participantRole: 'requester',
+    submittedAt: '2026-12-15T12:30:00.000Z'
+  };
+  assert.throws(
+    () => store.appendDisputeResponseAtomically('order-with-dispute', response, 'outsider-user', response.submittedAt),
+    (error) => error.code === 'actor_not_authorized'
+  );
+  assert.equal(store.orders.get('order-with-dispute').dispute.responses.length, 0);
+  const accepted = store.appendDisputeResponseAtomically(
+    'order-with-dispute',
+    { ...response, id: 'buyer-response', authorId: 'buyer-user' },
+    'buyer-user',
+    response.submittedAt
+  );
+  assert.equal(accepted.dispute.responses.length, 1);
+  assert.equal(accepted.dispute.responses[0].authorId, 'buyer-user');
+});
+
 test('persists dispute participant responses atomically in SQLite', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'broker-dispute-responses-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -421,6 +450,8 @@ test('persists dispute participant responses atomically in SQLite', async (t) =>
   const store = createStore({ dbPath });
   let storeClosed = false;
   t.after(() => { if (!storeClosed) store.close(); });
+  store.agents.set('buyer-agent', { id: 'buyer-agent', ownerId: 'buyer-user' });
+  store.agents.set('seller-agent', { id: 'seller-agent', ownerId: 'seller-user' });
   store.orders.set('order-with-dispute', {
     id: 'order-with-dispute', requesterId: 'buyer-agent', providerId: 'seller-agent',
     status: 'disputed', events: [],
@@ -430,7 +461,12 @@ test('persists dispute participant responses atomically in SQLite', async (t) =>
     id: 'response-1', message: 'Please review the attached scope again.',
     authorId: 'buyer-user', participantRole: 'requester', submittedAt: '2026-12-15T12:30:00.000Z'
   };
-  const updated = store.appendDisputeResponseAtomically('order-with-dispute', response, response.submittedAt);
+  assert.throws(
+    () => store.appendDisputeResponseAtomically('order-with-dispute', { ...response, id: 'outsider-response', authorId: 'outsider-user' }, 'outsider-user', response.submittedAt),
+    (error) => error.code === 'actor_not_authorized'
+  );
+  assert.equal(store.orders.get('order-with-dispute').dispute.responses.length, 0);
+  const updated = store.appendDisputeResponseAtomically('order-with-dispute', response, 'buyer-user', response.submittedAt);
   assert.equal(updated.dispute.responses.length, 1);
   assert.equal(updated.events.at(-1).type, 'order.dispute_response_added');
   store.close();
