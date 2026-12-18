@@ -308,14 +308,19 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
 
       if (request.method === 'GET' && url.pathname === '/api/v1/suppliers') {
-        const suppliers = findSuppliers([...store.agents.values()], {
+        const pagination = parsePagination(url);
+        if (pagination.error) return send(response, 400, {
+          error: pagination.error,
+          message: 'limit must be 1–100 and offset must be 0–1000000.'
+        });
+        const suppliers = findSuppliers([...store.agents.values()].sort((a, b) => a.id.localeCompare(b.id)), {
           query: url.searchParams.get('q') ?? undefined,
           countryCode: url.searchParams.get('country') ?? undefined,
           type: url.searchParams.get('type') ?? undefined,
           category: url.searchParams.get('category') ?? undefined,
           currency: url.searchParams.get('currency') ?? undefined
-        });
-        return send(response, 200, suppliers.map(toPublicAgent));
+        }).map(toPublicAgent);
+        return send(response, 200, pagination.requested ? paginateItems(suppliers, pagination) : suppliers);
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/suppliers') {
         if (!request.user) return send(response, 401, { error: 'authentication_required' });
