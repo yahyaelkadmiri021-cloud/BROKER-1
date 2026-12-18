@@ -20,6 +20,7 @@ function databasePair(t, prefix) {
 
 test('SQLite allows only one competing delivery decision across independent connections', async (t) => {
   const { dbPath, first, second } = databasePair(t, 'broker-delivery-decision-race-');
+  first.agents.set('buyer-agent', { id: 'buyer-agent', ownerId: 'buyer-owner' });
   first.orders.set('delivery-race-order', {
     id: 'delivery-race-order',
     requesterId: 'buyer-agent',
