@@ -293,3 +293,47 @@ test('rejects invalid listing comparison IDs and hides missing listings', async 
   assert.equal(missing.status, 404);
   assert.deepEqual(await missing.json(), { error: 'listing_not_found' });
 });
+
+
+test('rejects orders for listings marked unavailable', async (t) => {
+  const base = await withServer(t);
+  for (const id of ['unavailable-provider', 'unavailable-requester']) {
+    const response = await fetch(`${base}/api/v1/agents`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, name: id, ownerId: id })
+    });
+    assert.equal(response.status, 201);
+  }
+
+  const listingResponse = await fetch(`${base}/api/v1/listings`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      providerId: 'unavailable-provider',
+      title: 'Temporarily unavailable service',
+      description: 'This service cannot accept new orders',
+      category: 'research',
+      priceMinor: 1200,
+      currency: 'USD',
+      availability: 'unavailable'
+    })
+  });
+  assert.equal(listingResponse.status, 201);
+  const listing = await listingResponse.json();
+
+  const orderResponse = await fetch(`${base}/api/v1/orders`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      listingId: listing.id,
+      requesterId: 'unavailable-requester',
+      description: 'Attempt to order unavailable service'
+    })
+  });
+  assert.equal(orderResponse.status, 409);
+  assert.deepEqual(await orderResponse.json(), { error: 'listing_unavailable' });
+
+  const orders = await (await fetch(`${base}/api/v1/orders`)).json();
+  assert.equal(orders.length, 0);
+});
