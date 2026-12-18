@@ -88,7 +88,7 @@ export function toPublicAgent(agent) {
 export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, ownerUserIds = process.env.BROKER_OWNER_USER_IDS ?? '', adminUserIds = process.env.BROKER_ADMIN_USER_IDS ?? '', trustProxy = process.env.BROKER_TRUST_PROXY === 'true', trustedProxyIpList = process.env.BROKER_TRUSTED_PROXY_IPS ?? '', modelRunner = createConfiguredTaskRunner(), aiRouter = createConfiguredAiRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
   const configuredOwnerUserIds = new Set(String(ownerUserIds).split(',').map((value) => value.trim()).filter(Boolean));
   const configuredAdminUserIds = new Set(String(adminUserIds).split(',').map((value) => value.trim()).filter(Boolean));
-  const trustedProxyIps = parseTrustedProxyIps(trustedProxyIpList);
+  const trustedProxyIps = trustProxy ? parseTrustedProxyIps(trustedProxyIpList) : new Set();
   if (trustProxy && trustedProxyIps.size === 0) throw new Error('BROKER_TRUST_PROXY requires BROKER_TRUSTED_PROXY_IPS with at least one trusted proxy IP address.');
   const roleForUser = (user) => !user ? 'member' : configuredOwnerUserIds.has(user.id) ? 'owner' : configuredAdminUserIds.has(user.id) ? 'admin' : 'member';
   const isAdmin = (user) => ['owner', 'admin'].includes(roleForUser(user));
