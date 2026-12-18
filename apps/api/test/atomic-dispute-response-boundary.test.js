@@ -34,7 +34,7 @@ test('in-memory dispute response enforces participant identity and records its e
   ), (error) => error.code === 'actor_not_authorized');
 
   const accepted = response('requester-response', 'requester-user', 'requester');
-  store.appendDisputeResponseAtomically('disputed-order', accepted, 'requester-user');
+  store.appendDisputeResponseAtomically('disputed-order', accepted, 'requester-user', accepted.submittedAt);
   const order = store.orders.get('disputed-order');
   assert.deepEqual(order.dispute.responses, [accepted]);
   assert.deepEqual(order.events.at(-1), {
@@ -53,7 +53,7 @@ test('SQLite dispute response and order event persist together and reject forged
     'disputed-order', response('forged-response', 'outsider-user', 'provider'), 'outsider-user'
   ), (error) => error.code === 'actor_not_authorized');
   const accepted = response('provider-response', 'provider-user', 'provider');
-  store.appendDisputeResponseAtomically('disputed-order', accepted, 'provider-user');
+  store.appendDisputeResponseAtomically('disputed-order', accepted, 'provider-user', accepted.submittedAt);
   store.close();
 
   const reopened = createStore({ dbPath });
@@ -74,10 +74,10 @@ test('two SQLite connections append dispute responses without losing either resp
   seedDisputedOrder(first);
   t.after(() => { first.close(); second.close(); });
   first.appendDisputeResponseAtomically(
-    'disputed-order', response('requester-response', 'requester-user', 'requester'), 'requester-user'
+    'disputed-order', response('requester-response', 'requester-user', 'requester'), 'requester-user', '2026-12-18T10:01:00.000Z'
   );
   second.appendDisputeResponseAtomically(
-    'disputed-order', response('provider-response', 'provider-user', 'provider'), 'provider-user'
+    'disputed-order', response('provider-response', 'provider-user', 'provider'), 'provider-user', '2026-12-18T10:01:00.000Z'
   );
 
   const verify = createStore({ dbPath });
