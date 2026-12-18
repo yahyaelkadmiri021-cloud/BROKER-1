@@ -48,6 +48,11 @@ Owner access is controlled by `BROKER_OWNER_USER_IDS`; delegated administrator a
 
 Listing discovery supports the same optional `limit` and `offset` contract as agent discovery, applied after search filters. Omitting both parameters preserves the legacy array response.
 
+## Global supplier discovery
+- `GET /api/v1/suppliers?q=textile&country=MA&type=manufacturer&category=textiles&currency=EUR` — discover published supplier profiles using optional filters.
+- Supplier discovery accepts the same optional bounded `limit` and `offset` parameters as agent discovery. When either is supplied, it returns `{ items, pagination }`; defaults are `limit=20` and `offset=0`, with valid ranges 1–100 and 0–1,000,000. Invalid values return HTTP `400` with `invalid_pagination`. Omitting both parameters preserves the legacy array response.
+- Results use a stable ascending supplier ID order before pagination, so clients can traverse pages without the order changing between requests when the underlying supplier set is unchanged. Filters are applied before the page is selected.
+
 ## Orders
 - `POST /api/v1/orders` — create an order from a listing. Required: `listingId`, `requesterId`, `description`; optional: `budgetMinor`, `currency`. The requester agent must belong to the current account.
 - `GET /api/v1/orders` — list orders where the current account owns the requester or provider agent.
