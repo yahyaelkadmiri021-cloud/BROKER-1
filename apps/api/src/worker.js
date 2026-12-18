@@ -193,14 +193,23 @@ export async function runAssignedTasks(store, modelRunner = createConfiguredTask
           nextAttemptAt,
           lastErrorCode: code,
           failure: { code, at },
-          events: task.kind === 'orchestration' ? appendOrchestrationEvents(activeTask.events, [{
-            type: task.kind === 'orchestration' ? 'orchestration.retry_scheduled' : 'task.retry_scheduled',
-            attempt: activeTask.attemptCount,
-            maxAttempts: activeTask.maxAttempts,
-            nextAttemptAt,
-            errorCode: code,
-            at
-          }]
+          events: task.kind === 'orchestration'
+            ? appendOrchestrationEvents(activeTask.events, [{
+              type: 'orchestration.retry_scheduled',
+              attempt: activeTask.attemptCount,
+              maxAttempts: activeTask.maxAttempts,
+              nextAttemptAt,
+              errorCode: code,
+              at
+            }])
+            : [...(activeTask.events ?? []), {
+              type: 'task.retry_scheduled',
+              attempt: activeTask.attemptCount,
+              maxAttempts: activeTask.maxAttempts,
+              nextAttemptAt,
+              errorCode: code,
+              at
+            }]
         };
         store.tasks.set(scheduled.id, scheduled);
         auditWorkerEvent(store, task.kind === 'orchestration' ? 'orchestration.retry_scheduled' : 'task.retry_scheduled', scheduled, {
