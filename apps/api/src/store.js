@@ -151,7 +151,8 @@ export function createStore({ dbPath = null } = {}) {
     memory.decideDeliveryAtomically = (orderId, deliveryId, decision, requesterAgentId, requesterUserId, summary, disputeId, at = new Date().toISOString()) => {
       const order = memory.orders.get(orderId);
       if (!order) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
-      if (order.requesterId !== requesterAgentId) {
+      const requester = memory.agents.get(requesterAgentId);
+      if (order.requesterId !== requesterAgentId || requester?.ownerId !== requesterUserId) {
         const error = new Error('requester is not authorized'); error.code = 'actor_not_authorized'; throw error;
       }
       if (order.status !== 'delivered') {
@@ -761,7 +762,9 @@ export function createStore({ dbPath = null } = {}) {
       const row = database.prepare("SELECT value FROM records WHERE collection = 'orders' AND id = ?").get(orderId);
       if (!row) { const error = new Error('order not found'); error.code = 'order_not_found'; throw error; }
       const order = JSON.parse(row.value);
-      if (order.requesterId !== requesterAgentId) {
+      const requesterRow = database.prepare("SELECT value FROM records WHERE collection = 'agents' AND id = ?").get(requesterAgentId);
+      const requester = requesterRow ? JSON.parse(requesterRow.value) : null;
+      if (order.requesterId !== requesterAgentId || requester?.ownerId !== requesterUserId) {
         const error = new Error('requester is not authorized'); error.code = 'actor_not_authorized'; throw error;
       }
       if (order.status !== 'delivered') {
