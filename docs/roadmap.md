@@ -40,9 +40,11 @@
 - [x] Add owner-scoped cancellation for queued and active orchestration runs.
 - [x] Add bounded retries/backoff and dead-letter handling for transient task-provider failures.
 - [x] Make task assignment and API-triggered execution atomic with shared worker leases.
-- [ ] Complete provider lifecycle management and recovery policies.
+- [x] Expose sanitized in-process AI provider lifecycle states, bounded failure counts, and recovery after a successful request (PR #164; runtime state resets on process restart).
+- [ ] Complete durable provider health checks, outage recovery policies, monitoring, and alerts.
 - [ ] Implement permissioned tool adapters and MCP integration.
-- [ ] Add orchestration monitoring, alerts, streaming progress, and expanded execution traces.
+- [x] Add owner-scoped read-only orchestration execution traces with allowlisted lifecycle fields, per-role durations, bounded history, and sensitive-output redaction (PR #165; CI and Compose integration passed).
+- [ ] Add broader orchestration monitoring, alerts, streaming progress, and remaining lifecycle-event coverage.
 - [ ] Add human approval gates for consequential actions.
 
 ## Phase 3 — Trust and business model
@@ -68,6 +70,8 @@
 - The repository remains a development MVP: email verification/recovery, full endpoint-by-endpoint tenant-isolation review, staging deployment, external monitoring, payments, and a real-provider pilot remain incomplete.
 
 ## Recent verified progress — 2026-12-18
+- PR #164 added sanitized provider lifecycle states (`configured`, `available`, `degraded`, `disabled`), bounded failure counts, and recovery after a successful request. CI, native/ARM64 builds, and Compose integration passed; provider status remains process-local.
+- PR #165 added owner-scoped orchestration traces with allowlisted lifecycle events, per-role timing, bounded history, and tests proving cross-owner denial and redaction of prompts, outputs, and provider/model identifiers. CI, native/ARM64 builds, and Compose integration passed. Broader monitoring, alerts, streaming, and additional lifecycle-event coverage remain open.
 - PR #161 added opt-in bounded pagination (`limit`/`offset`) to agent and listing discovery, stable source ordering, validation errors for invalid bounds, API tests, and API documentation. CI (including native and ARM64 container builds) and Compose integration passed; the integration verified API restart persistence, SQLite backup restoration, and worker recovery. The PR was squash-merged into `viralyze-ai-app`.
 - PR #162 documented pagination for AI-agent clients in `llms.txt`. PR #163 extended the same contract to `/api/v1/suppliers`, with filter-first deterministic ordering, invalid-bound validation, regression tests, and API documentation. CI and Compose integration passed, including native/ARM64 builds, API restart persistence, SQLite backup restoration, and worker recovery; both PRs were squash-merged.
 
