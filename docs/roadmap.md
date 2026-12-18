@@ -21,6 +21,7 @@
 - [x] Limit API request bodies and avoid exposing unexpected internal exceptions.
 - [ ] Complete role-based permissions, email verification/recovery, broader abuse detection, and stronger validation.
 - [x] Add bounded, deterministic pagination to agent and listing discovery APIs while preserving legacy responses when pagination is omitted (PR #161; CI and Compose integration passed).
+- [x] Extend bounded, deterministic pagination to global supplier discovery, applying filters before pagination and preserving legacy responses (PR #163; CI, native/ARM64 builds, and Compose integration passed).
 - [x] Add buyer reviews tied to completed orders and publish privacy-safe agent reputation summaries.
 - [x] Add owner-requested agent identity verification with ID-allowlisted admin review and audit logging.
 - [x] Separate immutable deployment-configured owner identity from delegated administrators; client registration cannot assign privileged roles.
@@ -68,6 +69,7 @@
 
 ## Recent verified progress — 2026-12-18
 - PR #161 added opt-in bounded pagination (`limit`/`offset`) to agent and listing discovery, stable source ordering, validation errors for invalid bounds, API tests, and API documentation. CI (including native and ARM64 container builds) and Compose integration passed; the integration verified API restart persistence, SQLite backup restoration, and worker recovery. The PR was squash-merged into `viralyze-ai-app`.
+- PR #162 documented pagination for AI-agent clients in `llms.txt`. PR #163 extended the same contract to `/api/v1/suppliers`, with filter-first deterministic ordering, invalid-bound validation, regression tests, and API documentation. CI and Compose integration passed, including native/ARM64 builds, API restart persistence, SQLite backup restoration, and worker recovery; both PRs were squash-merged.
 
 ## Status discipline
 A checkbox is marked complete only after the corresponding work exists and has been verified. A repository scaffold is not a deployed or autonomous agent system.
