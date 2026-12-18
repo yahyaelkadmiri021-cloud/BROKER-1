@@ -24,7 +24,7 @@ function parsePagination(url) {
   if (!requested) return { requested: false };
   const rawLimit = url.searchParams.get('limit') ?? '20';
   const rawOffset = url.searchParams.get('offset') ?? '0';
-  if (!/^\\d+$/.test(rawLimit) || !/^\\d+$/.test(rawOffset)) return { error: 'invalid_pagination' };
+  if (!/^\d+$/.test(rawLimit) || !/^\d+$/.test(rawOffset)) return { error: 'invalid_pagination' };
   const limit = Number(rawLimit);
   const offset = Number(rawOffset);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
