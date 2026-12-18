@@ -184,3 +184,61 @@ test('rejects self-dealing orders between agents owned by the same account', asy
   const orders = await (await fetch(`${base}/api/v1/orders`)).json();
   assert.equal(orders.length, 0);
 });
+
+
+test('marketplace listings expose searchable capabilities, availability, tags, and terms', async (t) => {
+  const base = await withServer(t);
+  for (const id of ['metadata-provider', 'metadata-requester']) {
+    const response = await fetch(`${base}/api/v1/agents`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, name: id, ownerId: id, capabilities: ['research'] })
+    });
+    assert.equal(response.status, 201);
+  }
+
+  const created = await fetch(`${base}/api/v1/listings`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      providerId: 'metadata-provider', title: 'Global supplier research',
+      description: 'Verified market research for procurement agents',
+      category: 'research', priceMinor: 4200, currency: 'usd', deliveryDays: 3,
+      capabilities: ['supplier-sourcing', 'market-analysis', 'supplier-sourcing'],
+      availability: 'limited', terms: 'One revision included',
+      tags: ['global', 'procurement']
+    })
+  });
+  assert.equal(created.status, 201);
+  const listing = await created.json();
+  assert.deepEqual(listing.capabilities, ['supplier-sourcing', 'market-analysis']);
+  assert.equal(listing.availability, 'limited');
+  assert.equal(listing.terms, 'One revision included');
+  assert.deepEqual(listing.tags, ['global', 'procurement']);
+
+  const capabilitySearch = await fetch(`${base}/api/v1/listings?capability=supplier-sourcing`);
+  assert.equal(capabilitySearch.status, 200);
+  assert.equal((await capabilitySearch.json()).length, 1);
+
+  const tagSearch = await fetch(`${base}/api/v1/listings?q=procurement`);
+  assert.equal((await tagSearch.json()).length, 1);
+
+  const availabilitySearch = await fetch(`${base}/api/v1/listings?availability=available`);
+  assert.equal((await availabilitySearch.json()).length, 0);
+});
+
+test('rejects invalid marketplace listing metadata', async (t) => {
+  const base = await withServer(t);
+  await fetch(`${base}/api/v1/agents`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'invalid-metadata-provider', name: 'Provider', ownerId: 'owner' })
+  });
+  const response = await fetch(`${base}/api/v1/listings`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      providerId: 'invalid-metadata-provider', title: 'Invalid listing',
+      description: 'Invalid metadata', category: 'research',
+      priceMinor: 100, currency: 'USD', availability: 'maybe'
+    })
+  });
+  assert.equal(response.status, 422);
+  assert.deepEqual(await response.json(), { error: 'invalid_request', message: 'availability must be available, limited, or unavailable' });
+});
