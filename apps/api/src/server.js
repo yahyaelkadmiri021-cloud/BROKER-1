@@ -20,32 +20,33 @@ const SECURITY_HEADERS = Object.freeze({
 });
 
 function parsePagination(url) {
-  const hasPagination = url.searchParams.has('page') || url.searchParams.has('limit');
-  if (!hasPagination) return { requested: false };
-  const rawPage = url.searchParams.get('page') ?? '1';
+  const requested = url.searchParams.has('limit') || url.searchParams.has('offset');
+  if (!requested) return { requested: false };
   const rawLimit = url.searchParams.get('limit') ?? '20';
-  if (!/^\d+$/.test(rawPage) || !/^\d+$/.test(rawLimit)) return { error: 'invalid_pagination' };
-  const page = Number(rawPage);
+  const rawOffset = url.searchParams.get('offset') ?? '0';
+  if (!/^\\d+$/.test(rawLimit) || !/^\\d+$/.test(rawOffset)) return { error: 'invalid_pagination' };
   const limit = Number(rawLimit);
-  if (!Number.isSafeInteger(page) || page < 1 || page > 1000000 ||
-      !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+  const offset = Number(rawOffset);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
+      !Number.isSafeInteger(offset) || offset < 0 || offset > 1000000) {
     return { error: 'invalid_pagination' };
   }
-  return { requested: true, page, limit };
+  return { requested: true, limit, offset };
 }
 function paginateItems(items, pagination) {
   const total = items.length;
-  const totalPages = Math.ceil(total / pagination.limit);
-  const start = (pagination.page - 1) * pagination.limit;
+  const pageItems = items.slice(pagination.offset, pagination.offset + pagination.limit);
+  const nextOffset = pagination.offset + pageItems.length;
+  const hasNextPage = nextOffset < total;
   return {
-    items: items.slice(start, start + pagination.limit),
+    items: pageItems,
     pagination: {
-      page: pagination.page,
       limit: pagination.limit,
+      offset: pagination.offset,
       total,
-      totalPages,
-      hasNextPage: pagination.page < totalPages,
-      hasPreviousPage: pagination.page > 1 && total > 0
+      hasNextPage,
+      hasPreviousPage: pagination.offset > 0,
+      nextOffset: hasNextPage ? nextOffset : null
     }
   };
 }
@@ -463,7 +464,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           }};
         });
         const pagination = parsePagination(url);
-        if (pagination.error) return send(response, 400, { error: pagination.error, message: 'page must be 1–1000000 and limit must be 1–100.' });
+        if (pagination.error) return send(response, 400, { error: pagination.error, message: 'limit must be 1–100 and offset must be 0–1000000.' });
         return send(response, 200, pagination.requested ? paginateItems(enriched, pagination) : enriched);
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/agent-inquiries') {
