@@ -91,6 +91,9 @@ export function toPublicAgent(agent) {
   return { ...publicAgent, supplierProfile: publicSupplierProfile };
 }
 export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, ownerUserIds = process.env.BROKER_OWNER_USER_IDS ?? '', adminUserIds = process.env.BROKER_ADMIN_USER_IDS ?? '', modelRunner = createConfiguredTaskRunner(), aiRouter = createConfiguredAiRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
+  if (requireAuth && (typeof authSecret !== 'string' || authSecret.length < 32)) {
+    throw new Error('BROKER_AUTH_SECRET must contain at least 32 characters when API authentication is enabled.');
+  }
   const configuredOwnerUserIds = new Set(String(ownerUserIds).split(',').map((value) => value.trim()).filter(Boolean));
   const configuredAdminUserIds = new Set(String(adminUserIds).split(',').map((value) => value.trim()).filter(Boolean));
   const roleForUser = (user) => !user ? 'member' : configuredOwnerUserIds.has(user.id) ? 'owner' : configuredAdminUserIds.has(user.id) ? 'admin' : 'member';
