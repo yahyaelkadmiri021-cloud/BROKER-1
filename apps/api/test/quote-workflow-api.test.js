@@ -165,4 +165,31 @@ test('unverified supplier cannot publish listings or complete quote orders', asy
   const staleQuoteAcceptance = await post('/api/v1/agent-inquiries/' + secondInquiry.id + '/accept', {}, requesterUser.token);
   assert.equal(staleQuoteAcceptance.status, 403);
   assert.deepEqual(await staleQuoteAcceptance.json(), { error: 'supplier_verification_required' });
+
+  store.agents.set(supplier.id, {
+    ...store.agents.get(supplier.id),
+    supplierProfile: { ...store.agents.get(supplier.id).supplierProfile, verificationStatus: 'verified' }
+  });
+  // Simulate verification revocation after the route check but before the atomic write.
+  const thirdInquiryResponse = await post('/api/v1/agent-inquiries', {
+    requesterAgentId: requester.id, providerAgentId: supplier.id,
+    requestType: 'quote', message: 'Quote during a verification-state race'
+  }, requesterUser.token);
+  assert.equal(thirdInquiryResponse.status, 201);
+  const thirdInquiry = await thirdInquiryResponse.json();
+  const originalRespondAtomically = store.respondInquiryAtomically;
+  store.respondInquiryAtomically = (...args) => {
+    const currentSupplier = store.agents.get(supplier.id);
+    store.agents.set(supplier.id, {
+      ...currentSupplier,
+      supplierProfile: { ...currentSupplier.supplierProfile, verificationStatus: 'suspended' }
+    });
+    return originalRespondAtomically(...args);
+  };
+  const racedQuote = await post('/api/v1/agent-inquiries/' + thirdInquiry.id + '/respond', {
+    decision: 'quote', amountMinor: 15000, currency: 'CAD', duration: '5 days'
+  }, supplierUser.token);
+  assert.equal(racedQuote.status, 403);
+  assert.deepEqual(await racedQuote.json(), { error: 'supplier_verification_required' });
+  assert.equal(store.inquiries.get(thirdInquiry.id).status, 'submitted');
 });
