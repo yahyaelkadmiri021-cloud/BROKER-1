@@ -48,10 +48,11 @@ test('quote workflow enforces provider and requester ownership and accepts a pri
   }, requesterUser.token);
   assert.equal(wrongProvider.status, 403);
 
-  const quoteResponse = await post(`/api/v1/agent-inquiries/${inquiry.id}/respond`, {
+  const concurrentQuotes = await Promise.all([1, 2].map(() => post(`/api/v1/agent-inquiries/${inquiry.id}/respond`, {
     decision: 'quote', amountMinor: 12500, currency: 'usd', duration: '3 business days', terms: 'One revision included.'
-  }, providerUser.token);
-  assert.equal(quoteResponse.status, 200);
+  }, providerUser.token)));
+  assert.deepEqual(concurrentQuotes.map((response) => response.status).sort(), [200, 409]);
+  const quoteResponse = concurrentQuotes.find((response) => response.status === 200);
   const quoted = await quoteResponse.json();
   assert.equal(quoted.status, 'quoted');
   assert.deepEqual(quoted.quote, { amountMinor: 12500, currency: 'USD', duration: '3 business days', terms: 'One revision included.' });
