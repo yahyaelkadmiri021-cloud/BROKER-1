@@ -130,7 +130,10 @@ export async function runOrchestrationTask(store, modelRunner, task, { ensureLea
             }
           : item),
         updatedAt: completedAt,
-        events: [...(run.events ?? []), { type: 'orchestration.step_completed', role: role.id, at: completedAt }]
+        events: [...(run.events ?? []),
+          { type: 'orchestration.step_completed', role: role.id, at: completedAt },
+          { type: 'orchestration.step_checkpointed', role: role.id, at: completedAt }
+        ]
       };
       store.tasks.set(run.id, run);
       finalModel = result.model ?? finalModel;
