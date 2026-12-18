@@ -70,6 +70,7 @@
 - The repository remains a development MVP: email verification/recovery, full endpoint-by-endpoint tenant-isolation review, staging deployment, external monitoring, payments, and a real-provider pilot remain incomplete.
 
 ## Recent verified progress — 2026-12-18
+- PR #168 completed orchestration trace retention across cancellation and SQLite worker-lease recovery, added an explicit `worker_recovered` trace event, and tested both paths. CI, native/ARM64 builds, and Compose integration passed.
 - PR #166 completed the structured orchestration lifecycle sequence by adding worker-claimed, started, per-role checkpointed, completed, failed, and dead-lettered events. It extended the owner-scoped trace allowlist and added success/failure redaction tests. CI, native/ARM64 builds, and Compose integration passed.
 - PR #167 enforces the 500-event trace-history ceiling at write time in worker and role-runner updates, not just in API serialization; regression tests prove the persisted history stays capped. CI, native/ARM64 builds, and Compose integration passed.
 - PR #164 added sanitized provider lifecycle states (`configured`, `available`, `degraded`, `disabled`), bounded failure counts, and recovery after a successful request. CI, native/ARM64 builds, and Compose integration passed; provider status remains process-local.
