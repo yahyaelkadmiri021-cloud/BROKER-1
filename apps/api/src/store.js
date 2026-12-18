@@ -592,6 +592,20 @@ export function createStore({ dbPath = null } = {}) {
         }
         const lease = database.prepare('SELECT expires_at FROM task_leases WHERE task_id = ?').get(task.id);
         if (lease && lease.expires_at > now) continue;
+        if (task.kind === 'orchestration' && task.cancelRequestedAt) {
+          task.status = 'cancelled';
+          task.cancelledAt = new Date(now).toISOString();
+          task.updatedAt = task.cancelledAt;
+          task.events = appendTaskLifecycleEvent(task, {
+            type: 'orchestration.cancelled',
+            at: task.cancelledAt
+          });
+          database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'tasks' AND id = ?")
+            .run(JSON.stringify(task), task.updatedAt, task.id);
+          database.prepare('DELETE FROM task_leases WHERE task_id = ?').run(task.id);
+          store.tasks.set(task.id, task);
+          continue;
+        }
         if (task.status === 'in_progress') {
           task.status = 'assigned'; task.updatedAt = new Date(now).toISOString();
           task.events = appendTaskLifecycleEvent(task, {
