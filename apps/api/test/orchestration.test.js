@@ -450,6 +450,24 @@ test('cancellation during a role stops later stages after the current model call
   ));
 });
 
+test('cancelling an orchestration preserves the 500-event storage bound', async (t) => {
+  const store = createStore();
+  t.after(() => store.close?.());
+  const api = await withServer(t, { store });
+  const created = await api.post('/api/v1/orchestrations', { ownerId: 'cancel-retention-owner', prompt: 'Cancel retention test' });
+  assert.equal(created.status, 202);
+  const run = await created.json();
+  run.events = Array.from({ length: 500 }, (_, index) => ({
+    type: 'orchestration.step_started', role: 'ceo', at: new Date(index).toISOString()
+  }));
+  store.tasks.set(run.id, run);
+  const cancelled = await api.post('/api/v1/orchestrations/' + run.id + '/cancel', {});
+  assert.equal(cancelled.status, 200);
+  const persisted = store.tasks.get(run.id);
+  assert.equal(persisted.events.length, 500);
+  assert.equal(persisted.events.at(-1).type, 'orchestration.cancelled');
+});
+
 test('another authenticated account cannot cancel an orchestration', async (t) => {
   const store = createStore();
   const secret = 'orchestration-cancel-owner-test-secret-32chars';
