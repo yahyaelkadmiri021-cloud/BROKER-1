@@ -337,3 +337,60 @@ test('rejects orders for listings marked unavailable', async (t) => {
   const orders = await (await fetch(`${base}/api/v1/orders`)).json();
   assert.equal(orders.length, 0);
 });
+
+
+test('agent and listing discovery support bounded opt-in pagination without changing legacy responses', async (t) => {
+  const base = await withServer(t);
+  for (const id of ['page-provider', 'page-requester', 'page-agent-3', 'page-agent-4']) {
+    const response = await fetch(`${base}/api/v1/agents`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, name: id, ownerId: id, capabilities: ['research'] })
+    });
+    assert.equal(response.status, 201);
+  }
+
+  const agentPageOne = await (await fetch(`${base}/api/v1/agents?page=1&limit=2`)).json();
+  const agentPageTwo = await (await fetch(`${base}/api/v1/agents?page=2&limit=2`)).json();
+  assert.equal(agentPageOne.pagination.page, 1);
+  assert.equal(agentPageOne.pagination.limit, 2);
+  assert.equal(agentPageOne.pagination.total, 4);
+  assert.equal(agentPageOne.items.length, 2);
+  assert.equal(agentPageTwo.items.length, 2);
+  assert.equal(agentPageOne.pagination.hasNextPage, true);
+  assert.equal(agentPageTwo.pagination.hasPreviousPage, true);
+  assert.equal(new Set([...agentPageOne.items, ...agentPageTwo.items].map((item) => item.id)).size, 4);
+
+  const legacyAgents = await (await fetch(`${base}/api/v1/agents`)).json();
+  assert.ok(Array.isArray(legacyAgents));
+
+  for (const [index, title] of ['Page listing one', 'Page listing two', 'Page listing three'].entries()) {
+    const response = await fetch(`${base}/api/v1/listings`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        providerId: 'page-provider', title, description: title, category: 'research',
+        priceMinor: 1000 + index, currency: 'USD'
+      })
+    });
+    assert.equal(response.status, 201);
+  }
+  const listingPageOne = await (await fetch(`${base}/api/v1/listings?page=1&limit=2`)).json();
+  const listingPageTwo = await (await fetch(`${base}/api/v1/listings?page=2&limit=2`)).json();
+  assert.equal(listingPageOne.pagination.total, 3);
+  assert.equal(listingPageOne.items.length, 2);
+  assert.equal(listingPageTwo.items.length, 1);
+  assert.equal(listingPageTwo.pagination.hasNextPage, false);
+  assert.equal(listingPageTwo.pagination.totalPages, 2);
+
+  const legacyListings = await (await fetch(`${base}/api/v1/listings`)).json();
+  assert.ok(Array.isArray(legacyListings));
+
+  for (const query of ['?page=0', '?page=abc', '?limit=101', '?limit=1.5']) {
+    const agentResponse = await fetch(`${base}/api/v1/agents${query}`);
+    assert.equal(agentResponse.status, 400);
+    assert.deepEqual(await agentResponse.json(), {
+      error: 'invalid_pagination', message: 'page must be 1–1000000 and limit must be 1–100.'
+    });
+    const listingResponse = await fetch(`${base}/api/v1/listings${query}`);
+    assert.equal(listingResponse.status, 400);
+  }
+});
