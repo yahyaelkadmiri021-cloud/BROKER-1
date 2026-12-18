@@ -535,3 +535,64 @@ test('SQLite delivery submissions serialize concurrent writers and reject stale 
   assert.equal(reopened.orders.get('order-atomic-delivery').status, 'delivered');
   assert.equal(reopened.orders.get('order-atomic-delivery').deliverySubmissions.length, 2);
 });
+
+test('atomic inquiry responses recheck supplier verification inside the SQLite transaction', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'broker-atomic-inquiry-verification-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, 'broker.sqlite');
+  const store = createStore({ dbPath });
+  let storeClosed = false;
+  t.after(() => { if (!storeClosed) store.close(); });
+
+  const supplier = {
+    id: 'supplier-agent',
+    ownerId: 'supplier-owner',
+    supplierProfile: { verificationStatus: 'suspended' }
+  };
+  store.agents.set(supplier.id, supplier);
+  store.inquiries.set('inquiry-suspended', {
+    id: 'inquiry-suspended',
+    providerAgentId: supplier.id,
+    providerOwnerId: 'supplier-owner',
+    status: 'submitted'
+  });
+
+  assert.throws(
+    () => store.respondInquiryAtomically(
+      'inquiry-suspended',
+      'supplier-owner',
+      { id: 'inquiry-suspended', status: 'quoted', quote: { amountMinor: 12000, currency: 'CAD' } },
+      '2026-12-18T13:30:00.000Z',
+      true
+    ),
+    (error) => error.code === 'supplier_verification_required'
+  );
+  store.refresh('inquiries');
+  assert.equal(store.inquiries.get('inquiry-suspended').status, 'submitted');
+
+  store.agents.set(supplier.id, {
+    ...supplier,
+    supplierProfile: { verificationStatus: 'verified' }
+  });
+  store.inquiries.set('inquiry-verified', {
+    id: 'inquiry-verified',
+    providerAgentId: supplier.id,
+    providerOwnerId: 'supplier-owner',
+    status: 'submitted'
+  });
+  const accepted = store.respondInquiryAtomically(
+    'inquiry-verified',
+    'supplier-owner',
+    { id: 'inquiry-verified', status: 'quoted', quote: { amountMinor: 12000, currency: 'CAD' } },
+    '2026-12-18T13:31:00.000Z',
+    true
+  );
+  assert.equal(accepted.status, 'quoted');
+
+  store.close();
+  storeClosed = true;
+  const reopened = createStore({ dbPath });
+  t.after(() => reopened.close());
+  assert.equal(reopened.inquiries.get('inquiry-suspended').status, 'submitted');
+  assert.equal(reopened.inquiries.get('inquiry-verified').status, 'quoted');
+});

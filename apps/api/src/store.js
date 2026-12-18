@@ -159,13 +159,17 @@ export function createStore({ dbPath = null } = {}) {
       memory.orders.set(orderId, updated);
       return updated;
     };
-    memory.respondInquiryAtomically = (inquiryId, providerOwnerId, update, at = new Date().toISOString()) => {
+    memory.respondInquiryAtomically = (inquiryId, providerOwnerId, update, at = new Date().toISOString(), requireVerifiedSupplier = false) => {
       const inquiry = memory.inquiries.get(inquiryId);
       if (!inquiry || inquiry.providerOwnerId !== providerOwnerId) {
         const error = new Error('provider is not authorized for this inquiry'); error.code = 'provider_not_authorized'; throw error;
       }
       if (inquiry.status !== 'submitted') {
         const error = new Error('inquiry has already been answered'); error.code = 'inquiry_already_answered'; throw error;
+      }
+      const provider = memory.agents.get(inquiry.providerAgentId);
+      if (requireVerifiedSupplier && provider?.supplierProfile && provider.supplierProfile.verificationStatus !== 'verified') {
+        const error = new Error('supplier verification is required'); error.code = 'supplier_verification_required'; throw error;
       }
       const updated = { ...update, updatedAt: at };
       memory.inquiries.set(inquiryId, updated);
@@ -752,7 +756,7 @@ export function createStore({ dbPath = null } = {}) {
       throw error;
     }
   };
-  store.respondInquiryAtomically = (inquiryId, providerOwnerId, update, at = new Date().toISOString()) => {
+  store.respondInquiryAtomically = (inquiryId, providerOwnerId, update, at = new Date().toISOString(), requireVerifiedSupplier = false) => {
     database.exec('BEGIN IMMEDIATE');
     try {
       const row = database.prepare("SELECT value FROM records WHERE collection = 'inquiries' AND id = ?").get(inquiryId);
@@ -762,6 +766,13 @@ export function createStore({ dbPath = null } = {}) {
       }
       if (inquiry.status !== 'submitted') {
         const error = new Error('inquiry has already been answered'); error.code = 'inquiry_already_answered'; throw error;
+      }
+      if (requireVerifiedSupplier) {
+        const providerRow = database.prepare("SELECT value FROM records WHERE collection = 'agents' AND id = ?").get(inquiry.providerAgentId);
+        const provider = providerRow ? JSON.parse(providerRow.value) : null;
+        if (provider?.supplierProfile && provider.supplierProfile.verificationStatus !== 'verified') {
+          const error = new Error('supplier verification is required'); error.code = 'supplier_verification_required'; throw error;
+        }
       }
       const updated = { ...update, updatedAt: at };
       database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'inquiries' AND id = ?")

@@ -491,11 +491,12 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         let savedUpdate;
         try {
           savedUpdate = store.respondInquiryAtomically
-            ? store.respondInquiryAtomically(inquiry.id, request.user.id, update, at)
+            ? store.respondInquiryAtomically(inquiry.id, request.user.id, update, at, decision === 'quote')
             : null;
         } catch (error) {
           if (error.code === 'provider_not_authorized') return send(response, 403, { error: 'provider_not_owned_by_user' });
           if (error.code === 'inquiry_already_answered') return send(response, 409, { error: 'inquiry_already_responded' });
+          if (error.code === 'supplier_verification_required') return send(response, 403, { error: 'supplier_verification_required' });
           throw error;
         }
         if (!savedUpdate) return send(response, 503, { error: 'atomic_inquiry_response_unavailable' });
