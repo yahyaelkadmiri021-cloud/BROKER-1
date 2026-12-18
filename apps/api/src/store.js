@@ -5,6 +5,12 @@ import { transitionOrder, transitionTask } from '../../../packages/core/src/inde
 import { createLedgerTransaction as buildLedgerTransaction } from '../../../packages/core/src/ledger.js';
 
 const collections = ['agents', 'listings', 'orders', 'inquiries', 'reviews', 'tasks', 'users', 'audit'];
+const MAX_ORCHESTRATION_EVENTS = 500;
+
+function appendTaskLifecycleEvent(task, event) {
+  const events = [...(Array.isArray(task.events) ? task.events : []), event];
+  return task.kind === 'orchestration' ? events.slice(-MAX_ORCHESTRATION_EVENTS) : events;
+}
 
 class PersistentMap extends Map {
   constructor(database, collection) {
@@ -239,10 +245,10 @@ export function createStore({ dbPath = null } = {}) {
         ...task,
         ...(immediate ? { status: 'cancelled', cancelledAt: at } : { cancelRequestedAt: at }),
         updatedAt: at,
-        events: [...(task.events ?? []), {
+        events: appendTaskLifecycleEvent(task, {
           type: immediate ? 'orchestration.cancelled' : 'orchestration.cancel_requested',
           at
-        }]
+        })
       };
       memory.tasks.set(taskId, updated);
       return { accepted: true, status: updated.status, cancellationRequested: !immediate };
@@ -411,10 +417,10 @@ export function createStore({ dbPath = null } = {}) {
         ...task,
         ...(workerActive ? { cancelRequestedAt: at } : { status: 'cancelled', cancelledAt: at }),
         updatedAt: at,
-        events: [...(task.events ?? []), {
+        events: appendTaskLifecycleEvent(task, {
           type: workerActive ? 'orchestration.cancel_requested' : 'orchestration.cancelled',
           at
-        }]
+        })
       };
       database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'tasks' AND id = ?")
         .run(JSON.stringify(updated), at, taskId);
@@ -572,7 +578,10 @@ export function createStore({ dbPath = null } = {}) {
         if (lease && lease.expires_at > now) continue;
         if (task.status === 'in_progress') {
           task.status = 'assigned'; task.updatedAt = new Date(now).toISOString();
-          task.events = [...(task.events ?? []), { type: 'task.recovered_after_worker_lease_expiry', at: task.updatedAt }];
+          task.events = appendTaskLifecycleEvent(task, {
+            type: task.kind === 'orchestration' ? 'orchestration.worker_recovered' : 'task.recovered_after_worker_lease_expiry',
+            at: task.updatedAt
+          });
         }
         database.prepare("UPDATE records SET value = ?, updated_at = ? WHERE collection = 'tasks' AND id = ?").run(JSON.stringify(task), new Date(now).toISOString(), task.id);
         database.prepare('INSERT INTO task_leases(task_id, worker_id, expires_at) VALUES (?, ?, ?) ON CONFLICT(task_id) DO UPDATE SET worker_id=excluded.worker_id, expires_at=excluded.expires_at').run(task.id, workerId, now + leaseMs);

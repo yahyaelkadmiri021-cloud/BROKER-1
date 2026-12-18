@@ -24,7 +24,7 @@ Each role's status, output, model, provider, and completion timestamp are stored
 - `GET /api/v1/orchestrations/:id/traces` returns a structured timeline for one orchestration run, including a stable event sequence, lifecycle event types, role identifiers, timestamps, retry metadata, sanitized error codes, and per-role duration/status summaries.
 - In authenticated mode, the signed-in account must own the run. Requests for another owner's run return the same `404 orchestration_not_found` response as an unknown run.
 - Trace responses exclude the original prompt, role output text, provider/model names, credentials, raw exception messages, and request/response bodies. Only allowlisted event fields and validated error codes are serialized.
-- Trace history is bounded at write time to the latest 500 lifecycle events per orchestration run, including persisted SQLite state; the role summary contains only the three known orchestration roles.
+- Trace history is bounded at every orchestration lifecycle write (worker claims/recovery, role checkpoints, retries, completion/failure, and cancellation) to the latest 500 events per run, including persisted SQLite state; the role summary contains only the three known orchestration roles.
 
 ## Provider lifecycle status
 
