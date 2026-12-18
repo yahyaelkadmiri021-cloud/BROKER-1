@@ -205,13 +205,13 @@ test('delivery submissions are capped and reject stale order state atomically', 
     id: 'delivery-atomic-1', summary: 'Completed work', evidence: [],
     submittedBy: 'seller', submittedAt: new Date().toISOString(), status: 'pending_review'
   };
-  const inserted = store.appendDeliveryAtomically(order.id, 'seller-agent', delivery);
+  const inserted = store.appendDeliveryAtomically(order.id, 'seller-agent', 'seller', delivery);
   assert.equal(inserted.deliverySubmissions.length, 1);
   assert.equal(inserted.events.at(-1).type, 'order.delivery_submitted');
 
   store.orders.set(order.id, { ...inserted, status: 'delivered' });
   assert.throws(
-    () => store.appendDeliveryAtomically(order.id, 'seller-agent', { ...delivery, id: 'delivery-atomic-2' }),
+    () => store.appendDeliveryAtomically(order.id, 'seller-agent', 'seller', { ...delivery, id: 'delivery-atomic-2' }),
     (error) => error.code === 'order_not_in_progress'
   );
   assert.equal(store.orders.get(order.id).deliverySubmissions.length, 1);
