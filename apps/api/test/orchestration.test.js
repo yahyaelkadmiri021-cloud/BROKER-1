@@ -61,6 +61,58 @@ test('queues a durable orchestration and worker runs CEO, Engineering, and Netwo
   assert.equal(fetched.status, 'completed');
 });
 
+test('owner-scoped orchestration traces expose sanitized lifecycle metadata only', async (t) => {
+  const store = createStore();
+  const secret = 'orchestration-trace-test-secret-at-least-32-characters';
+  const owner = { id: 'trace-owner', email: 'trace-owner@example.test', role: 'member', passwordHash: 'unused' };
+  const other = { id: 'trace-other', email: 'trace-other@example.test', role: 'member', passwordHash: 'unused' };
+  store.users.set(owner.id, owner);
+  store.users.set(other.id, other);
+  const server = createApiServer({
+    store, requireAuth: true, authSecret: secret,
+    modelRunner: async ({ agent }) => ({ content: 'PRIVATE ROLE OUTPUT: ' + agent.id, model: 'private-model', provider: 'private-provider' })
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    store.close?.();
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const ownerHeaders = { authorization: 'Bearer ' + issueToken(owner, secret), 'content-type': 'application/json' };
+  const otherHeaders = { authorization: 'Bearer ' + issueToken(other, secret) };
+  const created = await fetch(base + '/api/v1/orchestrations', {
+    method: 'POST', headers: ownerHeaders, body: JSON.stringify({ prompt: 'PRIVATE PROMPT' })
+  });
+  assert.equal(created.status, 202);
+  const run = await created.json();
+  await runAssignedTasks(store, async ({ agent }) => ({
+    content: 'PRIVATE ROLE OUTPUT: ' + agent.id, model: 'private-model', provider: 'private-provider'
+  }), 'trace-worker');
+
+  const response = await fetch(base + '/api/v1/orchestrations/' + run.id + '/traces', { headers: ownerHeaders });
+  assert.equal(response.status, 200);
+  const trace = await response.json();
+  assert.equal(trace.taskId, run.id);
+  assert.equal(trace.status, 'completed');
+  assert.equal(trace.steps.length, 3);
+  assert.ok(trace.steps.every((step) => step.status === 'completed' && Number.isFinite(step.durationMs)));
+  assert.deepEqual(trace.events.map((event) => event.type), [
+    'orchestration.queued',
+    'orchestration.step_started', 'orchestration.step_completed',
+    'orchestration.step_started', 'orchestration.step_completed',
+    'orchestration.step_started', 'orchestration.step_completed',
+    'orchestration.completed'
+  ]);
+  assert.equal(JSON.stringify(trace).includes('PRIVATE PROMPT'), false);
+  assert.equal(JSON.stringify(trace).includes('PRIVATE ROLE OUTPUT'), false);
+  assert.equal(JSON.stringify(trace).includes('private-model'), false);
+  assert.equal(JSON.stringify(trace).includes('private-provider'), false);
+
+  const forbidden = await fetch(base + '/api/v1/orchestrations/' + run.id + '/traces', { headers: otherHeaders });
+  assert.equal(forbidden.status, 404);
+  assert.deepEqual(await forbidden.json(), { error: 'orchestration_not_found' });
+});
+
 test('rejects empty orchestration prompts', async (t) => {
   const api = await withServer(t);
   const response = await api.post('/api/v1/orchestrations', { ownerId: 'owner-1', prompt: ' ' });

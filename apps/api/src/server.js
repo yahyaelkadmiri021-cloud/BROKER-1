@@ -33,6 +33,64 @@ function parsePagination(url) {
   }
   return { requested: true, limit, offset };
 }
+const ORCHESTRATION_TRACE_EVENTS = new Set([
+  'orchestration.queued',
+  'orchestration.step_started',
+  'orchestration.step_completed',
+  'orchestration.step_retryable_failure',
+  'orchestration.step_failed',
+  'orchestration.retry_scheduled',
+  'orchestration.cancel_requested',
+  'orchestration.cancelled'
+]);
+const ORCHESTRATION_TRACE_ROLES = new Set(ORCHESTRATION_ROLES.map((role) => role.id));
+
+function toOrchestrationTrace(run) {
+  const events = (Array.isArray(run.events) ? run.events : [])
+    .filter((event) => event && ORCHESTRATION_TRACE_EVENTS.has(event.type))
+    .slice(-500)
+    .map((event, index) => ({
+      sequence: index + 1,
+      type: event.type,
+      ...(ORCHESTRATION_TRACE_ROLES.has(event.role) ? { role: event.role } : {}),
+      at: typeof event.at === 'string' && Number.isFinite(Date.parse(event.at)) ? event.at : null,
+      ...(typeof event.errorCode === 'string' && /^[a-z0-9_]{1,64}$/.test(event.errorCode) ? { errorCode: event.errorCode } : {}),
+      ...(Number.isInteger(event.attempt) && event.attempt >= 1 && event.attempt <= 10 ? { attempt: event.attempt } : {}),
+      ...(Number.isInteger(event.maxAttempts) && event.maxAttempts >= 1 && event.maxAttempts <= 10 ? { maxAttempts: event.maxAttempts } : {}),
+      ...(typeof event.nextAttemptAt === 'string' && Number.isFinite(Date.parse(event.nextAttemptAt)) ? { nextAttemptAt: event.nextAttemptAt } : {})
+    }));
+  const steps = (Array.isArray(run.steps) ? run.steps : [])
+    .filter((step) => ORCHESTRATION_TRACE_ROLES.has(step.role))
+    .map((step) => {
+      const started = typeof step.startedAt === 'string' ? Date.parse(step.startedAt) : NaN;
+      const completed = typeof step.completedAt === 'string' ? Date.parse(step.completedAt) : NaN;
+      const failureCode = typeof step.lastFailure?.code === 'string' && /^[a-z0-9_]{1,64}$/.test(step.lastFailure.code)
+        ? step.lastFailure.code : null;
+      return {
+        role: step.role,
+        status: ['pending', 'running', 'completed', 'failed', 'cancelled'].includes(step.status) ? step.status : 'pending',
+        startedAt: Number.isFinite(started) ? step.startedAt : null,
+        completedAt: Number.isFinite(completed) ? step.completedAt : null,
+        durationMs: Number.isFinite(started) && Number.isFinite(completed) && completed >= started ? completed - started : null,
+        ...(failureCode ? { lastErrorCode: failureCode } : {})
+      };
+    });
+  if (['completed', 'failed', 'cancelled'].includes(run.status) &&
+      !events.some((event) => event.type === 'orchestration.' + run.status)) {
+    events.push({ sequence: events.length + 1, type: 'orchestration.' + run.status, at: run.updatedAt });
+  }
+  return {
+    taskId: run.id,
+    status: run.status,
+    createdAt: run.createdAt,
+    updatedAt: run.updatedAt,
+    attemptCount: Number.isInteger(run.attemptCount) ? run.attemptCount : 0,
+    maxAttempts: Number.isInteger(run.maxAttempts) ? run.maxAttempts : null,
+    events,
+    steps
+  };
+}
+
 function paginateItems(items, pagination) {
   const total = items.length;
   const pageItems = items.slice(pagination.offset, pagination.offset + pagination.limit);
@@ -868,6 +926,17 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       if (request.method === 'GET' && url.pathname === '/api/v1/orchestrations') {
         const runs = [...store.tasks.values()].filter((item) => item.kind === 'orchestration' && (!request.user ? true : item.ownerId === request.user.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         return send(response, 200, runs);
+      }
+      const orchestrationTraceParts = url.pathname.split('/');
+      if (request.method === 'GET' && orchestrationTraceParts.length === 6 &&
+          orchestrationTraceParts[1] === 'api' && orchestrationTraceParts[2] === 'v1' &&
+          orchestrationTraceParts[3] === 'orchestrations' && orchestrationTraceParts[5] === 'traces') {
+        store.refresh?.('tasks');
+        const run = store.tasks.get(orchestrationTraceParts[4]);
+        if (!run || run.kind !== 'orchestration' || (request.user && run.ownerId !== request.user.id)) {
+          return send(response, 404, { error: 'orchestration_not_found' });
+        }
+        return send(response, 200, toOrchestrationTrace(run));
       }
       const orchestrationCancelMatch = url.pathname.match(/^\/api\/v1\/orchestrations\/([^/]+)\/cancel$/);
       if (request.method === 'POST' && orchestrationCancelMatch) {
