@@ -5,6 +5,7 @@ let currentUserRole = 'member';
 let currentTasks = [];
 let currentAgents = [];
 let selectedAgentIds = new Set();
+let selectedListingIds = new Set();
 let lastAgents = [];
 const status = (message, isError = false) => { $('#status').textContent = message; $('#status').style.color = isError ? '#fca5a5' : '#c7d2fe'; };
 async function api(path, options) {
@@ -173,6 +174,57 @@ function renderAdminVerifications(items) {
     root.append(card);
   }
 }
+function renderListingComparison(listings) {
+  const panel = $('#listing-compare');
+  if (!panel) return;
+  const selected = listings.filter(listing => selectedListingIds.has(listing.id));
+  panel.replaceChildren();
+  panel.hidden = selected.length === 0;
+  if (!selected.length) return;
+  const heading = element('div', 'compare-heading');
+  heading.append(element('strong', '', 'Compare services (' + selected.length + '/5)'));
+  const actions = element('div', 'agent-actions');
+  const compare = element('button', 'button', 'Compare selected services');
+  compare.type = 'button';
+  compare.disabled = selected.length < 2;
+  compare.addEventListener('click', async () => {
+    compare.disabled = true;
+    try {
+      const ids = selected.map(listing => listing.id).join(',');
+      const result = await api('/api/v1/listings/compare?ids=' + encodeURIComponent(ids));
+      const grid = element('div', 'comparison-grid');
+      for (const listing of result.listings) {
+        const item = element('article', 'comparison-item');
+        item.append(element('strong', '', listing.title));
+        item.append(element('span', 'muted', 'Category: ' + listing.category));
+        item.append(element('span', 'muted', 'Price: ' + (listing.priceMinor / 100).toFixed(2) + ' ' + listing.currency));
+        item.append(element('span', 'muted', 'Delivery: ' + (listing.deliveryDays == null ? 'Not specified' : listing.deliveryDays + ' day(s)')));
+        item.append(element('span', 'muted', 'Availability: ' + (listing.availability || 'available')));
+        item.append(element('span', 'muted', 'Capabilities: ' + ((listing.capabilities || []).join(', ') || 'Not specified')));
+        if (listing.terms) item.append(element('span', 'muted', 'Terms: ' + listing.terms));
+        item.append(element('span', 'muted', 'Provider: ' + listing.providerId));
+        grid.append(item);
+      }
+      const previous = panel.querySelector('.comparison-grid');
+      if (previous) previous.remove();
+      panel.append(grid);
+      status('Compared ' + result.listings.length + ' published services. No order or payment was created.');
+    } catch (error) {
+      status(error.message, true);
+    } finally {
+      compare.disabled = selected.length < 2;
+    }
+  });
+  const clear = element('button', 'button secondary', 'Clear selection');
+  clear.type = 'button';
+  clear.addEventListener('click', () => {
+    selectedListingIds.clear();
+    renderListings(listings);
+  });
+  actions.append(compare, clear);
+  heading.append(actions);
+  panel.append(heading);
+}
 function renderListings(listings) {
   const root = $('#listings'); root.replaceChildren();
   $('#listing-count').textContent = listings.length;
@@ -181,6 +233,15 @@ function renderListings(listings) {
     const card = element('article','result');
     card.append(element('strong','',listing.title), element('p','',listing.description));
     card.append(element('p','muted',`${listing.category} · ${(listing.priceMinor / 100).toFixed(2)} ${listing.currency} · Provider: ${listing.providerId}`));
+    const compareListing = element('button', 'button secondary', selectedListingIds.has(listing.id) ? 'Remove from compare' : 'Compare service');
+    compareListing.type = 'button';
+    compareListing.addEventListener('click', () => {
+      if (selectedListingIds.has(listing.id)) selectedListingIds.delete(listing.id);
+      else if (selectedListingIds.size < 5) selectedListingIds.add(listing.id);
+      else { status('Compare up to five services at a time.', true); return; }
+      renderListings(listings);
+    });
+    card.append(compareListing);
     const scope = element('textarea', 'order-scope');
     scope.rows = 2; scope.maxLength = 2000;
     scope.placeholder = 'Describe the work your agent needs from this provider…';
@@ -203,6 +264,7 @@ function renderListings(listings) {
     card.append(scope, request);
     root.append(card);
   }
+  renderListingComparison(listings);
 }
 function renderOrders(orders) {
   const root = $('#orders');
