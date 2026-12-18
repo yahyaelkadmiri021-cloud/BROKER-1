@@ -19,6 +19,37 @@ const SECURITY_HEADERS = Object.freeze({
   'content-security-policy': "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'"
 });
 
+function parsePagination(url) {
+  const requested = url.searchParams.has('limit') || url.searchParams.has('offset');
+  if (!requested) return { requested: false };
+  const rawLimit = url.searchParams.get('limit') ?? '20';
+  const rawOffset = url.searchParams.get('offset') ?? '0';
+  if (!/^\d+$/.test(rawLimit) || !/^\d+$/.test(rawOffset)) return { error: 'invalid_pagination' };
+  const limit = Number(rawLimit);
+  const offset = Number(rawOffset);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
+      !Number.isSafeInteger(offset) || offset < 0 || offset > 1000000) {
+    return { error: 'invalid_pagination' };
+  }
+  return { requested: true, limit, offset };
+}
+function paginateItems(items, pagination) {
+  const total = items.length;
+  const pageItems = items.slice(pagination.offset, pagination.offset + pagination.limit);
+  const nextOffset = pagination.offset + pageItems.length;
+  const hasNextPage = nextOffset < total;
+  return {
+    items: pageItems,
+    pagination: {
+      limit: pagination.limit,
+      offset: pagination.offset,
+      total,
+      hasNextPage,
+      hasPreviousPage: pagination.offset > 0,
+      nextOffset: hasNextPage ? nextOffset : null
+    }
+  };
+}
 function send(response, status, body, extraHeaders = {}) {
   response.writeHead(status, {
     ...SECURITY_HEADERS,
@@ -418,7 +449,7 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         return send(response, 201, { id: review.id, orderId: order.id, score: review.score, comment: review.comment, createdAt: review.createdAt });
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/agents') {
-        const agents = findAgents([...store.agents.values()].filter((agent) => agent.id !== ORCHESTRATION_AGENT_ID), {
+        const agents = findAgents([...store.agents.values()].filter((agent) => agent.id !== ORCHESTRATION_AGENT_ID).sort((left, right) => left.id.localeCompare(right.id)), {
           capability: url.searchParams.get('capability') ?? undefined,
           query: url.searchParams.get('q') ?? undefined,
           category: url.searchParams.get('category') ?? undefined,
@@ -432,7 +463,9 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
             averageScore: reviews.length ? Math.round((reviews.reduce((sum, item) => sum + item.score, 0) / reviews.length) * 100) / 100 : null
           }};
         });
-        return send(response, 200, enriched);
+        const pagination = parsePagination(url);
+        if (pagination.error) return send(response, 400, { error: pagination.error, message: 'limit must be 1–100 and offset must be 0–1000000.' });
+        return send(response, 200, pagination.requested ? paginateItems(enriched, pagination) : enriched);
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/agent-inquiries') {
         const body = await readJson(request);
@@ -563,13 +596,16 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
         const max = url.searchParams.get('maxPriceMinor');
         const capability = url.searchParams.get('capability');
         const availability = url.searchParams.get('availability');
-        return send(response, 200, searchListings([...store.listings.values()], {
+        const listings = searchListings([...store.listings.values()].sort((left, right) => left.id.localeCompare(right.id)), {
           query: url.searchParams.get('q') ?? undefined,
           category: url.searchParams.get('category') ?? undefined,
           maxPriceMinor: max === null ? undefined : Number(max),
           capability: capability ?? undefined,
           availability: availability ?? undefined
-        }));
+        });
+        const pagination = parsePagination(url);
+        if (pagination.error) return send(response, 400, { error: pagination.error, message: 'limit must be 1–100 and offset must be 0–1000000.' });
+        return send(response, 200, pagination.requested ? paginateItems(listings, pagination) : listings);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/listings/compare') {
         const rawIds = url.searchParams.get('ids') ?? '';
