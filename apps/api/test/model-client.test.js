@@ -62,6 +62,23 @@ test('known transient network failures are retryable', async () => {
   await assert.rejects(run(input), (error) => error.retryable === true && error.code === 'provider_network_error');
 });
 
+test('provider request timeouts receive a distinct retryable error code', async () => {
+  const timeout = new Error('private timeout details');
+  timeout.name = 'TimeoutError';
+  const run = createModelClient({
+    apiKey: 'test-key',
+    model: 'test-model',
+    timeoutMs: 25,
+    fetchImpl: async (_url, options) => {
+      assert.equal(options.signal instanceof AbortSignal, true);
+      throw timeout;
+    }
+  });
+  await assert.rejects(run(input), (error) =>
+    error.code === 'provider_timeout' && error.retryable === true &&
+    !error.message.includes('private timeout details'));
+});
+
 test('missing model configuration is a permanent error', async () => {
   const run = createModelClient({ apiKey: '', model: 'test-model' });
   await assert.rejects(run(input), (error) => error.code === 'model_api_key_missing' && error.retryable !== true);
