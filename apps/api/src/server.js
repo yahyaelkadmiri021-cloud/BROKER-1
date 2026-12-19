@@ -1081,5 +1081,28 @@ if (isDirectRun) {
   const host = process.env.HOST ?? '127.0.0.1';
   if (!process.env.BROKER_AUTH_SECRET || process.env.BROKER_AUTH_SECRET.length < 32) throw new Error('Set BROKER_AUTH_SECRET to a random secret of at least 32 characters before starting the API.');
   const store = createStore({ dbPath: process.env.BROKER_DB_PATH ?? './data/broker.sqlite' });
-  createApiServer({ store, requireAuth: true, authSecret: process.env.BROKER_AUTH_SECRET }).listen(port, host, () => process.stdout.write(`BROKER API listening on http://${host}:${port} (SQLite: ${store.databasePath})\n`));
+  const server = createApiServer({ store, requireAuth: true, authSecret: process.env.BROKER_AUTH_SECRET });
+  server.listen(port, host, () => process.stdout.write(`BROKER API listening on http://${host}:${port} (SQLite: ${store.databasePath})\n`));
+
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const forceExit = setTimeout(() => {
+      store.close?.();
+      process.exitCode = 1;
+      process.exit();
+    }, 10000);
+    forceExit.unref?.();
+    server.close((error) => {
+      clearTimeout(forceExit);
+      store.close?.();
+      if (error) {
+        process.stderr.write('BROKER API shutdown failed: ' + (error.message ?? 'unknown error') + '\n');
+        process.exitCode = 1;
+      }
+    });
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
 }
