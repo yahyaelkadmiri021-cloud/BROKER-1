@@ -16,7 +16,6 @@ concurrency:
 jobs:
   inspect-and-learn:
     name: Repository health and learning cycle
-    cache-mode: write
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
