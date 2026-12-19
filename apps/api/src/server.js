@@ -8,6 +8,7 @@ import { createConfiguredAiRouter, createConfiguredTaskRunner } from './ai-provi
 import { runAssignedTasks } from './worker.js';
 import { ORCHESTRATION_AGENT_ID, ORCHESTRATION_ROLES, createOrchestrationTask } from './orchestration-runner.js';
 import { createKnowledgeBase } from './knowledge-base.js';
+import { parseTrustedProxyIps, resolveClientIp } from './trusted-proxy.js';
 
 const SECURITY_HEADERS = Object.freeze({
   'x-content-type-options': 'nosniff',
@@ -125,13 +126,7 @@ function send(response, status, body, extraHeaders = {}) {
   response.end(JSON.stringify(body));
 }
 function rateLimitKey(request, scope, identity = '') {
-  const directIp = request.socket.remoteAddress ?? 'unknown';
-  const forwarded = process.env.BROKER_TRUST_PROXY === 'true'
-    ? request.headers['x-forwarded-for']
-    : null;
-  const clientIp = typeof forwarded === 'string' && forwarded.trim()
-    ? forwarded.split(',')[0].trim()
-    : directIp;
+  const clientIp = request.brokerClientIp ?? request.socket.remoteAddress ?? 'unknown';
   return createHash('sha256').update(scope + '|' + clientIp + '|' + identity).digest('hex');
 }
 function enforceRateLimit(store, request, response, scope, limit, windowMs, identity = '') {
@@ -186,12 +181,15 @@ export function toPublicAgent(agent) {
   } = supplierProfile;
   return { ...publicAgent, supplierProfile: publicSupplierProfile };
 }
-export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, ownerUserIds = process.env.BROKER_OWNER_USER_IDS ?? '', adminUserIds = process.env.BROKER_ADMIN_USER_IDS ?? '', modelRunner = createConfiguredTaskRunner(), aiRouter = createConfiguredAiRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
+export function createApiServer({ store = createStore(), requireAuth = false, authSecret = process.env.BROKER_AUTH_SECRET, ownerUserIds = process.env.BROKER_OWNER_USER_IDS ?? '', adminUserIds = process.env.BROKER_ADMIN_USER_IDS ?? '', trustProxy = process.env.BROKER_TRUST_PROXY === 'true', trustedProxyIpList = process.env.BROKER_TRUSTED_PROXY_IPS ?? '', modelRunner = createConfiguredTaskRunner(), aiRouter = createConfiguredAiRouter(), knowledgeBase = createKnowledgeBase() } = {}) {
   const configuredOwnerUserIds = new Set(String(ownerUserIds).split(',').map((value) => value.trim()).filter(Boolean));
   const configuredAdminUserIds = new Set(String(adminUserIds).split(',').map((value) => value.trim()).filter(Boolean));
+  const trustedProxyIps = parseTrustedProxyIps(trustedProxyIpList);
+  if (trustProxy && trustedProxyIps.size === 0) throw new Error('BROKER_TRUST_PROXY requires BROKER_TRUSTED_PROXY_IPS with at least one trusted proxy IP address.');
   const roleForUser = (user) => !user ? 'member' : configuredOwnerUserIds.has(user.id) ? 'owner' : configuredAdminUserIds.has(user.id) ? 'admin' : 'member';
   const isAdmin = (user) => ['owner', 'admin'].includes(roleForUser(user));
   return createServer(async (request, response) => {
+    request.brokerClientIp = resolveClientIp(request, { trustProxy, trustedProxyIps });
     const url = new URL(request.url ?? '/', 'http://localhost');
     try {
       store.refresh?.('agents', 'listings', 'orders', 'inquiries', 'reviews', 'tasks', 'users', 'audit');
