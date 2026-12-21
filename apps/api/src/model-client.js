@@ -6,6 +6,15 @@ const TRANSIENT_NETWORK_CODES = new Set([
   'EHOSTUNREACH', 'ECONNREFUSED', 'EPIPE'
 ]);
 
+function isTimeoutFailure(error) {
+  let current = error;
+  for (let depth = 0; current && depth < 5; depth += 1) {
+    if (current.name === 'AbortError' || current.name === 'TimeoutError') return true;
+    current = current.cause;
+  }
+  return false;
+}
+
 function isTransientNetworkFailure(error) {
   let current = error;
   for (let depth = 0; current && depth < 5; depth += 1) {
@@ -66,9 +75,10 @@ export function createModelClient({
         })
       });
     } catch (cause) {
-      const retryable = isTransientNetworkFailure(cause);
+      const timedOut = isTimeoutFailure(cause);
+      const retryable = timedOut || isTransientNetworkFailure(cause);
       const error = new Error('Model provider request failed');
-      error.code = retryable ? 'provider_network_error' : 'provider_request_failed';
+      error.code = timedOut ? 'provider_timeout' : (retryable ? 'provider_network_error' : 'provider_request_failed');
       error.retryable = retryable;
       error.cause = cause;
       throw error;

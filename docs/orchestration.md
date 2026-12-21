@@ -34,7 +34,7 @@ The authenticated `GET /api/v1/ai/providers` endpoint reports a sanitized runtim
 - `degraded`: the most recent generation attempt failed. The response includes only a validated error code, whether the failure was transient or permanent, a bounded consecutive-failure count, and the last-check timestamp.
 - `disabled`: the provider is not enabled by trusted server configuration.
 
-A later successful request moves a degraded provider back to `available`. Transient task failures continue to use the worker's existing bounded retry/backoff and dead-letter policy; provider state reporting does not add unbounded retries or automatic paid fallback. State is in-memory for the running API process and resets on restart. Provider credentials, raw error messages, request bodies, and response bodies are never included in the status response.
+A later successful request moves a degraded provider back to `available`. Provider request timeouts are classified as the sanitized `provider_timeout` error code and treated as transient; transient task failures continue to use the worker's existing bounded retry/backoff and dead-letter policy; provider state reporting does not add unbounded retries or automatic paid fallback. State is in-memory for the running API process and resets on restart. Provider credentials, raw error messages, request bodies, and response bodies are never included in the status response.
 
 ## Safety and current limitations
 
