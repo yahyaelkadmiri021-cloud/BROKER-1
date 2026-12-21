@@ -22,6 +22,12 @@ This is an accounting-record foundation only. It does **not**:
 
 Do not interpret an order marked completed as proof of settlement. Do not use this ledger as a substitute for payment-provider records or a reviewed accounting system.
 
+## Order cancellation and refund boundary
+
+The current order lifecycle supports status transitions to `cancelled`, including cancellation from requested, accepted, and in-progress states, and cancellation as an administrator's dispute-resolution outcome. These transitions update order state and append order events; they do **not** initiate a refund, reverse a payment, release held funds, or create ledger postings. The commission endpoint (`POST /api/v1/quotes/commission`) returns a calculation only; it does not charge a customer, reserve a commission, or create an accounting entry.
+
+Until a reviewed payment/refund integration exists, clients and operators must not describe a cancelled order as refunded or a calculated commission as earned, collected, or settled. Any future refund flow must verify the original payment with its provider, support idempotent full and partial refunds, and reconcile provider outcomes before recording accounting reversals.
+
 ## Next integration gates
 
 Before connecting ledger entries to marketplace orders:
