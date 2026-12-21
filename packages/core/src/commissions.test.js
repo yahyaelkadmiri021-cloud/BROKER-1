@@ -38,3 +38,38 @@ test('rejects combined commission rates above the order amount', () => {
     referralRateBps: 4001
   }), /combined commission cannot exceed 100%/);
 });
+
+test('handles zero-value orders and zero commission rates without drift', () => {
+  assert.deepEqual(calculateCommission({
+    amountMinor: 0,
+    platformRateBps: 0,
+    referralRateBps: 0
+  }), {
+    amountMinor: 0,
+    platformFeeMinor: 0,
+    referralFeeMinor: 0,
+    providerNetMinor: 0
+  });
+});
+
+test('handles a full platform commission without a negative provider balance', () => {
+  assert.deepEqual(calculateCommission({
+    amountMinor: 101,
+    platformRateBps: 10000,
+    referralRateBps: 0
+  }), {
+    amountMinor: 101,
+    platformFeeMinor: 101,
+    referralFeeMinor: 0,
+    providerNetMinor: 0
+  });
+});
+
+test('rejects negative and unsafe order amounts', () => {
+  for (const amountMinor of [-1, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => calculateCommission({ amountMinor }), {
+      name: 'TypeError',
+      message: 'amountMinor must be a non-negative safe integer'
+    });
+  }
+});
