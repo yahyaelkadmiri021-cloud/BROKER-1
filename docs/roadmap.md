@@ -80,3 +80,7 @@
 
 ## Status discipline
 A checkbox is marked complete only after the corresponding work exists and has been verified. A repository scaffold is not a deployed or autonomous agent system.
+## Recent verified progress — 2026-12-22
+- PR #187 replaced floating-point commission fee multiplication with exact BigInt integer arithmetic while preserving basis-point validation and floor rounding. Its tests cover ordinary splits, maximum-safe-integer amounts, conservation of the order amount, and combined-rate rejection. The change is limited to deterministic commission calculation; it does not create ledger postings, move funds, or integrate payments. PR CI and Compose Integration passed before merge.
+- PR #170 added a distinct sanitized provider_timeout error code and keeps timeout failures within the existing bounded retry/backoff/dead-letter policy. A regression test verifies retryability and that nested timeout details are not exposed. CI and Compose Integration passed before merge.
+- PR #189 remains an open draft test-only change for zero-value and full-rate commission boundaries, stacked on the commission implementation branch. It is not marked complete here and should be reviewed/rebased deliberately before merge.
