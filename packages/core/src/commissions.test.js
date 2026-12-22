@@ -38,3 +38,15 @@ test('rejects combined commission rates above the order amount', () => {
     referralRateBps: 4001
   }), /combined commission cannot exceed 100%/);
 });
+
+test('rejects non-integer and non-finite commission rates', () => {
+  for (const rate of [1.5, Number.NaN, Number.POSITIVE_INFINITY, '1000']) {
+    assert.throws(() => calculateCommission({
+      amountMinor: 100,
+      platformRateBps: rate
+    }), {
+      name: 'TypeError',
+      message: 'platformRateBps must be between 0 and 10000 basis points'
+    });
+  }
+});
