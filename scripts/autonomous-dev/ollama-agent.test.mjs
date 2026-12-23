@@ -4,7 +4,7 @@ import { isAllowedPath, parseModelResponse } from './ollama-agent.mjs';
 
 test('allows only explicitly approved source and test paths', () => {
   assert.equal(isAllowedPath('apps/api/src/auth.js'), true);
-  assert.equal(isAllowedPath('packages/core/test/orders.test.js'), true);
+  assert.equal(isAllowedPath('packages/core/test/orders.test.js'), false);
   assert.equal(isAllowedPath('.github/workflows/ci.yml'), false);
   assert.equal(isAllowedPath('package.json'), false);
   assert.equal(isAllowedPath('apps/api/src/../../.env'), false);
