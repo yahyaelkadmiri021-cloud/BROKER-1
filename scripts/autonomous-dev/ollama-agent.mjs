@@ -7,9 +7,7 @@ const MODEL = process.env.OLLAMA_MODEL || 'qwen2.5-coder:1.5b';
 const MAX_CONTEXT_CHARS = 10000;
 const ALLOWED = [
   /^apps\/api\/src\/[A-Za-z0-9_./-]+$/,
-  /^apps\/api\/test\/[A-Za-z0-9_./-]+$/,
   /^packages\/core\/src\/[A-Za-z0-9_./-]+$/,
-  /^packages\/core\/test\/[A-Za-z0-9_./-]+$/,
   /^apps\/web\/public\/(?:app\.js|styles\.css)$/
 ];
 
@@ -45,7 +43,6 @@ function git(args, options = {}) {
 function chooseContextFiles(root) {
   const tracked = git(['ls-files', '-z'], { cwd: root }).split('\0').filter(Boolean);
   const sources = tracked.filter(p => /^(apps\/api\/src\/|packages\/core\/src\/|apps\/web\/public\/(app\.js|styles\.css)$)/.test(p) && isAllowedPath(p));
-  const tests = tracked.filter(p => /^(apps\/api\/test\/|packages\/core\/test\/)/.test(p) && isAllowedPath(p));
   const offset = Math.max(0, Number(process.env.GITHUB_RUN_NUMBER || 1) - 1);
   const rotate = (items, count) => {
     if (!items.length) return [];
