@@ -27,7 +27,7 @@ jobs:
       - name: Checkout development branch
         uses: actions/checkout@v4
         with:
-          ref: viralyze-ai-app
+          ref: ${{ github.ref_name }}
           fetch-depth: 0
           persist-credentials: false
 
