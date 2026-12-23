@@ -38,3 +38,64 @@ test('rejects combined commission rates above the order amount', () => {
     referralRateBps: 4001
   }), /combined commission cannot exceed 100%/);
 });
+
+test('rejects non-integer and non-finite commission rates', () => {
+  for (const rate of [1.5, Number.NaN, Number.POSITIVE_INFINITY, '1000']) {
+    assert.throws(() => calculateCommission({
+      amountMinor: 100,
+      platformRateBps: rate
+    }), {
+      name: 'TypeError',
+      message: 'platformRateBps must be between 0 and 10000 basis points'
+    });
+  }
+});
+
+test('rejects malformed referral commission rates', () => {
+  for (const rate of [1.5, Number.NaN, Number.POSITIVE_INFINITY, '1000']) {
+    assert.throws(() => calculateCommission({
+      amountMinor: 100,
+      referralRateBps: rate
+    }), {
+      name: 'TypeError',
+      message: 'referralRateBps must be between 0 and 10000 basis points'
+    });
+  }
+});
+
+test('uses documented default platform and referral rates', () => {
+  assert.deepEqual(calculateCommission({ amountMinor: 10000 }), {
+    amountMinor: 10000,
+    platformFeeMinor: 1000,
+    referralFeeMinor: 0,
+    providerNetMinor: 9000
+  });
+});
+
+test('rejects commission rates outside the inclusive basis-point range', () => {
+  for (const rate of [-1, 10001]) {
+    assert.throws(() => calculateCommission({
+      amountMinor: 100,
+      platformRateBps: rate
+    }), {
+      name: 'TypeError',
+      message: 'platformRateBps must be between 0 and 10000 basis points'
+    });
+    assert.throws(() => calculateCommission({
+      amountMinor: 100,
+      referralRateBps: rate
+    }), {
+      name: 'TypeError',
+      message: 'referralRateBps must be between 0 and 10000 basis points'
+    });
+  }
+});
+
+test('rejects malformed order amounts before calculating commission', () => {
+  for (const amountMinor of [1.5, Number.NaN, Number.POSITIVE_INFINITY, '100', Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => calculateCommission({ amountMinor }), {
+      name: 'TypeError',
+      message: 'amountMinor must be a non-negative safe integer'
+    });
+  }
+});
