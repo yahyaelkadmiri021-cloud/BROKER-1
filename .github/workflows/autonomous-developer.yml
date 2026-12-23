@@ -42,6 +42,12 @@ jobs:
       - name: Install project dependencies without lifecycle scripts
         run: npm install --ignore-scripts --no-audit --no-fund
 
+      - name: Cache local Ollama model
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: broker-ollama-qwen2.5-coder-1.5b-v1
+
       - name: Install local Ollama runtime
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
