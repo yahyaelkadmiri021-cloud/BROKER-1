@@ -50,3 +50,15 @@ test('rejects non-integer and non-finite commission rates', () => {
     });
   }
 });
+
+test('rejects malformed referral commission rates', () => {
+  for (const rate of [1.5, Number.NaN, Number.POSITIVE_INFINITY, '1000']) {
+    assert.throws(() => calculateCommission({
+      amountMinor: 100,
+      referralRateBps: rate
+    }), {
+      name: 'TypeError',
+      message: 'referralRateBps must be between 0 and 10000 basis points'
+    });
+  }
+});
