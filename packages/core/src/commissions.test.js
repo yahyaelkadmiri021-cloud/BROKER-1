@@ -71,3 +71,22 @@ test('uses documented default platform and referral rates', () => {
     providerNetMinor: 9000
   });
 });
+
+test('rejects commission rates outside the inclusive basis-point range', () => {
+  for (const rate of [-1, 10001]) {
+    assert.throws(() => calculateCommission({
+      amountMinor: 100,
+      platformRateBps: rate
+    }), {
+      name: 'TypeError',
+      message: 'platformRateBps must be between 0 and 10000 basis points'
+    });
+    assert.throws(() => calculateCommission({
+      amountMinor: 100,
+      referralRateBps: rate
+    }), {
+      name: 'TypeError',
+      message: 'referralRateBps must be between 0 and 10000 basis points'
+    });
+  }
+});
