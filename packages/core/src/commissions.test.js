@@ -90,3 +90,12 @@ test('rejects commission rates outside the inclusive basis-point range', () => {
     });
   }
 });
+
+test('rejects malformed order amounts before calculating commission', () => {
+  for (const amountMinor of [1.5, Number.NaN, Number.POSITIVE_INFINITY, '100', Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => calculateCommission({ amountMinor }), {
+      name: 'TypeError',
+      message: 'amountMinor must be a non-negative safe integer'
+    });
+  }
+});
