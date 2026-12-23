@@ -1,6 +1,12 @@
 name: BROKER-1 Local Ollama Autonomous Developer
 
 on:
+  push:
+    branches: ["autodev/local-ollama-agent"]
+    paths:
+      - ".github/workflows/autonomous-developer.yml"
+      - "scripts/autonomous-dev/ollama-agent.mjs"
+      - "scripts/autonomous-dev/ollama-agent.test.mjs"
   workflow_dispatch:
   schedule:
     - cron: "47 */6 * * *"
