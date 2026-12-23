@@ -105,11 +105,11 @@ export async function runAgent(root = process.cwd(), options = {}) {
   if (typeof raw !== 'string') throw new Error('Local model returned no message content');
   const parsed = parseModelResponse(JSON.parse(raw));
   if (!parsed.patch) return { changed: false, summary: parsed.summary || 'No safe change proposed', paths: [] };
-  const check = spawnSync('git', ['apply', '--check', '--whitespace=error', '-'], {
+  const check = spawnSync('git', ['apply', '--recount', '--check', '--whitespace=error', '-'], {
     cwd: root, input: parsed.patch, encoding: 'utf8', maxBuffer: 1024 * 1024
   });
   if (check.status !== 0) throw new Error('Generated patch did not pass git apply --check: ' + (check.stderr || '').trim());
-  const applied = spawnSync('git', ['apply', '--whitespace=error', '-'], {
+  const applied = spawnSync('git', ['apply', '--recount', '--whitespace=error', '-'], {
     cwd: root, input: parsed.patch, encoding: 'utf8', maxBuffer: 1024 * 1024
   });
   if (applied.status !== 0) throw new Error('Could not apply generated patch: ' + (applied.stderr || '').trim());
