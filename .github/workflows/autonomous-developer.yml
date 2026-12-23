@@ -1,4 +1,5 @@
 name: BROKER-1 Local Ollama Autonomous Developer
+# Free local model only; no external AI API credentials are used.
 
 on:
   push:
