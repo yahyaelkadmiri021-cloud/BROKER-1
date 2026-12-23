@@ -11,26 +11,23 @@ test('allows only explicitly approved source and test paths', () => {
   assert.equal(isAllowedPath('/tmp/file.js'), false);
 });
 
-test('accepts a small patch only for an allowlisted existing path', () => {
-  const patch = [
-    'diff --git a/apps/api/src/example.js b/apps/api/src/example.js',
-    'index 1111111..2222222 100644',
-    '--- a/apps/api/src/example.js',
-    '+++ b/apps/api/src/example.js',
-    '@@ -1 +1 @@',
-    '-const value = 1;',
-    '+const value = 2;'
-  ].join('\n');
-  assert.equal(parseModelResponse({ summary: 'Fix example', patch }).paths[0], 'apps/api/src/example.js');
+test('accepts a bounded exact replacement for an allowlisted path', () => {
+  const result = parseModelResponse({
+    summary: 'Fix a validation edge case',
+    path: 'apps/api/src/example.js',
+    oldText: 'if (!value) return false;',
+    newText: 'if (value == null) return false;'
+  });
+  assert.equal(result.path, 'apps/api/src/example.js');
+  assert.equal(result.newText, 'if (value == null) return false;');
 });
 
-test('rejects protected paths and file deletion', () => {
-  const protectedPatch = 'diff --git a/package.json b/package.json\n--- a/package.json\n+++ b/package.json\n@@ -1 +1 @@\n-a\n+b';
-  assert.throws(() => parseModelResponse({ summary: 'bad', patch: protectedPatch }));
-  const deletion = 'diff --git a/apps/api/src/a.js b/apps/api/src/a.js\ndeleted file mode 100644\n--- a/apps/api/src/a.js\n+++ /dev/null\n';
-  assert.throws(() => parseModelResponse({ summary: 'bad', patch: deletion }));
+test('rejects protected paths, empty replacements, and oversized edits', () => {
+  assert.throws(() => parseModelResponse({ summary: 'bad', path: '.github/workflows/ci.yml', oldText: 'x', newText: 'y' }));
+  assert.throws(() => parseModelResponse({ summary: 'bad', path: 'apps/api/src/a.js', oldText: '', newText: 'y' }));
+  assert.throws(() => parseModelResponse({ summary: 'bad', path: 'apps/api/src/a.js', oldText: 'x'.repeat(3001), newText: 'y' }));
 });
 
-test('returns a no-op when the model proposes no patch', () => {
-  assert.deepEqual(parseModelResponse({ summary: 'No safe fix', patch: '' }).paths, []);
+test('rejects no-op replacements with identical text', () => {
+  assert.throws(() => parseModelResponse({ summary: 'bad', path: 'apps/api/src/a.js', oldText: 'same', newText: 'same' }));
 });
