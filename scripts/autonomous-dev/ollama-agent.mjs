@@ -27,10 +27,10 @@ export function parseModelResponse(value) {
     throw new TypeError('Model must return JSON with summary, path, oldText, and newText strings');
   }
   if (!isAllowedPath(value.path)) throw new Error('Model selected a path outside the source/test allowlist');
-  if (!value.oldText || value.oldText.length > 3000 || value.newText.length > 3000) {
-    throw new RangeError('Model replacement is empty or exceeds the edit-size limit');
+  if (value.oldText.length > 3000 || value.newText.length > 3000 || Boolean(value.oldText) !== Boolean(value.newText)) {
+    throw new RangeError('Model replacement is incomplete or exceeds the edit-size limit');
   }
-  if (value.oldText === value.newText) throw new Error('Model replacement does not change the file');
+  if (value.oldText && value.oldText === value.newText) throw new Error('Model replacement does not change the file');
   return { summary: value.summary.trim().slice(0, 400), path: value.path,
     oldText: value.oldText, newText: value.newText };
 }
