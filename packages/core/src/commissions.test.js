@@ -62,3 +62,12 @@ test('rejects malformed referral commission rates', () => {
     });
   }
 });
+
+test('uses documented default platform and referral rates', () => {
+  assert.deepEqual(calculateCommission({ amountMinor: 10000 }), {
+    amountMinor: 10000,
+    platformFeeMinor: 1000,
+    referralFeeMinor: 0,
+    providerNetMinor: 9000
+  });
+});
