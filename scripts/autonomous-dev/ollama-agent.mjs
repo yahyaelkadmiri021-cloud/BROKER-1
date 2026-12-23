@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const MODEL = process.env.OLLAMA_MODEL || 'qwen2.5-coder:1.5b';
-const MAX_CONTEXT_CHARS = 30000;
+const MAX_CONTEXT_CHARS = 12000;
 const MAX_PATCH_CHARS = 60000;
 const MAX_CHANGED_FILES = 4;
 const ALLOWED = [
@@ -60,7 +60,7 @@ function chooseContextFiles(root) {
     const start = offset % items.length;
     return Array.from({ length: Math.min(count, items.length) }, (_, i) => items[(start + i) % items.length]);
   };
-  const selected = [...rotate(sources, 5), ...rotate(tests, 4)];
+  const selected = [...rotate(sources, 3), ...rotate(tests, 2)];
   let budget = MAX_CONTEXT_CHARS;
   const result = [];
   for (const relative of selected) {
@@ -68,7 +68,7 @@ function chooseContextFiles(root) {
     const full = path.resolve(root, relative);
     const content = fs.readFileSync(full, 'utf8');
     if (content.includes('\0')) continue;
-    const clipped = content.slice(0, Math.min(5000, budget));
+    const clipped = content.slice(0, Math.min(3500, budget));
     result.push({ path: relative, content: clipped });
     budget -= clipped.length;
   }
@@ -96,8 +96,8 @@ export async function runAgent(root = process.cwd(), options = {}) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ model, stream: false, format: 'json',
       messages: [{ role: 'user', content: prompt }],
-      options: { temperature: 0.1, num_ctx: 8192, num_predict: 4096 } }),
-    signal: AbortSignal.timeout(180000)
+      options: { temperature: 0.1, num_ctx: 4096, num_predict: 1600 } }),
+    signal: AbortSignal.timeout(240000)
   });
   if (!response.ok) throw new Error('Local model request failed with HTTP ' + response.status);
   const payload = await response.json();
