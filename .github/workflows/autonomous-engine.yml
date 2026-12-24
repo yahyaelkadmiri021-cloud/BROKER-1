@@ -1,0 +1,60 @@
+name: BROKER Autonomous Development Engine
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/30 * * * *"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: broker-autonomous-engine
+  cancel-in-progress: true
+
+jobs:
+  development-cycle:
+    name: Bounded scan and task prioritization
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout development branch
+        uses: actions/checkout@v4
+        with:
+          ref: broker/autonomous-engine-v2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Run autonomous development cycle
+        id: cycle
+        continue-on-error: true
+        env:
+          BROKER_ENGINE_REPORT: autonomous-report/report.json
+        run: node scripts/autonomous-dev/engine.mjs . broker-1
+
+      - name: Create readable cycle summary
+        if: always()
+        run: |
+          mkdir -p autonomous-report
+          if [ -f autonomous-report/report.json ]; then
+            node --input-type=module -e "import fs from 'node:fs'; const r=JSON.parse(fs.readFileSync('autonomous-report/report.json','utf8')); const lines=['# BROKER Autonomous Development Cycle','', '- Status: **'+r.status+'**','- Cycle: '+r.cycleId,'- Files scanned: '+r.summary.filesScanned,'- Packages: '+r.summary.packagesFound,'- Findings: '+r.summary.findings,'- Proposed tasks: '+r.summary.proposals,'','## Execution boundary','', 'Mode: '+r.execution.mode, '', 'No source files are changed, no project commands are executed, and no deployment is triggered by this workflow.','', '## Next actions','', ...r.nextActions.map(x=>'- '+x)]; fs.writeFileSync('autonomous-report/summary.md',lines.join('\n')+'\n');"
+          else
+            echo "The autonomous cycle did not produce a report." > autonomous-report/summary.md
+          fi
+
+      - name: Upload cycle report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: broker-autonomous-cycle-${{ github.run_number }}
+          path: autonomous-report/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Surface cycle failure
+        if: steps.cycle.outcome != 'success'
+        run: exit 1
