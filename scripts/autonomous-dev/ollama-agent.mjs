@@ -61,7 +61,7 @@ if (check.status !== 0) throw new Error(`Generated patch did not apply cleanly: 
 run('git', ['apply', '--'], { input: patch });
 const changed = run('git', ['diff', '--name-only']).trim().split('\n').filter(Boolean);
 const allowed = /^(scripts\/(autonomous-dev|dev-learning)\/|apps\/|packages\/)/;
-const forbidden = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|\.env(?:\..*)?)$/;
+const forbidden = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|\.env(?:\..*)?|ollama-agent\.mjs)$/;
 if (!changed.length || changed.some(file => !allowed.test(file) || forbidden.test(file))) {
   run('git', ['reset', '--hard', 'HEAD']);
   throw new Error('Patch touched a path outside the strict allowlist; changes discarded');
