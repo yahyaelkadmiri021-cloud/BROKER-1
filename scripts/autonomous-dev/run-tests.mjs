@@ -1,13 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-
-const PROFILES = Object.freeze({
-  all: ['test'],
-  api: ['--workspace', '@broker/api', 'test'],
-  core: ['--workspace', '@broker/core', 'test']
-});
-
+const PROFILES = Object.freeze({ all: ['test'], api: ['--workspace', '@broker/api', 'test'], core: ['--workspace', '@broker/core', 'test'] });
 /** Execute only a predefined npm test profile; never accepts a shell command. */
 export function runAllowedTests(root = process.cwd(), profile = 'all', options = {}) {
   if (!Object.hasOwn(PROFILES, profile)) throw new RangeError('Unknown test profile. Allowed profiles: all, api, core');
@@ -15,13 +9,12 @@ export function runAllowedTests(root = process.cwd(), profile = 'all', options =
   const timeoutMs = Number.isInteger(options.timeoutMs) ? Math.max(1000, Math.min(options.timeoutMs, 900000)) : 600000;
   const execute = options.spawnSync ?? spawnSync;
   const args = [...PROFILES[profile]];
-  const result = execute('npm', args, { cwd, encoding: 'utf8', timeout: timeoutMs,
-    maxBuffer: 1024 * 1024, shell: false, windowsHide: true, stdio: 'inherit' });
+  const result = execute('npm', args, { cwd, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 1024 * 1024, shell: false, windowsHide: true, stdio: 'inherit' });
+  // Node reports spawnSync timeouts through result.error (ETIMEDOUT).
+  if (result.error?.code === 'ETIMEDOUT') return { profile, command: 'npm', args, exitCode: 124, timedOut: true, shell: false };
   if (result.error) throw result.error;
-  return { profile, command: 'npm', args, exitCode: Number.isInteger(result.status) ? result.status : 1,
-    timedOut: result.signal === 'SIGTERM' || result.error?.code === 'ETIMEDOUT', shell: false };
+  return { profile, command: 'npm', args, exitCode: Number.isInteger(result.status) ? result.status : 1, timedOut: result.signal === 'SIGTERM', shell: false };
 }
-
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
     const root = process.argv[2] ? path.resolve(process.argv[2]) : process.cwd();
