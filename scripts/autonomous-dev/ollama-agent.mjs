@@ -7,6 +7,7 @@ const runId = process.env.GITHUB_RUN_ID ?? String(Date.now());
 const base = process.env.AUTONOMOUS_BASE ?? 'viralyze-ai-app';
 const model = process.env.OLLAMA_MODEL ?? 'qwen2.5-coder:1.5b';
 const host = (process.env.OLLAMA_HOST ?? 'http://127.0.0.1:11434').replace(/\/$/, '');
+const root = process.cwd();
 const taskFile = path.resolve('.github/AUTONOMOUS_TASK.md');
 if (!repo || !fs.existsSync(taskFile)) throw new Error('Missing repository context or autonomous task file');
 
@@ -59,20 +60,56 @@ patch = patch.replace(/^\`\`\`(?:diff)?\s*/i, '').replace(/\s*\`\`\`$/, '');
 const check = spawnSync('git', ['apply', '--check', '--'], { input: patch, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
 if (check.status !== 0) throw new Error(`Generated patch did not apply cleanly: ${check.stderr}`);
 run('git', ['apply', '--'], { input: patch });
-const changed = run('git', ['diff', '--name-only']).trim().split('\n').filter(Boolean);
+
+// Include both tracked modifications and newly-created files. Reject deletions,
+// renames, copies, conflicts, symlinks, and any path outside the explicit allowlist.
+const statusOutput = run('git', ['status', '--porcelain', '--untracked-files=all']);
+const entries = statusOutput.split('\n').filter(Boolean).map(line => ({
+  code: line.slice(0, 2),
+  file: line.slice(3)
+}));
 const allowed = /^(scripts\/(autonomous-dev|dev-learning)\/|apps\/|packages\/)/;
 const forbidden = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|\.env(?:\..*)?|ollama-agent\.mjs)$/;
-if (!changed.length || changed.some(file => !allowed.test(file) || forbidden.test(file))) {
+function validatePath(file) {
+  if (!file || file.includes('\\') || file.includes('\0')) return false;
+  const resolved = path.resolve(root, file);
+  const relative = path.relative(root, resolved);
+  if (!relative || relative.startsWith('..' + path.sep) || relative === '..' || path.isAbsolute(relative)) return false;
+  if (!allowed.test(file) || forbidden.test(file)) return false;
+  const parts = relative.split(path.sep);
+  let current = root;
+  for (let i = 0; i < parts.length; i++) {
+    current = path.join(current, parts[i]);
+    let stat;
+    try { stat = fs.lstatSync(current); } catch { return false; }
+    if (stat.isSymbolicLink()) return false;
+    if (i < parts.length - 1 && !stat.isDirectory()) return false;
+    if (i === parts.length - 1 && !stat.isFile()) return false;
+  }
+  return true;
+}
+if (!entries.length || entries.some(({ code, file }) =>
+  !/^[ ?M A]{2}$/.test(code) || code.includes('D') || code.includes('R') || code.includes('C') || code.includes('U') || !validatePath(file)
+)) {
   run('git', ['reset', '--hard', 'HEAD']);
-  throw new Error('Patch touched a path outside the strict allowlist; changes discarded');
+  run('git', ['clean', '-fd']);
+  throw new Error('Patch changed a forbidden path/type or used a deletion/rename; all generated changes discarded');
+}
+const rawDiff = run('git', ['diff', '--raw']);
+if (/:.* 120000 /.test(rawDiff) || /:.* 160000 /.test(rawDiff)) {
+  run('git', ['reset', '--hard', 'HEAD']);
+  run('git', ['clean', '-fd']);
+  throw new Error('Patch introduced a symlink or submodule change; all generated changes discarded');
 }
 run('git', ['diff', '--check']);
 try {
   run('npm', ['test'], { timeout: 900000, stdio: 'inherit' });
 } catch (error) {
   run('git', ['reset', '--hard', 'HEAD']);
+  run('git', ['clean', '-fd']);
   throw new Error(`Full test suite failed; generated changes discarded. ${error.message}`);
 }
+const changed = entries.map(entry => entry.file);
 const branch = `autonomous/ollama-${runId}`;
 run('git', ['config', 'user.name', 'BROKER Autonomous Agent']);
 run('git', ['config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com']);
@@ -91,7 +128,7 @@ console.log(`Created PR: ${prUrl}`);
 
 // Auto-merge is attempted only when the base branch has required status checks.
 // This prevents an unreviewed model patch from merging into an unprotected branch.
-const protection = spawnSync('gh', ['api', `repos/${repo}/branches/${base}/protection/required_status_checks'], { encoding: 'utf8' });
+const protection = spawnSync('gh', ['api', `repos/${repo}/branches/${base}/protection/required_status_checks`], { encoding: 'utf8' });
 if (protection.status === 0) {
   const checks = JSON.parse(protection.stdout || '{}');
   if (Array.isArray(checks.contexts) && checks.contexts.length > 0) {
