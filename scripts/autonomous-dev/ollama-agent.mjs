@@ -46,6 +46,7 @@ let payload;
 try { payload = JSON.parse(generated.response); } catch { throw new Error('Model did not return valid JSON'); }
 if (!payload || typeof payload.patch !== 'string') throw new Error('Model response has no patch string');
 let patch = payload.patch.trim();
+if (patch.length > 100000) throw new Error('Generated patch exceeds the 100 KB safety limit');
 if (!patch) {
   console.log('No safe code change identified; ending this cycle without a PR.');
   process.exit(0);
