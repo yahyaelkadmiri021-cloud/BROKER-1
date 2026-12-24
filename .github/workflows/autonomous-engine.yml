@@ -12,7 +12,8 @@ permissions:
 
 concurrency:
   group: broker-autonomous-ai-development
-  cancel-in-progress: true
+  # Keep an active model/test cycle alive; newer scheduled runs may queue.
+  cancel-in-progress: false
 
 jobs:
   generate-test-and-propose:
