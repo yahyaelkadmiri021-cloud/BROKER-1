@@ -11,7 +11,11 @@ const taskFile = path.resolve('.github/AUTONOMOUS_TASK.md');
 if (!repo || !fs.existsSync(taskFile)) throw new Error('Missing repository context or autonomous task file');
 
 function run(command, args, options = {}) {
-  const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, timeout: options.timeout ?? 600000, ...options });
+  // Never expose GitHub credentials to model execution or test subprocesses.
+  const safeEnv = { ...process.env };
+  delete safeEnv.GITHUB_TOKEN;
+  delete safeEnv.GH_TOKEN;
+  const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, timeout: options.timeout ?? 600000, env: safeEnv, ...options });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed: ${(result.stderr || result.stdout || '').slice(-5000)}`);
   return result.stdout ?? '';
@@ -75,6 +79,10 @@ run('git', ['config', 'user.email', '41898282+github-actions[bot]@users.noreply.
 run('git', ['checkout', '-b', branch]);
 run('git', ['add', '--', ...changed]);
 run('git', ['commit', '-m', 'chore(autonomous): apply tested AI-generated improvement']);
+const githubToken = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
+if (!githubToken) throw new Error('Missing GitHub token; refusing to publish generated changes');
+// Credentials are introduced only after generation and the full test suite have finished.
+run('gh', ['auth', 'setup-git'], { env: { ...process.env, GH_TOKEN: githubToken } });
 run('git', ['push', 'origin', branch]);
 const prUrl = run('gh', ['pr', 'create', '--repo', repo, '--base', base, '--head', branch,
   '--title', 'Autonomous improvement: tested code change',
