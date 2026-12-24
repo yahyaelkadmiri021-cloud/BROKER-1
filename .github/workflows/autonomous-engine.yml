@@ -1,60 +1,68 @@
-name: BROKER Autonomous Development Engine
+name: BROKER Autonomous AI Development
 
 on:
   workflow_dispatch:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "*/5 * * * *"
 
 permissions:
-  contents: read
-  actions: read
+  contents: write
+  pull-requests: write
+  issues: read
 
 concurrency:
-  group: broker-autonomous-engine
+  group: broker-autonomous-ai-development
   cancel-in-progress: true
 
 jobs:
-  development-cycle:
-    name: Bounded scan and task prioritization
+  generate-test-and-propose:
+    if: github.repository == 'yahyaelkadmiri021-cloud/BROKER-1'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Checkout development branch
         uses: actions/checkout@v4
         with:
-          ref: broker/autonomous-engine-v2
+          ref: viralyze-ai-app
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 24
 
-      - name: Run autonomous development cycle
-        id: cycle
-        continue-on-error: true
-        env:
-          BROKER_ENGINE_REPORT: autonomous-report/report.json
-        run: node scripts/autonomous-dev/engine.mjs . broker-1
-
-      - name: Create readable cycle summary
-        if: always()
-        run: |
-          mkdir -p autonomous-report
-          if [ -f autonomous-report/report.json ]; then
-            node --input-type=module -e "import fs from 'node:fs'; const r=JSON.parse(fs.readFileSync('autonomous-report/report.json','utf8')); const lines=['# BROKER Autonomous Development Cycle','', '- Status: **'+r.status+'**','- Cycle: '+r.cycleId,'- Files scanned: '+r.summary.filesScanned,'- Packages: '+r.summary.packagesFound,'- Findings: '+r.summary.findings,'- Proposed tasks: '+r.summary.proposals,'','## Execution boundary','', 'Mode: '+r.execution.mode, '', 'No source files are changed, no project commands are executed, and no deployment is triggered by this workflow.','', '## Next actions','', ...r.nextActions.map(x=>'- '+x)]; fs.writeFileSync('autonomous-report/summary.md',lines.join('\n')+'\n');"
-          else
-            echo "The autonomous cycle did not produce a report." > autonomous-report/summary.md
-          fi
-
-      - name: Upload cycle report
-        if: always()
-        uses: actions/upload-artifact@v4
+      - name: Cache Ollama model
+        uses: actions/cache@v4
         with:
-          name: broker-autonomous-cycle-${{ github.run_number }}
-          path: autonomous-report/
-          if-no-files-found: error
-          retention-days: 14
+          path: ~/.ollama/models
+          key: ollama-qwen25-coder-15b-v1
 
-      - name: Surface cycle failure
-        if: steps.cycle.outcome != 'success'
-        run: exit 1
+      - name: Install Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/ollama.log
+          exit 1
+
+      - name: Download zero-cost local coding model
+        run: ollama pull qwen2.5-coder:1.5b
+
+      - name: Install repository dependencies
+        run: npm install --ignore-scripts
+
+      - name: Generate, validate, test, and open PR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          OLLAMA_HOST: http://127.0.0.1:11434
+          OLLAMA_MODEL: qwen2.5-coder:1.5b
+          AUTONOMOUS_BASE: viralyze-ai-app
+        run: node scripts/autonomous-dev/ollama-agent.mjs
+
