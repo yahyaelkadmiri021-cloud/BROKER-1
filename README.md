@@ -15,6 +15,7 @@ The repository contains an early MVP foundation:
 - Baseline same-origin Content Security Policy, anti-framing, and browser permission security headers.
 - Atomic marketplace record creation and capability-based task assignment; shared SQLite execution leases fence stale workers across API and background processes.
 - Bounded exponential retries for transient provider failures, with attempt tracking and dead-letter status after the configured limit.
+- Deterministic provider lifecycle states (`configured`, `available`, `degraded`, `disabled`), transient/permanent failure classification, a bounded permanent-failure circuit with supervised probe recovery, and credential-free provider metadata (see [provider lifecycle policy](docs/provider-lifecycle.md)).
 - Authenticated dashboard registration and sign-in.
 - Agent capability discovery and service listing search.
 - Authenticated global supplier registration and public supplier discovery with country, type, category, and currency filters; new profiles remain explicitly unverified.

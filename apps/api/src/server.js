@@ -361,7 +361,8 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
           return send(response, 200, result);
         } catch (error) {
           const status = error.code === 'provider_budget_exceeded' ? 409
-            : error.code === 'provider_disabled' || error.code === 'provider_not_registered' ? 503
+            : error.code === 'provider_disabled' || error.code === 'provider_not_registered'
+              || error.code === 'provider_circuit_open' ? 503
               : 400;
           recordAudit(store, request, 'ai.execution_rejected', 'ai_execution', randomUUID(), {
             errorCode: typeof error.code === 'string' ? error.code : 'provider_execution_failed'

@@ -116,3 +116,126 @@ test('router validates provider ids, duplicates, defaults, and budget', () => {
   assert.throws(() => createMultiModelRouter({ providers: [createMockProvider()], defaultProvider: 'missing' }), /default provider/);
   assert.throws(() => createMultiModelRouter({ maxCostUsd: -1 }), /maxCostUsd/);
 });
+
+test('permanent failures open the circuit after the configured threshold and block further calls', async () => {
+  let calls = 0;
+  const failing = {
+    id: 'flaky-permanent',
+    estimatedCostUsd: 0,
+    async generate() {
+      calls += 1;
+      const error = new Error('invalid result');
+      error.code = 'provider_invalid_result';
+      error.retryable = false;
+      throw error;
+    }
+  };
+  const router = createMultiModelRouter({
+    providers: [createMockProvider(), failing],
+    openAfterPermanentFailures: 2
+  });
+  await assert.rejects(router.run({ providerId: 'flaky-permanent' }));
+  await assert.rejects(router.run({ providerId: 'flaky-permanent' }));
+  const open = router.listProviders().find((item) => item.id === 'flaky-permanent');
+  assert.equal(open.state, 'degraded');
+  assert.equal(open.circuitOpen, true);
+  assert.equal(open.consecutivePermanentFailures, 2);
+  await assert.rejects(
+    router.run({ providerId: 'flaky-permanent' }),
+    (error) => error.code === 'provider_circuit_open'
+  );
+  assert.equal(calls, 2);
+});
+
+test('a successful probe closes an open circuit and records recovery', async () => {
+  let calls = 0;
+  const recovering = {
+    id: 'recovering',
+    estimatedCostUsd: 0,
+    async generate() {
+      calls += 1;
+      if (calls <= 2) {
+        const error = new Error('invalid result');
+        error.code = 'provider_invalid_result';
+        error.retryable = false;
+        throw error;
+      }
+      return { content: 'recovered output', model: 'local-recovery-model' };
+    }
+  };
+  const router = createMultiModelRouter({
+    providers: [createMockProvider(), recovering],
+    openAfterPermanentFailures: 2
+  });
+  await assert.rejects(router.run({ providerId: 'recovering' }));
+  await assert.rejects(router.run({ providerId: 'recovering' }));
+  assert.equal(router.listProviders().find((item) => item.id === 'recovering').circuitOpen, true);
+  const result = await router.run({ providerId: 'recovering' }, { probe: true });
+  assert.equal(result.provider, 'recovering');
+  assert.equal(result.content, 'recovered output');
+  const after = router.listProviders().find((item) => item.id === 'recovering');
+  assert.equal(after.state, 'available');
+  assert.equal(after.circuitOpen, false);
+  assert.equal(after.consecutivePermanentFailures, 0);
+  assert.equal(typeof after.recoveredAt, 'string');
+});
+
+test('transient failures degrade a provider but keep the circuit closed until success', async () => {
+  let calls = 0;
+  const intermittent = {
+    id: 'intermittent',
+    estimatedCostUsd: 0,
+    async generate() {
+      calls += 1;
+      if (calls === 1) {
+        const error = new Error('timed out');
+        error.code = 'provider_timeout';
+        error.retryable = true;
+        throw error;
+      }
+      return { content: 'recovered after transient failure' };
+    }
+  };
+  const router = createMultiModelRouter({ providers: [createMockProvider(), intermittent] });
+  await assert.rejects(router.run({ providerId: 'intermittent' }), (error) => error.code === 'provider_timeout');
+  const degraded = router.listProviders().find((item) => item.id === 'intermittent');
+  assert.equal(degraded.state, 'degraded');
+  assert.equal(degraded.circuitOpen, false);
+  assert.equal(degraded.consecutiveTransientFailures, 1);
+  const result = await router.run({ providerId: 'intermittent' });
+  assert.equal(result.content, 'recovered after transient failure');
+  const available = router.listProviders().find((item) => item.id === 'intermittent');
+  assert.equal(available.state, 'available');
+  assert.equal(available.consecutiveFailures, 0);
+});
+
+test('preflight rejections do not record provider failure counters', async () => {
+  const paid = {
+    id: 'paid-guard',
+    estimatedCostUsd: 0.01,
+    async generate() { return { content: 'must not run' }; }
+  };
+  const router = createMultiModelRouter({ providers: [createMockProvider(), paid], maxCostUsd: 0 });
+  await assert.rejects(router.run({ providerId: 'paid-guard' }), (error) => error.code === 'provider_budget_exceeded');
+  await assert.rejects(router.run({ providerId: 'missing-provider' }), (error) => error.code === 'provider_not_registered');
+  const listed = router.listProviders().find((item) => item.id === 'paid-guard');
+  assert.equal(listed.state, 'configured');
+  assert.equal(listed.consecutiveFailures, 0);
+  assert.equal(listed.lastErrorCode, null);
+});
+
+test('provider listing metadata never exposes adapter credential fields', () => {
+  const secretHolder = {
+    id: 'secret-holder',
+    estimatedCostUsd: 0,
+    apiKey: 'sk-secret-adapter-value',
+    headers: { authorization: 'Bearer sk-secret-adapter-value' },
+    async generate() { return { content: 'ok' }; }
+  };
+  const router = createMultiModelRouter({ providers: [createMockProvider(), secretHolder] });
+  const listed = router.listProviders().find((item) => item.id === 'secret-holder');
+  const serialized = JSON.stringify(listed);
+  assert.equal(serialized.includes('sk-secret-adapter-value'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(listed, 'apiKey'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(listed, 'headers'), false);
+});

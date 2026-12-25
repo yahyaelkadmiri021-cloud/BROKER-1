@@ -33,6 +33,38 @@ test('provider status endpoint exposes safe metadata and keeps Gemini disabled a
   assert.equal(body.budgetUsd, 0);
   assert.deepEqual(body.providers.map((item) => [item.id, item.enabled]), [['mock', true], ['gemini', false]]);
   assert.equal(JSON.stringify(body).includes('API_KEY'), false);
+  for (const item of body.providers) {
+    assert.equal(typeof item.circuitOpen, 'boolean');
+    assert.equal(Object.prototype.hasOwnProperty.call(item, 'apiKey'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(item, 'headers'), false);
+  }
+});
+
+test('execute endpoint maps an open provider circuit to a 503 rejection without leaking internals', async (t) => {
+  const failing = {
+    id: 'open-circuit',
+    estimatedCostUsd: 0,
+    async generate() {
+      const error = new Error('invalid result');
+      error.code = 'provider_invalid_result';
+      error.retryable = false;
+      throw error;
+    }
+  };
+  const router = createMultiModelRouter({
+    providers: [createMockProvider(), failing],
+    openAfterPermanentFailures: 1
+  });
+  await router.run({ providerId: 'open-circuit' }).catch(() => {});
+  const api = await withApi(t, { aiRouter: router });
+  const response = await api.post('/api/v1/ai/execute', {
+    ownerId: 'owner-circuit',
+    providerId: 'open-circuit',
+    agent: { name: 'Planner' },
+    task: { title: 'Circuit guard', description: 'Confirm 503 mapping' }
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: 'provider_circuit_open' });
 });
 
 test('AI execute endpoint runs the local mock provider and records an audit event', async (t) => {
