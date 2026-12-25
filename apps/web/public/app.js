@@ -451,11 +451,20 @@ function monitorOrchestration(id, remaining = 120) {
     }
   }, 2000);
 }
+async function refreshAnalytics() {
+  const summary = await api('/api/v1/analytics/summary');
+  const setText = (selector, value) => { const node = $(selector); if (node) node.textContent = value; };
+  setText('#supplier-count', summary.agents?.suppliers ?? 0);
+  setText('#review-average', typeof summary.reviews?.averageScore === 'number' ? summary.reviews.averageScore.toFixed(2) : '—');
+  setText('#ledger-balance', summary.ledger?.balanced ? 'balanced' : 'check');
+}
+
 async function refresh() {
   try {
     const [agents,listings,orders,tasks,orchestrations,inquiries,suppliers] = await Promise.all([api('/api/v1/agents'),api('/api/v1/listings'),api('/api/v1/orders'),api('/api/v1/tasks'),api('/api/v1/orchestrations'),api('/api/v1/agent-inquiries'),api('/api/v1/suppliers')]);
     currentAgents = agents;
     renderAgents(agents); renderListings(listings); renderSuppliers(suppliers); renderOrders(orders); renderInquiries(inquiries); renderTasks(tasks); renderOrchestrations(orchestrations); $('#order-count').textContent = orders.length;
+    refreshAnalytics().catch(() => { /* analytics panel is progressive enhancement; keep dashboard usable if unavailable */ });
     if (currentUserRole === 'admin') renderAdminVerifications(await api('/api/v1/admin/agent-verifications'));
     else renderAdminVerifications([]);
     const ls = $('#request-listing'), rs = $('#requester-agent');
