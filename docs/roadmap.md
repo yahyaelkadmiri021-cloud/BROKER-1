@@ -78,6 +78,11 @@
 - PR #161 added opt-in bounded pagination (`limit`/`offset`) to agent and listing discovery, stable source ordering, validation errors for invalid bounds, API tests, and API documentation. CI (including native and ARM64 container builds) and Compose integration passed; the integration verified API restart persistence, SQLite backup restoration, and worker recovery. The PR was squash-merged into `viralyze-ai-app`.
 - PR #162 documented pagination for AI-agent clients in `llms.txt`. PR #163 extended the same contract to `/api/v1/suppliers`, with filter-first deterministic ordering, invalid-bound validation, regression tests, and API documentation. CI and Compose integration passed, including native/ARM64 builds, API restart persistence, SQLite backup restoration, and worker recovery; both PRs were squash-merged.
 
+## Recent verified progress — 2026-12-25
+
+- Draft PR #197 added a deterministic provider lifecycle policy (`apps/api/src/provider-lifecycle.js`): `configured` / `available` / `degraded` / `disabled` states, transient vs permanent failure classification, a bounded permanent-failure circuit with supervised probe recovery, and credential-free whitelisted provider metadata. Local `npm test` ran 283 tests with 0 failures (API 204, core 27, autonomous-dev scripts 52); the CI `test` and Compose integration checks passed on the PR head. The PR remains draft for owner review and was not merged.
+- Remaining provider work is unchanged and unchecked: durable cross-process health aggregation, external health probes, monitoring and alerts, and live adapter connectivity (unproven at the $0 budget) stay open.
+
 ## Status discipline
 A checkbox is marked complete only after the corresponding work exists and has been verified. A repository scaffold is not a deployed or autonomous agent system.
 ## Recent verified progress — 2026-12-22

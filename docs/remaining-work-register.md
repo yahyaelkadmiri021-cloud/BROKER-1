@@ -5,6 +5,7 @@
 - Method: code, tests, docs, open PRs, and workflow files inspected; no feature marked missing without a code check. Classifications:
   - **C** complete and tested; **P** partially implemented or implemented with gaps; **M** missing; **B** broken/disconnected (none identified with evidence in this pass).
 - Guardrails honored: $0 resources, mock/local defaults, no production deployment, no billing/payment changes, no secrets, no sensitive auth/financial rewrites, draft PR only — no merge.
+- In-flight verified change: draft PR #197 (`feat/provider-lifecycle-policy-v1`) implements the issue #152 lifecycle policy; local 283 tests / 0 failures and CI `test` + Compose integration checks passed on the PR head; it remains unmerged pending owner review.
 
 ## Module register
 
