@@ -24,7 +24,9 @@ Baseline: default branch `viralyze-ai-app` @ `f38928d`.
 | #198 | `test/commission-order-ledger-boundaries` (pre-existing) | Referral sale-value base and balanced ledger-intent tests; order completion posts nothing | CI pass; test-only, no production code changed | test ×2 pass, compose-integration pass |
 | #199 | `feat/commercial-rules-policy-v1` | Referral 10%/20% of sale value; separate 30% gross-margin evaluator; frozen policy helpers | core 33, API 188, scripts 52 = **273 pass / 0 fail** | test ×2 pass, compose-integration pass |
 | #200 | `feat/analytics-summary-api-v1` | Authenticated read-only aggregate marketplace summary; ledger debit/credit balance flag; personal-field redaction | API 190, core 27, scripts 52 = **269 pass / 0 fail** | test ×2 pass, compose-integration pass |
-| #201 | `feat/autodev-ci-report-v1` | Read-only CI run summarizer (success/failure/pending/unknown; non-zero exit on failure); no network/Git writes | scripts 57, API 188, core 27 = **272 pass / 0 fail** | recorded after CI completion |
+| #201 | `feat/autodev-ci-report-v1` | Read-only CI run summarizer (success/failure/pending/unknown; non-zero exit on failure); no network/Git writes | scripts 57, API 188, core 27 = **272 pass / 0 fail** | test ×2 pass (script-only change; compose job not triggered) |
+| #202 | `docs/progress-log-v1` | This evidence record: baseline, per-PR results, readiness split | docs only; backend suite unchanged | test ×2 pass (docs-only change) |
+| #203 | `feat/dashboard-analytics-strip-v1` | Progressive stats strip (suppliers, average review, ledger balance) over existing dashboard; degrades if summary endpoint absent | `node --check app.js` passes; backend suite unchanged (API 188 / core 27 / scripts 52; 0 fail) | test ×2 pass (static frontend; compose job not triggered) |
 
 ### Files touched per increment
 
@@ -35,6 +37,8 @@ Baseline: default branch `viralyze-ai-app` @ `f38928d`.
   docs `commercial-rules.md`.
 - #200: `apps/api/src/analytics.js`, `server.js`; test `analytics-summary.test.js`; `docs/api.md`.
 - #201: `scripts/autonomous-dev/ci-report.mjs`, `ci-report.test.mjs`; `scripts/autonomous-dev/README.md`.
+- #202: `docs/progress-log.md`.
+- #203: `apps/web/public/index.html`, `apps/web/public/app.js` (depends on summary endpoint #200 for full data; legacy behavior preserved).
 
 ## Functional status breakdown
 
