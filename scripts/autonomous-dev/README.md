@@ -11,6 +11,19 @@ node --test scripts/autonomous-dev/*.test.mjs
 node scripts/autonomous-dev/run-tests.mjs . all
 ```
 
+## CI result summarizer (read-only)
+
+`node scripts/autonomous-dev/ci-report.mjs < runs.json` summarizes GitHub Actions run
+records produced externally (for example `gh run list --json name,status,conclusion,htmlUrl,headBranch,headSha`).
+The module performs no network calls, no Git writes, and no merges; it prints counts, failed
+and pending run references, and exits non-zero when failures are present. It is a reporting
+aid for the existing human-review and approval gates, not an auto-merge mechanism.
+
+```bash
+gh run list --limit 20 --json name,status,conclusion,htmlUrl,headBranch,headSha > runs.json
+node scripts/autonomous-dev/ci-report.mjs < runs.json
+```
+
 ## Learning behavior
 
 - Reads the validated append-only `.broker-dev/learning.jsonl` memory.
