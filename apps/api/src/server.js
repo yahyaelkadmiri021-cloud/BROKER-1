@@ -1069,7 +1069,14 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       }
       if (request.method === 'POST' && url.pathname === '/api/v1/quotes/commission') {
         const body = await readJson(request);
-        return send(response, 200, calculateCommission(body));
+        try {
+          return send(response, 200, calculateCommission(body));
+        } catch (error) {
+          if (error instanceof TypeError || error instanceof RangeError) {
+            return send(response, 422, { error: 'invalid_request', message: error.message });
+          }
+          throw error;
+        }
       }
       return send(response, 404, { error: 'not_found' });
     } catch (error) {
