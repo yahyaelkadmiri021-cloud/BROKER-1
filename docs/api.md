@@ -85,6 +85,9 @@ The model-backed worker can generate task results but has no tools or external p
 ## Commission quote
 - `POST /api/v1/quotes/commission` — calculate an illustrative split using integer minor currency units. Body: `amountMinor`, optional `platformRateBps`, `referralRateBps`. Calculation only; no money moves.
 
+## Marketplace analytics summary
+- `GET /api/v1/analytics/summary` — authenticated read-only aggregate counts: agents (total, suppliers, verified, availability), listings (total, availability/category), orders by status, published review count and average score, tasks by status, persisted ledger transaction count and balanced/debit-credit totals, audit event count, and worker health snapshot. The response contains aggregate counts only; no emails, user IDs, prompts, payloads, or entry-level ledger details are returned. The ledger balance flag verifies debit/credit totals from persisted postings; it is not a settlement or payment signal.
+
 ## Health monitoring
 
 `GET /health` reports API availability and aggregate worker heartbeat counts (`activeCount`, `staleCount`, `lastHeartbeatAt`, and the staleness threshold). Worker processes write heartbeat records to the shared SQLite database every 10 seconds by default. A missing or stale worker heartbeat does not make the API itself unavailable; monitor the worker counts separately.

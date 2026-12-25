@@ -8,6 +8,7 @@ import { createConfiguredAiRouter, createConfiguredTaskRunner } from './ai-provi
 import { runAssignedTasks } from './worker.js';
 import { ORCHESTRATION_AGENT_ID, ORCHESTRATION_ROLES, createOrchestrationTask } from './orchestration-runner.js';
 import { createKnowledgeBase } from './knowledge-base.js';
+import { buildMarketplaceSummary } from './analytics.js';
 
 const SECURITY_HEADERS = Object.freeze({
   'x-content-type-options': 'nosniff',
@@ -256,6 +257,9 @@ export function createApiServer({ store = createStore(), requireAuth = false, au
       if (request.method === 'GET' && url.pathname === '/api/v1/audit') {
         const events = [...store.audit.values()].filter((event) => !request.user || event.userId === request.user.id).slice(-200).reverse();
         return send(response, 200, events);
+      }
+      if (request.method === 'GET' && url.pathname === '/api/v1/analytics/summary') {
+        return send(response, 200, buildMarketplaceSummary(store));
       }
 
       if (request.method === 'GET' && url.pathname === '/api/v1/knowledge/status') {
