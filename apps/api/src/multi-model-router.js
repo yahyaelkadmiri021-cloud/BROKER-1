@@ -1,3 +1,13 @@
+import {
+  DEFAULT_OPEN_AFTER_PERMANENT_FAILURES,
+  classifyExecutionFailure,
+  createProviderState,
+  recordExecutionFailure,
+  recordExecutionSuccess,
+  getRunBlock,
+  describeProviderState
+} from './provider-lifecycle.js';
+
 const DEFAULT_MAX_COST_USD = 0;
 
 function safeProviderId(value) {
@@ -41,7 +51,8 @@ export function createMockProvider() {
 export function createMultiModelRouter({
   providers = [createMockProvider()],
   defaultProvider = process.env.BROKER_AI_DEFAULT_PROVIDER || 'mock',
-  maxCostUsd = DEFAULT_MAX_COST_USD
+  maxCostUsd = DEFAULT_MAX_COST_USD,
+  openAfterPermanentFailures = DEFAULT_OPEN_AFTER_PERMANENT_FAILURES
 } = {}) {
   if (!Array.isArray(providers) || providers.length === 0) {
     throw new TypeError('at least one provider must be registered');
@@ -58,13 +69,10 @@ export function createMultiModelRouter({
     }
     if (registry.has(provider.id)) throw new TypeError('duplicate provider id: ' + provider.id);
     registry.set(provider.id, provider);
-    providerStates.set(provider.id, {
-      state: provider.enabled === false ? 'disabled' : 'configured',
-      consecutiveFailures: 0,
-      lastErrorCode: null,
-      lastFailureType: null,
-      lastCheckedAt: null
-    });
+    providerStates.set(provider.id, createProviderState({
+      enabled: provider.enabled,
+      openAfterPermanentFailures
+    }));
   }
   if (!registry.has(defaultProvider)) {
     throw new TypeError('default provider is not registered: ' + defaultProvider);
@@ -78,11 +86,7 @@ export function createMultiModelRouter({
         id: provider.id,
         displayName: provider.displayName || provider.id,
         enabled: provider.enabled !== false,
-        state: providerStates.get(provider.id).state,
-        consecutiveFailures: providerStates.get(provider.id).consecutiveFailures,
-        lastErrorCode: providerStates.get(provider.id).lastErrorCode,
-        lastFailureType: providerStates.get(provider.id).lastFailureType,
-        lastCheckedAt: providerStates.get(provider.id).lastCheckedAt,
+        ...describeProviderState(providerStates.get(provider.id)),
         capabilities: Array.isArray(provider.capabilities) ? [...provider.capabilities] : [],
         costStatus: Number.isFinite(provider.estimatedCostUsd)
           ? 'estimated'
@@ -90,7 +94,7 @@ export function createMultiModelRouter({
       }));
     },
 
-    async run(request = {}) {
+    async run(request = {}, options = {}) {
       const providerId = request.providerId || defaultProvider;
       if (!safeProviderId(providerId)) throw providerError('invalid_provider_id', 'Provider id is invalid');
       const provider = registry.get(providerId);
@@ -108,28 +112,28 @@ export function createMultiModelRouter({
       }
 
       const state = providerStates.get(providerId);
+      const runBlock = getRunBlock(state, { enabled: provider.enabled });
+      const allowProbe = options.probe === true && runBlock.code === 'provider_circuit_open';
+      if (!runBlock.allowed && !allowProbe) {
+        throw providerError(runBlock.code, runBlock.code === 'provider_circuit_open'
+          ? 'Provider circuit is open after consecutive permanent failures'
+          : 'Requested provider is disabled');
+      }
+
       let result;
       try {
         result = await provider.generate(request);
         if (!result || typeof result.content !== 'string' || !result.content.trim()) {
-          throw providerError('provider_invalid_result', 'Provider returned an invalid result');
+          const invalid = providerError('provider_invalid_result', 'Provider returned an invalid result');
+          invalid.retryable = false;
+          throw invalid;
         }
       } catch (error) {
-        const code = typeof error?.code === 'string' && /^[a-z0-9_]{1,64}$/.test(error.code)
-          ? error.code
-          : 'provider_execution_failed';
-        state.state = 'degraded';
-        state.consecutiveFailures = Math.min(state.consecutiveFailures + 1, 1000);
-        state.lastErrorCode = code;
-        state.lastFailureType = error?.retryable === true ? 'transient' : 'permanent';
-        state.lastCheckedAt = new Date().toISOString();
+        const classification = classifyExecutionFailure(error);
+        recordExecutionFailure(state, classification);
         throw error;
       }
-      state.state = 'available';
-      state.consecutiveFailures = 0;
-      state.lastErrorCode = null;
-      state.lastFailureType = null;
-      state.lastCheckedAt = new Date().toISOString();
+      recordExecutionSuccess(state);
       return {
         content: result.content.trim(),
         model: typeof result.model === 'string' ? result.model : provider.id,

@@ -87,6 +87,19 @@ Suggested environment variables (all optional):
 
 Do not add real values to `.env.example`. Provider adapters must remain disabled when credentials are absent.
 
+### 4A. Implemented router lifecycle policy
+
+The in-process router now records a deterministic lifecycle (`configured`, `available`,
+`degraded`, `disabled`), classifies execution failures as transient or permanent, opens a
+bounded circuit after consecutive permanent failures, and closes it on a supervised probe
+or successful execution. Provider metadata exposed through the API uses an explicit
+whitelist and never carries adapter keys or headers. See [provider lifecycle policy](provider-lifecycle.md).
+
+Still outstanding for the adapter contract: per-adapter `healthCheck()` probes, durable
+cross-process health state, monitoring/alerts, and the disabled-by-default Anthropic, xAI,
+and Muse adapters. None of those were implemented here; live connectivity remains unproven
+at the $0 budget.
+
 ## 5. Zero-dollar operating mode
 
 The initial default is **no paid external API calls**:
