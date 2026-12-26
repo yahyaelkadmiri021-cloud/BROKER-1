@@ -1,0 +1,38 @@
+name: Free cloud maintenance
+
+on:
+  schedule:
+    # Public-repository GitHub Actions usage is free; this is a periodic
+    # verification job, not an always-on application server or task worker.
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: broker-free-cloud-maintenance
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify repository health (free scheduled run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm install --ignore-scripts
+      - name: Run test suite
+        run: npm test
+      - name: Validate Compose configuration
+        env:
+          BROKER_AUTH_SECRET: ci-only-secret-at-least-32-characters-long
+        run: docker compose config --quiet
+      - name: Build container image
+        run: docker build -t broker-1:scheduled-check .
