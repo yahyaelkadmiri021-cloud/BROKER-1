@@ -22,22 +22,30 @@ function validateMoney(value, field, { required = false } = {}) {
   return value;
 }
 
+function validateTimestamp(value, field) {
+  if (value === null) return null;
+  if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(value) || !Number.isFinite(Date.parse(value))) {
+    throw new TypeError(`${field} must be a valid ISO-8601 timestamp with timezone`);
+  }
+  return value;
+}
+
 export function createRfq({ id, requesterId, supplierId = null, title, description, category = 'general', budgetMinor, currency = 'USD', requirements = [], createdAt = new Date().toISOString() }) {
-  requiredText(id, 'id', 80);
-  requiredText(requesterId, 'requesterId', 80);
-  if (supplierId !== null && (typeof supplierId !== 'string' || !supplierId.trim())) throw new TypeError('supplierId must be null or a non-empty string');
+  const rfqId = requiredText(id, 'id', 80);
+  const requester = requiredText(requesterId, 'requesterId', 80);
+  const supplier = supplierId === null ? null : requiredText(supplierId, 'supplierId', 80);
   const titleText = requiredText(title, 'title', 140);
   const descriptionText = requiredText(description, 'description', 2000);
   const categoryText = requiredText(category, 'category', 60);
-  if (!/^[A-Za-z]{3}$/.test(currency)) throw new TypeError('currency must be a 3-letter ISO-4217 code');
+  if (typeof currency !== 'string' || !/^[A-Za-z]{3}$/.test(currency)) throw new TypeError('currency must be a 3-letter ISO-4217 code');
   if (!Array.isArray(requirements) || requirements.length > 20 || requirements.some((item) => typeof item !== 'string' || !item.trim() || item.trim().length > 200)) {
     throw new TypeError('requirements must contain at most 20 non-empty strings of 200 characters or fewer');
   }
   const budget = validateMoney(budgetMinor, 'budgetMinor', { required: true });
   return {
-    id,
-    requesterId,
-    supplierId: supplierId?.trim() ?? null,
+    id: rfqId,
+    requesterId: requester,
+    supplierId: supplier,
     title: titleText,
     description: descriptionText,
     category: categoryText.toLowerCase(),
@@ -68,33 +76,33 @@ function emit(rfq, type, to, actorId, at, extra = {}) {
 
 export function recordQuote(rfq, { quoteId, supplierId, proposedPriceMinor = null, currency = rfq.currency, terms = '', validUntil = null }, actorId, at = new Date().toISOString()) {
   if (!['open', 'quoted'].includes(rfq.status)) throw new Error(`rfq status ${rfq.status} cannot accept a quote`);
-  requiredText(quoteId, 'quoteId', 80);
-  requiredText(supplierId, 'supplierId', 80);
-  if (!/^[A-Za-z]{3}$/.test(currency)) throw new TypeError('currency must be a 3-letter ISO-4217 code');
+  const id = requiredText(quoteId, 'quoteId', 80);
+  const supplier = requiredText(supplierId, 'supplierId', 80);
+  if (typeof currency !== 'string' || !/^[A-Za-z]{3}$/.test(currency)) throw new TypeError('currency must be a 3-letter ISO-4217 code');
+  if (currency.toUpperCase() !== rfq.currency) throw new TypeError('quote currency must match RFQ currency');
   const price = validateMoney(proposedPriceMinor, 'proposedPriceMinor');
-  if (typeof terms !== 'string' || terms.length > 2000) throw new TypeError('terms must be a string of 2000 characters or fewer');
-  if (validUntil !== null && typeof validUntil !== 'string') throw new TypeError('validUntil must be an ISO timestamp or null');
-  if (rfq.quotes.some((quote) => quote.id === quoteId)) throw new Error('rfq quote already exists');
+  if (typeof terms !== 'string' || terms.trim().length > 2000) throw new TypeError('terms must be a string of 2000 characters or fewer');
+  const expiry = validateTimestamp(validUntil, 'validUntil');
+  if (rfq.quotes.some((quote) => quote.id === id)) throw new Error('rfq quote already exists');
   const quote = {
-    id: quoteId,
-    supplierId: supplierId.trim(),
+    id,
+    supplierId: supplier,
     proposedPriceMinor: price,
     currency: currency.toUpperCase(),
     terms: terms.trim(),
-    validUntil,
+    validUntil: expiry,
     submittedAt: at
   };
   const withQuote = { ...rfq, quotes: [...rfq.quotes, quote], updatedAt: at };
-  const emitted = emit(withQuote, 'rfq.quoted', rfq.status === 'open' ? 'quoted' : rfq.status, actorId, at, { quoteId });
-  return emitted;
+  return emit(withQuote, 'rfq.quoted', rfq.status === 'open' ? 'quoted' : rfq.status, actorId, at, { quoteId: id });
 }
 
 export function awardQuote(rfq, quoteId, actorId, at = new Date().toISOString()) {
   if (!canTransitionRfq(rfq, 'awarded')) throw new Error(`invalid RFQ transition: ${rfq.status} -> awarded`);
-  const quote = rfq.quotes.find((item) => item.id === quoteId);
+  const id = requiredText(quoteId, 'quoteId', 80);
+  const quote = rfq.quotes.find((item) => item.id === id);
   if (!quote) throw new Error('rfq quote not found');
-  const awarded = emit({ ...rfq, selectedQuoteId: quoteId }, 'rfq.awarded', 'awarded', actorId, at, { quoteId });
-  return awarded;
+  return emit({ ...rfq, selectedQuoteId: id }, 'rfq.awarded', 'awarded', actorId, at, { quoteId: id });
 }
 
 export function closeRfq(rfq, reason, actorId, at = new Date().toISOString()) {
