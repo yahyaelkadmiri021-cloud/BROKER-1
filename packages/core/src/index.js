@@ -11,4 +11,5 @@ export {
   describeCommercialRules
 } from './commercial-rules.js';
 export { createTask, assignTask, transitionTask } from './tasks.js';
+export { createRfq, canTransitionRfq, recordQuote, awardQuote, closeRfq, cancelRfq } from './rfq.js';
 export { createLedgerTransaction } from './ledger.js';
