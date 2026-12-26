@@ -46,7 +46,7 @@ test('records supplier quotes, keeps the RFQ quoted, and rejects duplicate or ma
   assert.equal(second.status, 'quoted');
   assert.equal(second.quotes.length, 2);
 
-  assert.throws(() => recordQuote(second, { quoteId: 'quote-1', supplierId: 'supplier-1' }), /already exists/);
+  assert.throws(() => recordQuote(second, { quoteId: 'quote-1', supplierId: 'supplier-1' }, 'buyer-1'), /already exists/);
   assert.throws(() => recordQuote(createRfq(base), { quoteId: 'quote-3', supplierId: 'supplier-1', currency: 'US' }), /currency/);
   assert.throws(() => recordQuote(createRfq(base), { quoteId: 'quote-4', supplierId: 'supplier-1', currency: 'EUR' }), /must match/);
   assert.throws(() => recordQuote(createRfq(base), { quoteId: 'quote-5', supplierId: 'supplier-1', proposedPriceMinor: -1 }), /proposedPriceMinor/);
