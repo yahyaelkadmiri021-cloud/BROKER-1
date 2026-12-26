@@ -56,7 +56,7 @@ if (!patch) {
   console.log('No safe code change identified; ending this cycle without a PR.');
   process.exit(0);
 }
-patch = patch.replace(/^\\`\\`\\`(?:diff)?\\s*/i, '').replace(/\\s*\\`\\`\\`$/, '');
+patch = patch.replace(/^```(?:diff)?\s*/i, '').replace(/\s*```$/, '');
 const check = spawnSync('git', ['apply', '--check', '--'], { input: patch, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
 if (check.status !== 0) throw new Error(`Generated patch did not apply cleanly: ${check.stderr}`);
 run('git', ['apply', '--'], { input: patch });
