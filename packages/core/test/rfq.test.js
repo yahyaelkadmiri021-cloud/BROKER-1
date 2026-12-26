@@ -14,7 +14,9 @@ const base = {
 };
 
 test('creates an open RFQ with normalized bounded fields and an initial event', () => {
-  const rfq = createRfq(base);
+  const rfq = createRfq({ ...base, id: ' rfq-1 ', requesterId: ' buyer-1 ' });
+  assert.equal(rfq.id, 'rfq-1');
+  assert.equal(rfq.requesterId, 'buyer-1');
   assert.equal(rfq.status, 'open');
   assert.equal(rfq.title, 'Need branded widgets');
   assert.equal(rfq.category, 'components');
@@ -23,14 +25,20 @@ test('creates an open RFQ with normalized bounded fields and an initial event', 
   assert.deepEqual(rfq.quotes, []);
   assert.equal(rfq.events.at(-1).type, 'rfq.created');
   assert.ok(canTransitionRfq(rfq, 'quoted'));
+  assert.throws(() => createRfq({ ...base, id: 'x'.repeat(81) }), /id must be/);
+  assert.throws(() => createRfq({ ...base, supplierId: ' ' }), /supplierId is required/);
+  assert.throws(() => createRfq({ ...base, supplierId: 'x'.repeat(81) }), /supplierId must be/);
 });
 
 test('records supplier quotes, keeps the RFQ quoted, and rejects duplicate or malformed quotes', () => {
   const first = recordQuote(createRfq(base), {
-    quoteId: 'quote-1', supplierId: 'supplier-1', proposedPriceMinor: 9500, currency: 'USD', terms: 'Net 15'
+    quoteId: ' quote-1 ', supplierId: ' supplier-1 ', proposedPriceMinor: 9500, currency: 'USD', terms: 'Net 15',
+    validUntil: '2027-01-15T12:00:00Z'
   }, 'buyer-1');
   assert.equal(first.status, 'quoted');
   assert.equal(first.quotes.length, 1);
+  assert.equal(first.quotes[0].id, 'quote-1');
+  assert.equal(first.quotes[0].supplierId, 'supplier-1');
 
   const second = recordQuote(first, {
     quoteId: 'quote-2', supplierId: 'supplier-2', proposedPriceMinor: 9800, terms: 'FOB destination'
@@ -40,7 +48,11 @@ test('records supplier quotes, keeps the RFQ quoted, and rejects duplicate or ma
 
   assert.throws(() => recordQuote(second, { quoteId: 'quote-1', supplierId: 'supplier-1' }), /already exists/);
   assert.throws(() => recordQuote(createRfq(base), { quoteId: 'quote-3', supplierId: 'supplier-1', currency: 'US' }), /currency/);
-  assert.throws(() => recordQuote(createRfq(base), { quoteId: 'quote-4', supplierId: 'supplier-1', proposedPriceMinor: -1 }), /proposedPriceMinor/);
+  assert.throws(() => recordQuote(createRfq(base), { quoteId: 'quote-4', supplierId: 'supplier-1', currency: 'EUR' }), /must match/);
+  assert.throws(() => recordQuote(createRfq(base), { quoteId: 'quote-5', supplierId: 'supplier-1', proposedPriceMinor: -1 }), /proposedPriceMinor/);
+  assert.throws(() => recordQuote(createRfq(base), { quoteId: 'quote-6', supplierId: 'supplier-1', validUntil: 'tomorrow' }), /ISO-8601/);
+  assert.throws(() => recordQuote(createRfq(base), { quoteId: 'quote-7', supplierId: 'supplier-1', validUntil: '2027-02-30T10:00:00Z' }), /ISO-8601/);
+  assert.throws(() => recordQuote(createRfq(base), { quoteId: 'quote-8', supplierId: 'supplier-1', validUntil: '2027-01-15T12:00:00' }), /ISO-8601/);
 });
 
 test('awards an existing quote only from the quoted state and makes awarded terminal', () => {
