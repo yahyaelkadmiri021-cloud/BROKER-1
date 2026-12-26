@@ -22,8 +22,8 @@ function validateMoney(value, field, { required = false } = {}) {
   return value;
 }
 
-function validateTimestamp(value, field) {
-  if (value === null) return null;
+function validateTimestamp(value, field, { optional = false } = {}) {
+  if (value === null && optional) return null;
   const match = typeof value === 'string' && /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(Z|[+-](\d{2}):(\d{2}))$/.exec(value);
   if (!match || !Number.isFinite(Date.parse(value))) {
     throw new TypeError(`${field} must be a valid ISO-8601 timestamp with timezone`);
@@ -94,7 +94,7 @@ export function recordQuote(rfq, { quoteId, supplierId, proposedPriceMinor = nul
   if (currency.toUpperCase() !== rfq.currency) throw new TypeError('quote currency must match RFQ currency');
   const price = validateMoney(proposedPriceMinor, 'proposedPriceMinor');
   if (typeof terms !== 'string' || terms.trim().length > 2000) throw new TypeError('terms must be a string of 2000 characters or fewer');
-  const expiry = validateTimestamp(validUntil, 'validUntil');
+  const expiry = validateTimestamp(validUntil, 'validUntil', { optional: true });
   const submittedAt = validateTimestamp(at, 'at');
   const actor = requiredText(actorId, 'actorId', 80);
   if (rfq.quotes.some((quote) => quote.id === id)) throw new Error('rfq quote already exists');
