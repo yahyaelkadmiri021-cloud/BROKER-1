@@ -19,7 +19,7 @@ jobs:
           bash scripts/test-oci-preflight.sh
           bash -n scripts/oci-bootstrap.sh
           bash scripts/test-oci-bootstrap.sh
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: npm install --ignore-scripts
