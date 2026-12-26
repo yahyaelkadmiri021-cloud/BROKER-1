@@ -303,3 +303,25 @@ test('signed JWT role claims cannot elevate a persisted member account', async (
   });
   assert.equal(adminOnly.status, 403);
 });
+
+test('login returns the same generic failure for unknown accounts and incorrect passwords', async (t) => {
+  const post = await startAuthTestServer(t);
+  const registration = await post('/api/v1/auth/register', {
+    email: 'known-account@example.test',
+    password: 'known-account-password-123'
+  });
+  assert.equal(registration.status, 201);
+
+  const knownAccountFailure = await post('/api/v1/auth/login', {
+    email: 'known-account@example.test',
+    password: 'incorrect-password-123'
+  });
+  const unknownAccountFailure = await post('/api/v1/auth/login', {
+    email: 'unknown-account@example.test',
+    password: 'incorrect-password-123'
+  });
+
+  assert.equal(knownAccountFailure.status, 401);
+  assert.equal(unknownAccountFailure.status, 401);
+  assert.deepEqual(await knownAccountFailure.json(), await unknownAccountFailure.json());
+});
