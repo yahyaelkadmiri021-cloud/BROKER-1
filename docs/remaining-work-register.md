@@ -4,8 +4,7 @@
 - Baseline evidence: `npm test` on the baseline commit ran 267 tests with 0 failures (API 188, core 27, scripts 52). The companion provider-lifecycle change in this changeset runs 283 tests with 0 failures (API 204, core 27, scripts 52).
 - Method: code, tests, docs, open PRs, and workflow files inspected; no feature marked missing without a code check. Classifications:
   - **C** complete and tested; **P** partially implemented or implemented with gaps; **M** missing; **B** broken/disconnected (none identified with evidence in this pass).
-- Guardrails honored: $0 resources, mock/local defaults, no production deployment, no billing/payment changes, no secrets, no sensitive auth/financial rewrites, draft PR only — no merge.
-- In-flight verified change: draft PR #197 (`feat/provider-lifecycle-policy-v1`) implements the issue #152 lifecycle policy; local 283 tests / 0 failures and CI `test` + Compose integration checks passed on the PR head; it remains unmerged pending owner review.
+- Guardrails honored: $0 resources, mock/local defaults, no production deployment, no billing/payment changes, no secrets, and no sensitive auth/financial rewrites. Safe scoped code/test PRs were merged only after reviewing their diffs and confirming their CI checks passed; AI-generated code remains review-only.
 
 ## Module register
 
@@ -26,7 +25,7 @@
 
 **Existing functionality (code present):** accounts/auth, agent profiles, supplier profiles, listings, inquiries/quotes, orders with deliveries/disputes, reviews/reputation, tasks and leases, orchestration runs with checkpoints/cancellation, commission quotes, ledger primitives, backups, provider router with deterministic mock, web dashboard, Docker/Compose/CI, autonomous scan/proposal/validation/worktree scripts.
 
-**Completed and tested (green in this changeset):** 283 tests across API, core, and autonomous-dev scripts; provider lifecycle policy, classification, circuit opening, probe recovery, and redaction tests added on this branch.
+**Completed and tested (verified after the 2026-12-25 integration batch):** PRs #197–#208 were merged into `viralyze-ai-app`; their PR CI checks passed. The resulting branch-head CI run #51848284817 also completed successfully (`test` job). This includes provider lifecycle policy, analytics summary, marketplace dashboard stats, commerce-flow coverage, API contract/error documentation, supplier/listing validation, and commission boundary tests.
 
 **Integrated (modules wired together):** API ↔ SQLite store ↔ polling worker ↔ router/mock provider; audit events on key mutations; backup scheduler ↔ Compose volume; dashboard ↔ authenticated API routes.
 
@@ -40,6 +39,7 @@
 
 ## Recommended next actions
 
-1. Land this draft provider-lifecycle PR only after CI on the exact head commit is green and an owner review (no self-merge).
+1. Reconcile stacked security and autonomous-development PRs (#194–#196, #145–#149) against the current branch before merging; resolve conflicts and inspect each diff.
 2. Take one P1 commerce slice: ledger posting tests for commission quotes and a completed-order event, with no money movement, followed by an API reconciliation-readiness test.
-3. Re-run this register after each merged slice; update statuses only from passing tests or reviewed diffs.
+3. Implement RFQ lifecycle and structured supplier offer/availability updates with ownership and validation tests.
+4. Re-run this register after each merged slice; update statuses only from passing tests or reviewed diffs.
