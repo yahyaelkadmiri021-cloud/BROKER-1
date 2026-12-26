@@ -53,6 +53,8 @@ test('records supplier quotes, keeps the RFQ quoted, and rejects duplicate or ma
   assert.throws(() => recordQuote(createRfq(base), { quoteId: 'quote-6', supplierId: 'supplier-1', validUntil: 'tomorrow' }), /ISO-8601/);
   assert.throws(() => recordQuote(createRfq(base), { quoteId: 'quote-7', supplierId: 'supplier-1', validUntil: '2027-02-30T10:00:00Z' }), /ISO-8601/);
   assert.throws(() => recordQuote(createRfq(base), { quoteId: 'quote-8', supplierId: 'supplier-1', validUntil: '2027-01-15T12:00:00' }), /ISO-8601/);
+  assert.throws(() => recordQuote(createRfq(base), { quoteId: 'quote-9', supplierId: 'supplier-1' }, 'buyer-1', 'not-a-date'), /at/);
+  assert.throws(() => recordQuote(createRfq(base), { quoteId: 'quote-10', supplierId: 'supplier-1' }, ' '), /actorId/);
 });
 
 test('awards an existing quote only from the quoted state and makes awarded terminal', () => {
@@ -84,4 +86,5 @@ test('rejects invalid RFQ validation payloads without persisting state', () => {
   assert.throws(() => createRfq({ ...base, budgetMinor: -100 }), /budgetMinor/);
   assert.throws(() => createRfq({ ...base, currency: 'US' }), /currency/);
   assert.throws(() => createRfq({ ...base, requirements: Array.from({ length: 21 }, (_, i) => `req-${i}`) }), /requirements/);
+  assert.throws(() => createRfq({ ...base, createdAt: 'yesterday' }), /createdAt/);
 });
