@@ -93,3 +93,29 @@ node scripts/autonomous-dev/apply-approved-task-patch.mjs <repo-dir> <worktree-d
 The CLI checks the proposal ID, scanner rule, normalized evidence path, pending status, human-review flags, exact patch SHA-256, reviewer field, and approval expiry before it invokes the isolated worktree runner. A rejection exits with code `2` before Git worktree or branch creation; setup/input failures exit with code `1`.
 
 The CLI does not authenticate the reviewer identity: the reviewer field is metadata, not cryptographic proof. A trusted human approval process must create and protect approval records. Successful patches remain uncommitted in a separate worktree. The CLI never runs project code or tests, commits, pushes, merges, or deploys. Run the project test suite and conduct independent review before any separately authorized integration.
+
+## Cryptographically authenticated task pipeline
+
+The task apply/install/test pipeline requires both task-bound approval metadata and a valid Ed25519 signature before it creates a worktree or changes any file.
+
+- The signature covers the decision, reviewer label, task ID, proposal rule/path, exact patch SHA-256, approval timestamps, and keyId.
+- The operator supplies a trusted public-key map through BROKER_APPROVAL_PUBLIC_KEYS_JSON. The map is external runtime configuration; do not commit it or accept it from a task payload.
+- Example shape (replace the placeholder with a real Ed25519 public key; JSON \n escapes become PEM newlines after parsing):
+
+  ```sh
+  export BROKER_APPROVAL_PUBLIC_KEYS_JSON='{"owner-key-1":"-----BEGIN PUBLIC KEY-----\nREPLACE_WITH_BASE64_DER\n-----END PUBLIC KEY-----\n"}'
+  ```
+
+- The corresponding private key must remain outside the repository and outside agent-controlled environments. The operator must independently bind each key ID to the intended human reviewer.
+- A signature proves possession of a private key, not a person's legal identity. A public key must be provisioned through a trusted out-of-band process before the pipeline can run.
+- Missing trusted keys, unknown key IDs, malformed signatures, tampering, expired approvals, and approvals with a validity window longer than 24 hours fail closed before patch application.
+- Only all, api, or core test profiles are accepted. Dependencies install with lifecycle scripts disabled. Successful and failed worktrees remain uncommitted for independent review.
+- The pipeline never commits, pushes, merges, deploys, sends external messages, or spends money.
+
+Run the integrated pipeline with:
+
+```sh
+node scripts/autonomous-dev/run-approved-task-pipeline.mjs <repo-dir> <worktree-dir> <branch> <base-ref> <patch.diff> <proposal.json> <approval.json> [all|api|core]
+```
+
+This is an approval-gated development primitive, not a continuously hosted agent. CI verifies the code; a trusted operator must still review the resulting worktree and PR before any merge or deployment.
