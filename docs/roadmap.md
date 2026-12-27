@@ -89,3 +89,8 @@ A checkbox is marked complete only after the corresponding work exists and has b
 - PR #187 replaced floating-point commission fee multiplication with exact BigInt integer arithmetic while preserving basis-point validation and floor rounding. Its tests cover ordinary splits, maximum-safe-integer amounts, conservation of the order amount, and combined-rate rejection. The change is limited to deterministic commission calculation; it does not create ledger postings, move funds, or integrate payments. PR CI and Compose Integration passed before merge.
 - PR #170 added a distinct sanitized provider_timeout error code and keeps timeout failures within the existing bounded retry/backoff/dead-letter policy. A regression test verifies retryability and that nested timeout details are not exposed. CI and Compose Integration passed before merge.
 - PR #189 remains an open draft test-only change for zero-value and full-rate commission boundaries, stacked on the commission implementation branch. It is not marked complete here and should be reviewed/rebased deliberately before merge.
+
+## Recent verified progress — 2026-12-27
+- PR #212 was squash-merged as `04812fdf35dba87519f5e249f86da27d0d76109f`. It validates timezone-aware RFQ creation and mutation timestamps, keeps `validUntil` optional but validated when supplied, and requires bounded non-empty actor IDs for quote/lifecycle events.
+- PR #212 CI run #2432 and Compose Integration run #146 both completed successfully on the reviewed head `b0ccd39436de77de7ee3e7cea19c2fcbcb8ca7ea` before merge. This is core-level validation only; it does not add API routes or durable RFQ storage.
+- The RFQ API/persistence integration and endpoint-by-endpoint tenant-isolation review remain incomplete.
