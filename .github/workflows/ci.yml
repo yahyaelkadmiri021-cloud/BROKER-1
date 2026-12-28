@@ -31,7 +31,7 @@ jobs:
       - name: Build native container image
         run: docker build -t broker-1:ci .
       - name: Set up QEMU for ARM64 verification
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
         with:
           platforms: arm64
       - name: Set up Docker Buildx
