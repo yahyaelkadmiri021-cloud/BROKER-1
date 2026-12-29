@@ -136,3 +136,22 @@ test('health endpoint reports worker availability without exposing worker identi
   assert.equal('workerId' in health.workers, false);
   assert.equal(JSON.stringify(health).includes('private-worker-id'), false);
 });
+
+test('refuses authenticated API startup when the signing secret is missing or weak', () => {
+  assert.throws(
+    () => createApiServer({ requireAuth: true, authSecret: '' }),
+    /BROKER_AUTH_SECRET must contain at least 32 characters/
+  );
+  assert.throws(
+    () => createApiServer({ requireAuth: true, authSecret: 'too-short' }),
+    /BROKER_AUTH_SECRET must contain at least 32 characters/
+  );
+});
+
+test('allows authenticated API construction with a sufficiently strong secret', () => {
+  const server = createApiServer({
+    requireAuth: true,
+    authSecret: 'test-secret-that-is-at-least-thirty-two-characters'
+  });
+  assert.equal(typeof server.listen, 'function');
+});
