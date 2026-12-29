@@ -1,0 +1,69 @@
+name: BROKER Autonomous AI Development
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/5 * * * *"
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: read
+
+concurrency:
+  group: broker-autonomous-ai-development
+  # Keep an active model/test cycle alive; newer scheduled runs may queue.
+  cancel-in-progress: false
+
+jobs:
+  generate-test-and-propose:
+    if: github.repository == 'yahyaelkadmiri021-cloud/BROKER-1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout development branch
+        uses: actions/checkout@v4
+        with:
+          ref: viralyze-ai-app
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Cache Ollama model
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-qwen25-coder-15b-v1
+
+      - name: Install Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/ollama.log
+          exit 1
+
+      - name: Download zero-cost local coding model
+        run: ollama pull qwen2.5-coder:1.5b
+
+      - name: Install repository dependencies
+        run: npm install --ignore-scripts
+
+      - name: Generate, validate, test, and open PR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          OLLAMA_HOST: http://127.0.0.1:11434
+          OLLAMA_MODEL: qwen2.5-coder:1.5b
+          AUTONOMOUS_BASE: viralyze-ai-app
+        run: node scripts/autonomous-dev/ollama-agent.mjs
+
