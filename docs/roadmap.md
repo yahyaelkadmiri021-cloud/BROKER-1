@@ -80,7 +80,7 @@
 
 ## Recent verified progress — 2026-12-25
 
-- Draft PR #197 added a deterministic provider lifecycle policy (`apps/api/src/provider-lifecycle.js`): `configured` / `available` / `degraded` / `disabled` states, transient vs permanent failure classification, a bounded permanent-failure circuit with supervised probe recovery, and credential-free whitelisted provider metadata. Local `npm test` ran 283 tests with 0 failures (API 204, core 27, autonomous-dev scripts 52); the CI `test` and Compose integration checks passed on the PR head. The PR remains draft for owner review and was not merged.
+- PR #197 was merged on 2026-12-25 as `afddcf7b83db980f95062a5092e57522707b5e59`. It added a deterministic provider lifecycle policy (`apps/api/src/provider-lifecycle.js`): `configured` / `available` / `degraded` / `disabled` states, transient vs permanent failure classification, a bounded permanent-failure circuit with supervised probe recovery, and credential-free whitelisted provider metadata. Local `npm test` ran 283 tests with 0 failures (API 204, core 27, autonomous-dev scripts 52); GitHub Actions CI run [51843910756](https://github.com/yahyaelkadmiri021-cloud/BROKER-1/actions/runs/51843910756) and Compose Integration run [51843910775](https://github.com/yahyaelkadmiri021-cloud/BROKER-1/actions/runs/51843910775) both passed on the PR head `e61a6234754ec511fa522fdfcd2ed513a0c6b45b` before merge.
 - Remaining provider work is unchanged and unchecked: durable cross-process health aggregation, external health probes, monitoring and alerts, and live adapter connectivity (unproven at the $0 budget) stay open.
 
 ## Status discipline
